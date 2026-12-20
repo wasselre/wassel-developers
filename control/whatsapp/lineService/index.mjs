@@ -195,7 +195,7 @@ export async function receive({
     [order.id, `inbound:${action}:${randomUUID()}`, `${action}_received`, order.state, JSON.stringify({ received_at: at })],
   );
   const updated = { ...order, checklist };
-  const callback = typeof advanceOrder === 'function' ? await advanceOrder(updated, 'code_checking', {}) : null;
+  const callback = typeof advanceOrder === 'function' ? await advanceOrder(updated, 'code_checking', {}, { retryWithinMs: CALLBACK_IN_REQUEST_MS }) : null;
   let background = null;
   if (automatic) {
     if (typeof advanceOrder !== 'function') throw new Error('Automatic setup needs company callback wiring');
@@ -767,6 +767,36 @@ export async function phoneAnswers(device, power = {}, { duoplus = null, imageId
   return false;
 }
 
+/** Pauses before the second and third try of a callback; only a lost connection or a 5xx is tried again. */
+const CALLBACK_PAUSES_MS = [1_000, 3_000];
+/** `receive()` answers the company within its 15 s: no new try of the callback inside it starts later than this. */
+export const CALLBACK_IN_REQUEST_MS = 10_000;
+
+/**
+ * Send one signed callback, up to three times with the same body, so the same event id: the company knows it has it
+ * already when only its answer was lost. A refusal (4xx) is final at once.
+ */
+async function sendCallback(request, { fetchImpl, sleep = pause, retryWithinMs = Infinity }) {
+  const started = Date.now();
+  for (let attempt = 0; ; attempt += 1) {
+    let failure;
+    try {
+      const response = await fetchImpl(request.url, {
+        method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(15_000),
+      });
+      if (response?.ok !== false && Number(response?.status ?? 200) < 400) return response;
+      failure = Object.assign(new Error('The company refused the line-order callback'), { status: Number(response?.status ?? 0) || null });
+      if (!(failure.status >= 500)) throw failure;
+    } catch (error) {
+      if (error?.status && error.status < 500) throw error;
+      failure = error;
+    }
+    const wait = CALLBACK_PAUSES_MS[attempt];
+    if (wait === undefined || Date.now() + wait - started > retryWithinMs) throw failure;
+    await sleep(wait);
+  }
+}
+
 export async function advance(order, state, detail = {}, options = {}) {
   if (!ORDER_STATES.includes(state)) throw new Error('Invalid company order state');
   const company = options.company ?? {
@@ -792,12 +822,7 @@ export async function advance(order, state, detail = {}, options = {}) {
     secret, body, now: options.now,
   });
   if (typeof options.fetchImpl !== 'function') return { dryRun: true, eventId, request };
-  const response = await options.fetchImpl(request.url, {
-    method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(15_000),
-  });
-  if (response?.ok === false || Number(response?.status ?? 200) >= 400) {
-    throw Object.assign(new Error('The company refused the line-order callback'), { status: Number(response?.status ?? 0) || null });
-  }
+  const response = await sendCallback(request, options);
   let answer = null;
   try { answer = typeof response?.json === 'function' ? await response.json() : null; } catch { answer = null; }
   const companyState = typeof answer?.order?.state === 'string' ? answer.order.state : null;
@@ -1076,7 +1101,7 @@ export async function runNoCode({ db, automation, advanceOrder, minutes = NO_COD
            AND updated_at < now() - make_interval(mins => $1)
            AND NOT (coalesce(automation, '{}'::jsonb) ? 'no_code_at')
            -- One voice call per order: after WhatsApp's wait screen the code already came by voice.
-           AND NOT (coalesce(automation, '{}'::jsonb) ? 'voice_requested_at')
+           AND automation ->> 'voice_requested_at' IS NULL
            AND ($3::text[] IS NULL OR company = ANY($3::text[]))
          ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,

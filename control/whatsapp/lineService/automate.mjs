@@ -139,7 +139,13 @@ function requestInput(context) {
   return {
     smsRequested: note.sms_requested ?? null,
     voiceRequested: typeof note.voice_requested_at === 'string',
-    beforeRequest: (kind) => mark(kind === 'voice' ? { voice_requested_at: now() } : { sms_requested: kind, sms_requested_at: now() }),
+    // Answers how to take the note back: the run's time was up before the tap was sent.
+    beforeRequest: async (kind) => {
+      const kept = context.order.automation ?? {};
+      const before = kind === 'voice' ? { voice_requested_at: kept.voice_requested_at ?? null } : { sms_requested: kept.sms_requested ?? null, sms_requested_at: kept.sms_requested_at ?? null };
+      await mark(kind === 'voice' ? { voice_requested_at: now() } : { sms_requested: kind, sms_requested_at: now() });
+      return () => mark(before);
+    },
     onLimit: (wait) => mark({
       limited_at: now(),
       ...(wait ? { wait_until: new Date(Date.now() + (wait.hours * 60 + wait.minutes) * 60_000).toISOString() } : {}),

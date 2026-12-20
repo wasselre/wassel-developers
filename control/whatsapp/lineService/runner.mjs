@@ -14,6 +14,8 @@ import { fingerprint, waitTime } from './screenHelper.mjs';
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
 const MAX_UNKNOWN = 2;
+/** Visits of the business category screen: tick, Next, Next, tick, Next, Next. */
+const CATEGORY_TURNS = 6;
 /** How often the robot asks the company for the gateway's pairing code before a person takes over. */
 export const PAIRING_CODE_TRIES = 3;
 
@@ -30,6 +32,34 @@ const REQUEST_SCREENS = new Set(['verify_method', 'sms_send_offer', 'code_entry'
 
 class Help extends Error {
   constructor(reason, screen) { super(reason); this.reason = reason; this.screen = screen; }
+}
+/** A harmless action failed, or nobody knows whether it happened: the robot looks at the screen again and decides anew. */
+class Again extends Error {}
+
+/** Failures of the phone's gateway after which looking again is right. Never the run's own time, never a refused key. */
+const GATEWAY_FAILURES = new Set(['action_failed', 'unknown_outcome', 'network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json', 'screen_unreadable', 'screen_position_unreadable']);
+/** One screen read, or one harmless action in a row, is tried this many times. */
+export const GATEWAY_TRIES = 3;
+/** After an action the same screen is looked at this many more times (pollMs apart) before the robot acts on it again. */
+export const SAME_SCREEN_LOOKS = 5;
+/** An empty or loading screen is waited for this long, then it goes to a person (`blank_screen`). */
+export const BLANK_MS = 60_000;
+const BLANK_LOOKS = 20;
+
+const WAITING_WORDS = /^(please wait|connecting|loading|initiali[sz]ing|just a moment|one moment|يرجى الانتظار|يُرجى الانتظار|جار[ٍي]? )/i;
+
+/** An empty screen, WhatsApp's progress pop-up, or only words like "Please wait": nothing to do here but wait. */
+export function isLoading(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  if (list.some((node) => /:id\/progress_dialog_message$/.test(String(node.resourceId ?? '')))) return true;
+  const label = (node) => String(node.text || node.contentDesc || '').trim();
+  const labelled = list.filter((node) => label(node));
+  return labelled.every((node) => WAITING_WORDS.test(label(node)) && node.clickable !== true);
+}
+
+/** The same screen looks the same here whatever was typed into it and whatever its countdown says. */
+function screenPrint(screen) {
+  return `${screen.name}|${screen.nodes.map((node) => [node.resourceId, /EditText/.test(node.className ?? '') ? '' : `${node.text}~${node.contentDesc}`.replace(/\p{Nd}+/gu, '#')].join(':')).join('|')}`;
 }
 
 function digitsOnly(value, length) {
@@ -138,43 +168,89 @@ export async function runStep(device, step, input = {}, {
   const asked = { ...earlier };
   /** Kept on the order BEFORE the tap that makes WhatsApp send something, so a run that dies right after it is known. */
   const beforeRequest = async (kind) => {
-    if (typeof input.beforeRequest === 'function') await input.beforeRequest(kind);
+    const before = { ...asked };
+    const undo = typeof input.beforeRequest === 'function' ? await input.beforeRequest(kind) : null;
     if (kind === 'voice') asked.voice = true; else asked.sms = kind;
+    return async () => { Object.assign(asked, before); if (typeof undo === 'function') await undo(); };
   };
-  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
+  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
   if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
   const read = async () => {
-    const screen = await device.readScreen();
-    const name = classify(screen.nodes);
-    trace.push(name);
-    // The helper's last decision is judged on this screen: changed = it worked (learned), unchanged = it did not.
-    if (screenHelper) await screenHelper.judge(screen.nodes);
-    return { name, nodes: screen.nodes, app: screen.app };
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const screen = await device.readScreen();
+        return { name: classify(screen.nodes), nodes: screen.nodes, app: screen.app };
+      } catch (error) {
+        if (attempt >= GATEWAY_TRIES || !GATEWAY_FAILURES.has(error?.reason)) throw error;
+        await device.wait(pollMs);
+      }
+    }
+  };
+  // The screen the robot acts on now, and the one it acted on last: the same screen again means the phone is slow, not
+  // that the robot should act again at once.
+  let here = null;
+  let acted = null;
+  let failures = 0;
+  /**
+   * One harmless action (a tap that opens, skips or closes something). A refusal or a lost answer is not the end: the
+   * robot looks again, goes on when the screen moved, and acts again only on the same screen; three in a row is enough.
+   * What makes WhatsApp send something, and every code, PIN and pairing code, goes through request() and typeSecret().
+   */
+  const act = async (run) => {
+    actions += 1;
+    acted = { print: here, looks: SAME_SCREEN_LOOKS };
+    try { await run(); failures = 0; } catch (error) {
+      if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+      failures += 1;
+      if (failures >= GATEWAY_TRIES) throw error;
+      // Refused means it did not happen: one look is enough.
+      if (error.reason !== 'unknown_outcome') acted.looks = 1;
+      throw new Again(error.reason);
+    }
   };
   const tap = async (nodes, ...choices) => {
     const control = choices.find((selector) => hasControl(nodes, selector));
     if (!control) throw new Help('control_missing', null);
-    actions += 1;
-    await device.tap(control);
+    await act(() => device.tap(control));
   };
   const type = async (nodes, field, text) => {
-    if (field && hasControl(nodes, field)) { actions += 1; await device.tap(field); }
+    if (field && hasControl(nodes, field)) await act(() => device.tap(field));
+    await act(() => device.type(text, { clearFirst: true }));
+  };
+  /**
+   * The tap that makes WhatsApp send an SMS or call: once. `kind` is kept on the order first (null: already kept).
+   * Whatever the gateway answers, it may have happened, so from here the robot only looks. Only a tap that was never
+   * sent, because the run's time was up, takes the note back.
+   */
+  const request = async (nodes, kind, control) => {
+    if (!hasControl(nodes, control)) throw new Help('control_missing', null);
+    const undo = kind ? await beforeRequest(kind) : null;
     actions += 1;
-    await device.type(text, { clearFirst: true });
+    acted = { print: here, looks: SAME_SCREEN_LOOKS };
+    try { await device.tap(control); } catch (error) {
+      if (error?.reason === 'time_budget' && undo) await undo();
+      if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+      state.lost = true;
+    }
   };
   /**
    * Type a code, PIN or pairing code: once per order's secret. It is kept on the order BEFORE it is typed, so a run that
    * dies right after it is known; a phone that had no time left to type it takes that note back.
    */
   const typeSecret = async (nodes, kind, field, text, detail = {}) => {
+    if (field && hasControl(nodes, field)) await act(() => device.tap(field));
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
-    try { await type(nodes, field, text); } catch (error) {
-      if (error?.reason === 'time_budget' && typeof undo === 'function') await undo();
-      else state.typed = true;
-      throw error;
+    actions += 1;
+    try { await device.type(text, { clearFirst: true }); } catch (error) {
+      if (error?.reason === 'time_budget') { if (typeof undo === 'function') await undo(); throw error; }
+      state.typed = true;
+      if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+      // Refused or lost: it may be on the phone, so it is never typed again. The next screens tell.
+      state.lost = true;
     }
     state.typed = true;
+    acted = null;
   };
   const poll = async () => {
     polls += 1;
@@ -207,10 +283,8 @@ export async function runStep(device, step, input = {}, {
     if (state.preferVoice) {
       const voice = callFallback && !asked.voice ? voiceRow(screen.nodes) : null;
       if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(limitedReason(), screen.name);
-      actions += 1;
-      await device.tap({ text: voice.text });
-      await beforeRequest('voice');
-      await tap(screen.nodes, CONTROLS.methodContinue);
+      await act(() => device.tap({ text: voice.text }));
+      await request(screen.nodes, 'voice', CONTROLS.methodContinue);
       state.methodChosen = true;
       state.lastMethod = 'voice';
       return;
@@ -228,11 +302,9 @@ export async function runStep(device, step, input = {}, {
       if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row ? limitedReason() : 'verification_method_unavailable', screen.name);
       row = voice;
     }
-    actions += 1;
-    await device.tap({ text: row.text });
+    await act(() => device.tap({ text: row.text }));
     // With SMS, Continue either sends at once or opens "We'll send you a code" (then that Continue sends it).
-    await beforeRequest(VOICE_ROW.test(row.text) ? 'voice' : 'sheet');
-    await tap(screen.nodes, CONTROLS.methodContinue);
+    await request(screen.nodes, VOICE_ROW.test(row.text) ? 'voice' : 'sheet', CONTROLS.methodContinue);
     state.methodChosen = true;
     state.lastMethod = VOICE_ROW.test(row.text) ? 'voice' : 'sms';
     // Choosing voice is the one method switch of this run: no "Try another way" after it.
@@ -249,13 +321,12 @@ export async function runStep(device, step, input = {}, {
    * Before this order typed its number, an unfinished sign-up is an earlier one's: WhatsApp is put back to its first
    * start, once, when index.mjs `clearLeftOver` allows it. Never past a wait or limit, never a registered account.
    */
-  const startedHere = () => state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
+  const startedHere = () => state.numberTyped || state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
   const clearLeftOver = async () => {
     if (state.cleared || typeof input.clearApp !== 'function' || !await input.clearApp()) return false;
     state.cleared = true;
     seen.clear();
-    actions += 1;
-    await device.openApp(WA_BUSINESS);
+    state.opened = false;
     return true;
   };
   // Set once the step starts (inside the try below); read by helperAct when the model asks to type a held value.
@@ -274,11 +345,10 @@ export async function runStep(device, step, input = {}, {
           image: typeof device.screenshot === 'function' ? () => device.screenshot(heldValues()) : null,
         });
         if (decision.action === 'tap') {
-          actions += 1;
           if (decision.selector?.byPosition) {
             if (typeof device.tapAt !== 'function') throw new Help('unexpected_screen:position_tap_unavailable', 'unknown');
-            await device.tapAt({ text: decision.selector.text });
-          } else await device.tap(decision.selector);
+            await act(() => device.tapAt({ text: decision.selector.text }));
+          } else await act(() => device.tap(decision.selector));
           await device.wait(settleMs);
           return true;
         }
@@ -315,23 +385,25 @@ export async function runStep(device, step, input = {}, {
           const kind = { code: 'code', pin: 'pin', pairing_code: 'pairing' }[decision.value] ?? null;
           if (kind && state.typed) throw new Help('unexpected_screen:value_already_typed', 'unknown');
           if (kind) await typeSecret(screen.nodes, kind, decision.selector, value);
-          else await type(screen.nodes, decision.selector, value);
+          else {
+            try { await type(screen.nodes, decision.selector, value); } catch (error) {
+              if (error instanceof Again) state.helperTyped.delete(decision.value);
+              throw error;
+            }
+          }
+          // Typing changes only the field: nothing to wait for.
+          acted = null;
           if (decision.value === 'code') state.codeScreen = 'sms';
           await device.wait(settleMs);
           return true;
         }
-        if (decision.action === 'back') { actions += 1; await device.back(); await device.wait(settleMs); return true; }
+        if (decision.action === 'back') { await act(() => device.back()); await device.wait(settleMs); return true; }
         if (decision.action === 'wait') { await device.wait(settleMs); return true; }
         // The model looked and said a person must decide (or its limit is reached): no more guessing.
         if (decision.reason !== 'screen_helper_off') throw new Help(`unexpected_screen:${decision.reason}`, screen.name === 'unknown' ? 'unknown' : screen.name);
         return false;
   };
   try {
-    if (step === 'enter_number' && !state.opened) {
-      state.opened = true;
-      actions += 1;
-      await device.openApp(WA_BUSINESS);
-    }
     phone = null;
     if (step === 'enter_number') {
       phone = splitE164(input.phoneE164);
@@ -340,9 +412,41 @@ export async function runStep(device, step, input = {}, {
     code = step === 'type_code' && !typedBefore ? digitsOnly(input.code, 6) : null;
     pin = step === 'type_pin' && !typedBefore ? digitsOnly(input.pin, 6) : null;
 
+    let blank = null;
     for (;;) {
       if (actions > maxActions) throw new Help('too_many_actions', trace.at(-1) ?? null);
+      if (step === 'enter_number' && !state.opened) {
+        here = null;
+        try { await act(() => device.openApp(WA_BUSINESS)); } catch (error) {
+          if (!(error instanceof Again)) throw error;
+          await device.wait(pollMs);
+          continue;
+        }
+        acted = null;
+        state.opened = true;
+      }
       const screen = await read();
+      // Run 3 and 8 Dec: WhatsApp shows nothing for a while between two screens. Waited for, never acted on.
+      if (screen.name === 'unknown' && isLoading(screen.nodes)) {
+        blank ??= { since: Date.now(), looks: 0 };
+        blank.looks += 1;
+        if (Date.now() - blank.since >= BLANK_MS || blank.looks > BLANK_LOOKS) throw new Help('blank_screen', 'unknown');
+        await device.wait(pollMs);
+        continue;
+      }
+      blank = null;
+      here = screenPrint(screen);
+      // The screen the robot just acted on is still up: a slow phone gets about 15 s before the robot acts again.
+      if (acted?.print === here && acted.looks > 0) {
+        acted.looks -= 1;
+        await device.wait(pollMs);
+        continue;
+      }
+      acted = null;
+      trace.push(screen.name);
+      // The helper's last decision is judged on this screen: changed = it worked (learned), unchanged = it did not.
+      if (screenHelper) await screenHelper.judge(screen.nodes);
+      try {
       if (screen.name === 'unknown') {
         if (screenHelper && await helperAct(screen)) {
           if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
@@ -354,7 +458,6 @@ export async function runStep(device, step, input = {}, {
         continue;
       }
       unknown = 0;
-      try {
       const visits = (seen.get(screen.name) ?? 0) + 1;
       seen.set(screen.name, visits);
       if (screen.name === 'banned') return { status: 'done', outcome: 'banned', trace };
@@ -380,11 +483,11 @@ export async function runStep(device, step, input = {}, {
         // chosen (chooseSms: SMS refused → voice). Otherwise, and on a second time, the order stops as sms_limited.
         await saveLimit();
         if (!callFallback || state.smsFailedOnce || asked.voice || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help(limitedReason(), screen.name);
-        state.smsFailedOnce = true;
         state.methodChosen = false;
         state.smsSent = false; // the voice method's own confirm screen may be pressed once
         state.preferVoice = true;
         await tap(screen.nodes, CONTROLS.smsTryAnotherWay);
+        state.smsFailedOnce = true;
         continue;
       }
       if (await dismiss(screen)) continue;
@@ -409,12 +512,12 @@ export async function runStep(device, step, input = {}, {
           if (state.smsSent || (earlier.sms === 'send' && !state.preferVoice) || earlier.voice) { await poll(); continue; }
           // After "Try another way" only the voice call's own confirm may be pressed, never a new SMS.
           if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
-          if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+          // (An earlier run of this order may have chosen SMS: then the check below, on the digits shown, is the one.)
+          if (!startedHere() && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
           // The screen is known by its ids in any language: its sentence must also show this order's number (it may be
           // cut off, so the digits shown must start this number) before Continue is pressed.
           if (!offerShowsNumber(screen.nodes, phone)) throw new Help('unexpected_screen:offer_without_this_number', screen.name);
-          if (state.lastMethod !== 'voice') await beforeRequest('send');
-          await tap(screen.nodes, CONTROLS.sendSms);
+          await request(screen.nodes, state.lastMethod === 'voice' ? null : 'send', CONTROLS.sendSms);
           state.smsSent = true;
           state.methodChosen = true;
           continue;
@@ -424,7 +527,7 @@ export async function runStep(device, step, input = {}, {
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
         if (screen.name === 'phone_entry') {
-          if (state.submitted) { await device.wait(settleMs); continue; }
+          state.numberTyped = true;
           await type(screen.nodes, CONTROLS.countryCode, phone.countryCode);
           await type(screen.nodes, CONTROLS.phoneNumber, phone.national);
           await tap(screen.nodes, CONTROLS.next, CONTROLS.nextText);
@@ -447,7 +550,7 @@ export async function runStep(device, step, input = {}, {
         if (screen.name === 'code_entry' || screen.name === 'code_expired') {
           // The old "Resend SMS" link sends at once; the recorded "Didn't receive code?" opens the method sheet.
           if (hasControl(screen.nodes, CONTROLS.resendSms)) {
-            await tap(screen.nodes, CONTROLS.resendSms);
+            await request(screen.nodes, null, CONTROLS.resendSms);
             state.submitted = true;
           } else {
             await tap(screen.nodes, CONTROLS.codeHelp);
@@ -464,18 +567,23 @@ export async function runStep(device, step, input = {}, {
         if (screen.name === 'sms_send_offer') {
           // The SMS was never sent (run 3, 16 Dec 2026). With the call fallback the no-code resend goes to the method
           // sheet ("Verify another way" → Voice call), once; otherwise Continue sends the SMS now.
-          if (state.voiceConfirm) { state.voiceConfirm = false; await tap(screen.nodes, CONTROLS.sendSms); continue; }
-          if (state.submitted || state.otherWay) { await poll(); continue; }
+          if (state.voiceConfirm) { state.voiceConfirm = false; await request(screen.nodes, null, CONTROLS.sendSms); continue; }
+          if (state.submitted) { await poll(); continue; }
           // After "Try another way" only a voice call's confirm may be pressed here too, never a new SMS.
           if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
-          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) { state.otherWay = true; await tap(screen.nodes, CONTROLS.sendOtherWay); }
-          else { await tap(screen.nodes, CONTROLS.sendSms); state.submitted = true; }
+          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) await tap(screen.nodes, CONTROLS.sendOtherWay);
+          else { await request(screen.nodes, null, CONTROLS.sendSms); state.submitted = true; }
           continue;
         }
         throw new Help('unexpected_screen', screen.name);
       }
 
       if (step === 'type_code') {
+        if (state.result) {
+          // WhatsApp's answer is known; only its pop-up is still to be closed.
+          if (screen.name === 'code_wrong' && visits <= MAX_SAME_SCREEN && hasControl(screen.nodes, CONTROLS.dialogOk)) await tap(screen.nodes, CONTROLS.dialogOk);
+          return { status: 'done', outcome: state.result, trace };
+        }
         if (!state.typed) {
           if (screen.name !== 'code_entry') throw new Help('not_on_code_screen', screen.name);
           state.codeScreen = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
@@ -492,6 +600,7 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'code_wrong') {
+          state.result = 'wrong_code';
           if (hasControl(screen.nodes, CONTROLS.dialogOk)) await tap(screen.nodes, CONTROLS.dialogOk);
           return { status: 'done', outcome: 'wrong_code', trace };
         }
@@ -502,6 +611,10 @@ export async function runStep(device, step, input = {}, {
       }
 
       if (step === 'type_pin') {
+        if (state.result) {
+          if (screen.name === 'pin_wrong' && visits <= MAX_SAME_SCREEN && hasControl(screen.nodes, CONTROLS.dialogOk)) await tap(screen.nodes, CONTROLS.dialogOk);
+          return { status: 'done', outcome: state.result, trace };
+        }
         if (!state.typed) {
           if (screen.name !== 'pin_entry') throw new Help('not_on_pin_screen', screen.name);
           await typeSecret(screen.nodes, 'pin', CONTROLS.pinInput, pin);
@@ -509,6 +622,7 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'pin_wrong') {
+          state.result = 'wrong_pin';
           if (hasControl(screen.nodes, CONTROLS.dialogOk)) await tap(screen.nodes, CONTROLS.dialogOk);
           return { status: 'done', outcome: 'wrong_pin', trace };
         }
@@ -521,7 +635,7 @@ export async function runStep(device, step, input = {}, {
 
       if (step === 'set_profile') {
         if (screen.name === 'home' || screen.name === 'tools_tab') return { status: 'done', outcome: 'profile_set', trace };
-        if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
+        if (visits > (screen.name === 'business_details' ? CATEGORY_TURNS : MAX_SAME_SCREEN)) throw new Help('stuck', screen.name);
         if (screen.name === 'allow_access') { await tap(screen.nodes, CONTROLS.permissionsSkip, CONTROLS.skip); continue; }
         if (screen.name === 'restore_backup') { await tap(screen.nodes, CONTROLS.restoreCancel, CONTROLS.skip); continue; }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
@@ -536,13 +650,19 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'business_details') {
-          // Pick "Other business" once (a second tap would untick it), then Next.
-          if (!state.category && hasControl(screen.nodes, CONTROLS.categoryOther)) {
-            await tap(screen.nodes, CONTROLS.categoryOther);
-            state.category = true;
+          // "Other business", then Next. A second tap would untick it and the screen does not say which it is, so only when
+          // Next twice led nowhere (the tick never landed, or landed twice) it is tapped once more, then Next.
+          if ((state.category === 0 || state.category === 3) && hasControl(screen.nodes, CONTROLS.categoryOther)) {
+            state.category += 1;
+            try { await tap(screen.nodes, CONTROLS.categoryOther); } catch (error) {
+              if (error instanceof Again && error.message !== 'unknown_outcome') state.category -= 1;
+              throw error;
+            }
+            acted = null; // the tick changes nothing the robot can see
             continue;
           }
           await tap(screen.nodes, CONTROLS.profileNext, CONTROLS.nextText, CONTROLS.skip, CONTROLS.notNow);
+          state.category += 1;
           continue;
         }
         if (screen.name === 'business_hours' || screen.name === 'select_hours') { await tap(screen.nodes, CONTROLS.profileNext); continue; }
@@ -571,8 +691,7 @@ export async function runStep(device, step, input = {}, {
           if (typeof device.tapAt !== 'function' || !screen.nodes.some((node) => node.text === CONTROLS.linkedDevicesRow.text)) {
             throw new Help('control_missing', screen.name);
           }
-          actions += 1;
-          await device.tapAt(CONTROLS.linkedDevicesRow);
+          await act(() => device.tapAt(CONTROLS.linkedDevicesRow));
           continue;
         }
         if (screen.name === 'settings') { await tap(screen.nodes, CONTROLS.settingsLinkedDevices); continue; }
@@ -592,16 +711,17 @@ export async function runStep(device, step, input = {}, {
         }
         if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
         if (screen.name === 'device_name') {
-          // The name is optional: Save with the field as it is; a second visit goes back instead.
-          if (visits === 1) await tap(screen.nodes, CONTROLS.saveDeviceName);
-          else { actions += 1; await device.back(); }
+          // The name is optional: Save with the field as it is; when that led nowhere twice, back.
+          if (visits <= 2) await tap(screen.nodes, CONTROLS.saveDeviceName);
+          else await act(() => device.back());
           continue;
         }
         if (screen.name === 'pairing_entry') {
           if (typeof input.getPairingCode !== 'function') throw new Help('pairing_code_unavailable', screen.name);
           // The company creates the gateway session when the order reaches `linking`; the gateway may need a few
           // seconds before it gives a code, so the code is asked for up to three times.
-          let pairing = null;
+          // A code fetched already (the box could not be tapped) is used, not replaced by a new one.
+          let pairing = state.pairing;
           for (let attempt = 1; attempt <= PAIRING_CODE_TRIES && pairing === null; attempt += 1) {
             try { pairing = await input.getPairingCode(); } catch { pairing = null; }
             if (pairing === null && attempt < PAIRING_CODE_TRIES) await device.wait(pollMs);
@@ -618,6 +738,7 @@ export async function runStep(device, step, input = {}, {
         throw new Help('unexpected_screen', screen.name);
       }
       } catch (error) {
+        if (error instanceof Again) continue;
         // A screen the table knows, but WhatsApp changed it: the control the robot expects is missing, the robot is
         // going round in circles on it, or this step has no rule for it. The screen helper looks once more before a
         // person is called (it has its own limit per step).
@@ -626,9 +747,14 @@ export async function runStep(device, step, input = {}, {
         const print = fallback && screenHelper && screen.name !== 'unknown' ? fingerprint(screen.nodes, heldValues()) : null;
         if (print && !state.fallbacks.has(print)) {
           state.fallbacks.add(print);
-          if (await helperAct(screen)) {
-            if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
-            continue;
+          try {
+            if (await helperAct(screen)) {
+              if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };
+              continue;
+            }
+          } catch (failure) {
+            if (failure instanceof Again) continue;
+            throw failure;
           }
         }
         throw error;
@@ -637,7 +763,7 @@ export async function runStep(device, step, input = {}, {
   } catch (error) {
     // The step ends with a person: what the helper learned in this step led to a dead end.
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
-    if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, typed: state.typed, trace };
+    if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, ...(state.lost ? { unknownOutcome: true } : {}), typed: state.typed, trace };
     // A device or gateway failure. An action with an unknown outcome is never repeated.
     return { status: 'needs_help', reason: error?.reason ?? 'device_error', screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
   }

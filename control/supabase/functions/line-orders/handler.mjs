@@ -269,8 +269,8 @@ function companyStateFor(deps) {
 }
 
 function advancer(deps) {
-  return (order, state, detail = {}) => advance(order, state, detail, {
-    db: deps.db, resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch, now: deps.now(),
+  return (order, state, detail = {}, options = {}) => advance(order, state, detail, {
+    ...options, db: deps.db, resolveSecret: deps.resolveSecret, fetchImpl: deps.fetch, now: deps.now(),
   });
 }
 

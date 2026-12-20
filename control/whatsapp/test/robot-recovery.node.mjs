@@ -1,0 +1,264 @@
+// 20 Dec 2026 (R4-R6): a slow phone, a blank screen, a refused tap or a lost answer must not stop the robot, and must
+// never make it ask WhatsApp twice or type a code, PIN or pairing code twice. Every phone action of the whole journey
+// gets each fault once. Recorded screens on a scripted phone; nothing is contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, isLoading, runStep } from '../lineService/runner.mjs';
+import { advance, receive } from '../lineService/index.mjs';
+import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
+import { signedHeaders } from '../lib/security.mjs';
+import { createFakeDevice } from '../lineService/fakeDevice.mjs';
+import { uiNodes } from '../lineService/device.mjs';
+
+const nodesOf = (name) => uiNodes(JSON.parse(readFileSync(new URL(`../lineService/fixtures/recorded/${name}.json`, import.meta.url), 'utf8')).answer);
+const W = 'com.whatsapp.w4b:id/';
+const DENY = 'com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button';
+const NUMBER = `+966${nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '').slice(-9)}`;
+const s = (name, on = {}) => ({ nodes: nodesOf(name), on });
+const fast = { settleMs: 0, pollMs: 0, pollLimit: 8 };
+
+/** One phone from the first start to a linked line. The category's box really toggles. */
+const SCREENS = {
+  launcher: { nodes: [{ text: 'WA Business' }], on: { 'open:com.whatsapp.w4b': 'welcome' } },
+  welcome: s('welcome.fresh', { [`tap:${W}eula_accept`]: 'permission' }),
+  permission: s('permission.notifications-again', { [`tap:${DENY}`]: 'entry' }),
+  entry: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'confirm' }),
+  confirm: s('confirm-number', { 'tap:android:id/button1': 'missed' }),
+  missed: s('missed-call-offer', { [`tap:${W}secondary_button`]: 'sheet' }),
+  sheet: s('verify-method', { [`tap:${W}continue_button`]: 'offer' }),
+  offer: s('sms-send-offer', { [`tap:${W}primary_button`]: 'code' }),
+  code: s('code-entry.other-phone', { 'type=123456': 'access' }),
+  access: s('allow-access', { [`tap:${W}secondary_button`]: 'restore' }),
+  restore: s('restore-backup', { [`tap:${W}cancel`]: 'profile' }),
+  profile: s('profile', { 'tap:next_button': 'category' }),
+  category: s('business-category', { 'tap:Other business': 'ticked' }),
+  ticked: s('business-category', { 'tap:Other business': 'category', 'tap:next_button': 'hours' }),
+  hours: s('business-hours', { 'tap:next_button': 'select' }),
+  select: s('select-hours', { 'tap:next_button': 'picture' }),
+  picture: s('profile-picture', { 'tap:skip_button': 'find' }),
+  find: s('find-you', { 'tap:skip_button': 'description' }),
+  description: s('description', { 'tap:skip_button': 'preview' }),
+  preview: s('profile-preview', { 'tap:done_button': 'email' }),
+  email: s('email', { [`tap:${W}register_email_skip`]: 'catalogue' }),
+  catalogue: s('catalogue', { [`tap:${W}onboarding_decline_button`]: 'tools' }),
+  tools: s('tools-tab', { 'tap:Chats': 'home' }),
+  home: s('home.run6', { [`tap:${W}menuitem_overflow`]: 'menu' }),
+  menu: s('menu', { 'tapAt:Linked devices': 'linked' }),
+  linked: s('linked-devices.run6', { [`tap:${W}link_device_button`]: 'scanner' }),
+  scanner: s('link-scanner.run6', { [`tap:${W}bottom_banner`]: 'pairing' }),
+  pairing: s('pairing-entry.run6', { 'type=ABCD1234': 'named' }),
+  named: s('device-name', { [`tap:${W}save_device_name_btn`]: 'done' }),
+  done: s('linked-devices.run6'),
+};
+const STEPS = [['enter_number', 'launcher'], ['type_code', 'code'], ['set_profile', 'access'], ['link_device', 'tools']];
+const ACTIONS = ['tap', 'tapAt', 'type', 'openApp', 'back'];
+const gatewayError = (reason) => Object.assign(new Error(reason), { reason, unknownOutcome: reason === 'unknown_outcome' });
+
+/**
+ * The phone with one fault. `refused`: action number `at` does not happen; `lost`: it happens, its answer is lost;
+ * `lost_before`: it does not happen and nobody knows. `late`: after each action the old screen is read this many times.
+ * `blank`: after each action the screen is empty for this many reads.
+ */
+function faulty(device, { at = 0, kind = null, reads = {}, late = 0, blank = 0 } = {}) {
+  let action = 0; let read = 0; let old = null; let oldReads = 0; let blankReads = 0;
+  const out = { ...device, get screen() { return device.screen; }, log: [], get count() { return action; } };
+  for (const name of ACTIONS) {
+    out[name] = async (...args) => {
+      action += 1;
+      const before = device.screen;
+      const what = `${before}:${name}:${args[0]?.resourceId ?? args[0]?.text ?? args[0]?.contentDesc ?? ''}`;
+      out.log.push(what);
+      if (action === at && kind !== 'lost') throw gatewayError(kind === 'refused' ? 'action_failed' : 'unknown_outcome');
+      await device[name](...args);
+      if (device.screen !== before) { old = before; oldReads = late; blankReads = blank; }
+      if (action === at) throw gatewayError('unknown_outcome');
+    };
+  }
+  out.readScreen = async () => {
+    read += 1;
+    if (reads[read]) throw gatewayError(reads[read]);
+    if (oldReads > 0) { oldReads -= 1; return { nodes: nodesFor(old), app: 'com.whatsapp.w4b' }; }
+    if (blankReads > 0) { blankReads -= 1; return { nodes: [], app: 'com.whatsapp.w4b' }; }
+    return device.readScreen();
+  };
+  return out;
+}
+const nodesFor = (name) => SCREENS[name].nodes.map((node) => ({ clickable: true, contentDesc: '', resourceId: '', className: '', bounds: '', text: '', ...node }));
+const play = async (step, start, fault, options = {}) => {
+  const phone = faulty(createFakeDevice({ screens: SCREENS }, { start }), fault);
+  const pairing = [];
+  const result = await runStep(phone, step, {
+    phoneE164: NUMBER, code: '123456', businessName: 'Test', clearApp: async () => { throw new Error('this order\'s own sign-up must not be cleared'); }, getPairingCode: async () => { pairing.push(1); return 'ABCD-1234'; },
+  }, { ...fast, ...options });
+  return { phone, result, pairing };
+};
+// What makes WhatsApp send something, or types a secret: done once, whatever happened to the answer.
+const ONCE = (entry) => entry === `sheet:tap:${W}continue_button` || entry === `offer:tap:${W}primary_button` || /^(code|pairing):type:/.test(entry);
+
+test('R5: each phone action of the whole journey, refused or with its answer lost: the robot goes on, and repeats no request or secret', async () => {
+  let faults = 0;
+  for (const [step, start] of STEPS) {
+    const clean = await play(step, start);
+    assert.equal(clean.result.status, 'done', step);
+    for (let at = 1; at <= clean.phone.count; at += 1) {
+      for (const kind of ['refused', 'lost', 'lost_before']) {
+        faults += 1;
+        const hit = clean.phone.log[at - 1];
+        const label = `${step} action ${at} (${hit}) ${kind}`;
+        const { phone, result, pairing } = await play(step, start, { at, kind });
+        for (const entry of new Set(phone.log.filter(ONCE))) assert.equal(phone.log.filter((item) => item === entry).length, 1, `${label}: ${entry} once`);
+        assert.ok(pairing.length <= 1, `${label}: one pairing code asked for`);
+        if (ONCE(hit) && kind !== 'lost') {
+          // It may have happened: the robot looks for the answer, then a person decides.
+          assert.deepEqual([result.status, result.unknownOutcome], ['needs_help', true], label);
+          assert.ok(['no_answer_from_whatsapp', 'stuck'].includes(result.reason), `${label}: ${result.reason}`);
+        } else assert.deepEqual([result.status, result.outcome], ['done', clean.result.outcome], `${label}: ${result.reason ?? ''}`);
+      }
+    }
+  }
+  assert.ok(faults >= 100, `${faults} faults`);
+});
+
+test('R5: a failed screen read is tried three times; an action is given up after three failures in a row, with the phone\'s own reason', async () => {
+  for (const reason of ['screen_unreadable', 'network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json']) {
+    assert.equal((await play('enter_number', 'launcher', { reads: { 3: reason, 4: reason } })).result.status, 'done', reason);
+  }
+  const three = await play('enter_number', 'launcher', { reads: { 3: 'network', 4: 'network', 5: 'network' } });
+  assert.deepEqual([three.result.status, three.result.reason], ['needs_help', 'network']);
+  // A refused key or the end of the run's time is never tried again.
+  for (const reason of ['unauthorized', 'time_budget']) assert.equal((await play('enter_number', 'launcher', { reads: { 3: reason } })).result.reason, reason);
+  const dead = createFakeDevice({ screens: { welcome: s('welcome.fresh', { [`tap:${W}eula_accept`]: { error: 'action_failed' } }) } }, { start: 'welcome' });
+  const result = await runStep(dead, 'enter_number', { phoneE164: NUMBER }, fast);
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'action_failed']);
+  assert.equal(dead.actions.filter((entry) => entry.startsWith('tap')).length, GATEWAY_TRIES);
+});
+
+test('R5: "Try another way" with its answer lost is tried again, and still leads to one voice call', async () => {
+  for (const kind of ['refused', 'lost', 'lost_before']) {
+    const phone = faulty(createFakeDevice({ screens: {
+      wait: s('wait-limit', { 'tap:android:id/button1': 'sheet' }), sheet: s('verify-method.sms-used', { [`tap:${W}continue_button`]: 'code' }), code: s('code-entry.other-phone'),
+    } }, { start: 'wait' }), { at: 2, kind });
+    const result = await runStep(phone, 'enter_number', { phoneE164: NUMBER, smsRequested: 'send' }, { ...fast, callFallback: true });
+    assert.deepEqual([result.status, result.outcome], ['done', 'code_requested'], kind);
+    assert.equal(phone.log.filter((entry) => entry.endsWith('continue_button')).length, 1, kind);
+  }
+});
+
+test('R5: WhatsApp said "wrong code"; the answer to closing its pop-up is lost: still a wrong code', async () => {
+  for (const [step, input, dialog, outcome] of [['type_code', { code: '000000' }, 'The code you entered is incorrect', 'wrong_code'], ['type_pin', { pin: '111111' }, 'Wrong PIN', 'wrong_pin']]) {
+    const entry = step === 'type_code' ? nodesOf('code-entry.other-phone') : [{ text: 'Two-step verification' }, { text: 'Enter your PIN', resourceId: `${W}verify_pin_input` }];
+    const screens = { entry: { nodes: entry, on: { type: 'wrong' } }, wrong: { nodes: [{ text: dialog }, { text: 'OK', resourceId: 'android:id/button1' }], on: { 'tap:android:id/button1': 'entry' } } };
+    for (const kind of ['refused', 'lost', 'lost_before']) {
+      const phone = faulty(createFakeDevice({ screens }, { start: 'entry' }), { at: 3, kind });
+      const result = await runStep(phone, step, input, fast);
+      assert.deepEqual([result.status, result.outcome], ['done', outcome], `${step} ${kind}`);
+      assert.equal(phone.screen, 'entry', `${step} ${kind}: the pop-up is closed`);
+    }
+  }
+});
+
+test('R6: on a slow phone the old screen is still up for a while: every action is done once', async () => {
+  for (const [step, first] of STEPS) {
+    const start = first === 'launcher' ? 'welcome' : first;
+    const clean = await play(step, start);
+    const slow = await play(step, start, { late: SAME_SCREEN_LOOKS });
+    assert.deepEqual([slow.result.status, slow.result.outcome], ['done', clean.result.outcome], `${step}: ${slow.result.reason}`);
+    assert.deepEqual(slow.phone.log, clean.phone.log, step);
+  }
+  // The same screen for longer: the robot does act again, three times in all, then it stops.
+  const never = createFakeDevice({ screens: { welcome: s('welcome.fresh') } }, { start: 'welcome' });
+  const result = await runStep(never, 'enter_number', { phoneE164: NUMBER }, fast);
+  assert.deepEqual([result.reason, never.actions.filter((entry) => entry.startsWith('tap')).length], ['stuck', 3]);
+});
+
+test('R4: an empty or loading screen between two screens is waited for, without the AI; one that stays goes to a person untouched', async () => {
+  const asked = [];
+  const screenHelper = { async decide() { asked.push(1); return { action: 'hand_over', reason: 'stand_in' }; }, async judge() {}, async stepFailed() {} };
+  for (const [step, start] of STEPS) {
+    const clean = await play(step, start);
+    const slow = await play(step, start, { blank: 15 }, { screenHelper });
+    assert.deepEqual([slow.result.status, slow.result.outcome], ['done', clean.result.outcome], step);
+    assert.deepEqual(slow.phone.log, clean.phone.log, step);
+  }
+  const empty = createFakeDevice({ screens: { blank: { nodes: [], on: {} } } }, { start: 'blank' });
+  const result = await runStep(empty, 'set_profile', {}, { ...fast, screenHelper });
+  assert.deepEqual([result.status, result.reason, result.screen], ['needs_help', 'blank_screen', 'unknown']);
+  assert.deepEqual([empty.actions.filter((entry) => entry !== 'wait'), asked], [[], []]);
+  assert.ok(empty.actions.length <= 20, `${empty.actions.length} looks`);
+
+  const n = (text, extra = {}) => ({ text, resourceId: '', contentDesc: '', clickable: false, ...extra });
+  for (const loading of [[], [n('')], [n('Please wait a moment')], [n('Connecting…')], [n('Anything', { resourceId: `${W}progress_dialog_message` }), n('Cancel', { clickable: true })]]) assert.equal(isLoading(loading), true, JSON.stringify(loading));
+  for (const real of [[n('Please wait'), n('Cancel', { clickable: true })], [n('Rate your experience')], [n('Connecting', { clickable: true })]]) assert.equal(isLoading(real), false, JSON.stringify(real));
+});
+
+test('R4: the wait for an empty screen ends after 60 s on the clock', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const empty = createFakeDevice({ screens: { blank: { nodes: [], on: {} } } }, { start: 'blank' });
+  const slow = { ...empty, wait: async (ms) => { t.mock.timers.tick(10_000); return empty.wait(ms); } };
+  assert.equal((await runStep(slow, 'set_profile', {}, fast)).reason, 'blank_screen');
+  assert.equal(empty.actions.length, 6);
+});
+
+test('R5: a gateway 5xx on an action is an unknown outcome: the command is asked about, never sent again', async () => {
+  for (const [found, want] of [[{ state: 'SUCCEEDED', success: true, result_json: '{"success":true}' }, 'ok'], [{}, 'unknown_outcome']]) {
+    const sent = [];
+    const agent = createDuoPlusAgent({ apiKey: 'synthetic', region: 'r', cloudIp: 'c', fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body); sent.push(body.operation);
+      return body.operation === 'submit' ? new Response('bad gateway', { status: 502 }) : Response.json(found);
+    } });
+    const answer = await agent.act('CLICK_ELEMENT', { text: 'Next' }).then(() => 'ok', (error) => error.reason);
+    assert.equal(answer, want);
+    assert.deepEqual(sent, ['submit', 'query']);
+  }
+});
+
+// ---------------------------------------------------------------- the company's callback
+
+const order = { id: 'c0000000-0000-4000-8000-000000000001', company_order_id: '11111111-1111-4111-8111-111111111111', company: 'alpha', queue: 'automation', phone_e164: '+966551234567', state: 'phone_ready', callback_origin: 'https://alpha.example.test', callback_key_secret_name: 'line_service/alpha' };
+function callbackTo(answers, options = {}) {
+  const bodies = []; const pauses = [];
+  const run = advance(order, 'number_sent', {}, {
+    resolveSecret: async () => 'synthetic-key', sleep: async (ms) => { pauses.push(ms); }, ...options,
+    fetchImpl: async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      if (typeof next === 'number') return next < 400 ? Response.json({ order: { state: 'number_sent' } }) : new Response('', { status: next });
+      throw next;
+    },
+  });
+  return { run, bodies, pauses };
+}
+
+test('R5: a callback the company did not answer is sent again with the same event id; a refusal is final', async () => {
+  for (const answers of [[503, 200], [new TypeError('fetch failed'), 502, 200]]) {
+    const tries = answers.length;
+    const { run, bodies } = callbackTo([...answers]);
+    assert.equal((await run).companyState, 'number_sent');
+    assert.equal(bodies.length, tries);
+    assert.equal(new Set(bodies.map((body) => body.event_id)).size, 1);
+  }
+  const dead = callbackTo([503]);
+  await assert.rejects(dead.run, (error) => error.status === 503);
+  assert.deepEqual([dead.bodies.length, dead.pauses], [3, [1_000, 3_000]]);
+  const refused = callbackTo([409]);
+  await assert.rejects(refused.run, (error) => error.status === 409);
+  assert.equal(refused.bodies.length, 1);
+  // Inside the company's own request there is little time: no new try after the limit.
+  const short = callbackTo([503], { retryWithinMs: 500 });
+  await assert.rejects(short.run);
+  assert.equal(short.bodies.length, 1);
+});
+
+test('R5: the code request of the company limits its own callback tries to what fits in 15 s', async () => {
+  const seen = [];
+  const rawBody = JSON.stringify({ code: '123456' });
+  const now = Date.now();
+  await receive({
+    action: 'code', orderId: order.company_order_id, rawBody, headers: signedHeaders('synthetic-key', rawBody, now), now,
+    company: { slug: 'alpha', key_secret_name: 'line_service/alpha' }, resolveSecret: async () => 'synthetic-key',
+    db: { query: async (text) => ({ rows: /^SELECT \*/.test(text) ? [{ ...order, state: 'waiting_for_code', checklist: [] }] : [] }) },
+    phoneStep: async () => {}, advanceOrder: async (_o, state, _d, options) => { seen.push([state, options]); return { ok: true }; },
+  });
+  assert.deepEqual(seen, [['code_checking', { retryWithinMs: 10_000 }]]);
+});

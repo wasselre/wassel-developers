@@ -94,7 +94,10 @@ export function createDuoPlusAgent({
     const status = Number(response?.status ?? 500);
     if (status === 401) throw new AgentError('The DuoPlus agent gateway refused the key or device authentication', { status, reason: 'unauthorized' });
     if (status === 503) throw new AgentError('The DuoPlus agent is not ready', { status, reason: 'not_ready' });
-    if (response?.ok === false || status < 200 || status >= 300) throw new AgentError(`The DuoPlus agent gateway answered ${status}`, { status });
+    if (response?.ok === false || status < 200 || status >= 300) {
+      // A gateway error does not say whether the phone acted: the command is asked about, never assumed not done.
+      throw new AgentError(`The DuoPlus agent gateway answered ${status}`, { status, unknownOutcome: status >= 500 });
+    }
     try { return await response.json(); } catch { throw new AgentError('The DuoPlus agent gateway answered with invalid JSON', { status, unknownOutcome: true, reason: 'invalid_json' }); }
   }
 

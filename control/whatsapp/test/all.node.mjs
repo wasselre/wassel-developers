@@ -17,6 +17,7 @@ import './probe.node.mjs';
 import './recorded-screens.node.mjs';
 import './regression.node.mjs';
 import './robot-alone.node.mjs';
+import './robot-recovery.node.mjs';
 import './screen-helper.node.mjs';
 import './keepalive.node.mjs';
 import './keepalive-database.node.mjs';

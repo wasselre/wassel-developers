@@ -202,6 +202,29 @@ test('R2: however early each run stops, the next ones finish the line; nothing i
   assert.ok(resumedRuns > 40, `${resumedRuns} resumed runs`);
 });
 
+test('R5: the number step stopped at any moment: later runs finish it with one SMS request, and a tap never sent is not called sent', async () => {
+  const number = '+966' + nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '').slice(-9);
+  for (let operations = 9; operations <= 24; operations += 1) {
+    await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('DELETE FROM public.wa_line_service_events');
+    await q('UPDATE public.wa_phones SET line_order_id = NULL'); await q('DELETE FROM public.wa_line_service_orders');
+    const order = await newOrder({ number, automation: { resume: { step: 'enter_number', count: 0, at: inHours(-1) } } });
+    const phone = createFakeDevice({ screens: {
+      welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
+      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+      sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'offer' } },
+      offer: { nodes: nodesOf('sms-send-offer'), on: { [`tap:${W}primary_button`]: 'code' } },
+      code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+    } }, { start: 'welcome' });
+    const automation = robot(async () => timed(phone, operations), { clearLeftOver: async () => false });
+    const side = company();
+    let result = null;
+    for (let run = 0; run < 12 && (!result || result.status === 'resuming'); run += 1) { [result] = await runResumes({ db, automation, advanceOrder: side.advanceOrder }); await soon(); }
+    assert.equal(result.status, 'waiting_for_code', `${operations} operations a run: ${JSON.stringify(result)}`);
+    assert.equal(phone.actions.filter((action) => action === `tap:${W}primary_button`).length, 1, `${operations} operations a run`);
+    assert.equal((await rowOf(order.id)).automation.sms_requested, 'send');
+  }
+});
+
 test('R2: a step gets its resumes, then a person; HQ\'s retry gives them again', async () => {
   const order = await newOrder({ state: 'linking' });
   const side = company();

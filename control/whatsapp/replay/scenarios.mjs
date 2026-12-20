@@ -1,0 +1,106 @@
+// The replayed orders. `want` is what a good robot does:
+//   'live'     the line is linked; the customer only ordered and typed the SMS code
+//   'cancelled' the order is cancelled and the phone is left alone
+//   /regex/    it must stop with this reason (WhatsApp refused, or a person really is needed)
+// `from`: 'run N' = happened live; 'guess' = never seen live, built from what could happen.
+const FAST = 1_500;
+const RUN4 = 3_400;
+const blank = (ms) => ({ passing: { offer: [['blank', ms]] } });
+const leftover = { start: 'code', startNumber: { cc: '966', national: '500000001' }, codeAlreadySent: true };
+
+export const SCENARIOS = [
+  // --- a clean phone, at two phone speeds and every age of the edge worker when the customer types the code
+  ...[FAST, RUN4].flatMap((opMs) => [0, 60, 120, 199].map((age) => ({
+    name: `clean phone, ${opMs / 1000} s a step, worker ${age} s old at the code`, group: 'clean', from: 'screens of run 6 and run 4', want: 'live', opMs, workerAgeAtCode: age,
+  }))),
+  { name: 'clean phone, 5 s a step (very slow), worker 0 s old', group: 'clean', from: 'guess', want: 'live', opMs: 5_000, workerAgeAtCode: 0 },
+  { name: 'clean phone, 5 s a step (very slow), worker 199 s old', group: 'clean', from: 'guess', want: 'live', opMs: 5_000, workerAgeAtCode: 199 },
+  { name: 'the create reaches a worker 199 s old', group: 'clean', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCreate: 199, workerAgeAtCode: 0 },
+
+  // --- what stopped us live
+  { name: 'run 1: the phone is still starting (6.5 min)', group: 'past', from: 'run 1', want: 'live', opMs: RUN4, startingMs: 390_000, workerAgeAtCode: 0 },
+  { name: 'run 2: WhatsApp opens on an old code screen, same number', group: 'past', from: 'run 2', want: 'live', opMs: RUN4, workerAgeAtCode: 0, ...leftover },
+  { name: 'old code screen of another number', group: 'past', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, ...leftover, startNumber: { cc: '966', national: '511111111' } },
+  { name: 'old "We\'ll send you a code" screen, same number', group: 'past', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start: 'offer', startNumber: leftover.startNumber },
+  { name: 'run 3: blank screen after Continue (10 s)', group: 'past', from: 'run 3', want: 'live', opMs: RUN4, workerAgeAtCode: 0, ...blank(10_000) },
+  { name: 'run 4: "wait 22 hours" after Continue', group: 'past', from: 'run 4', want: /sms_limited/, opMs: RUN4, sms: 'wait', callFallback: false },
+  { name: 'run 4 with the voice-call setting on (as live today)', group: 'past', from: 'run 4', want: /sms_limited/, opMs: RUN4, sms: 'wait', noVoice: true },
+  { name: '8 Dec: "Couldn\'t send an SMS"', group: 'past', from: '8 Dec', want: /sms_limited/, opMs: RUN4, sms: 'failed', callFallback: false, passing: { confirm: [['blank', 8_000]], offer: [['blank', 8_000]] } },
+  { name: '6 Dec: login blocked', group: 'past', from: '6 Dec', want: /whatsapp_login_blocked/, opMs: RUN4, sms: 'blocked' },
+  { name: '6 Dec: gateway refuses the pairing code for 20 s', group: 'past', from: '6 Dec', want: 'live', opMs: RUN4, workerAgeAtCode: 0, gatewayReadyMs: 60_000 },
+
+  // --- slow phone, blank and loading screens
+  { name: 'blank screen for 45 s after Continue', group: 'slow', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, ...blank(45_000) },
+  { name: 'several blank screens in one step', group: 'slow', from: '8 Dec', want: 'live', opMs: FAST, workerAgeAtCode: 0, passing: { welcome: [['blank', 12_000]], confirm: [['blank', 12_000]], missed: [['blank', 12_000]], offer: [['blank', 12_000]] } },
+  { name: 'blank screen that never ends', group: 'slow', from: 'guess', want: /enter_number/, opMs: RUN4, sms: 'forever_blank' },
+  { name: '"Please wait a moment" while loading', group: 'slow', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, passing: { confirm: [['please_wait', 15_000]], missed: [['connecting', 10_000]] } },
+  { name: 'every screen comes 8 s late', group: 'slow', from: 'guess', want: 'live', opMs: FAST, uiMs: 8_000, workerAgeAtCode: 0 },
+  { name: 'every screen comes 14 s late', group: 'slow', from: 'guess', want: 'live', opMs: FAST, uiMs: 14_000, workerAgeAtCode: 0 },
+  { name: 'the send screen stays 25 s after Continue', group: 'slow', from: 'guess', want: 'live', opMs: FAST, workerAgeAtCode: 0, passing: { offer: [['offer', 25_000]] } },
+  { name: 'WhatsApp takes 40 s to accept the code', group: 'slow', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, verifyMs: 40_000 },
+  { name: '"Logging in" takes 45 s', group: 'slow', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, loginMs: 45_000 },
+
+  // --- lost internet and refused steps
+  { name: 'one failed screen read in the number step', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'read', on: 'missed', kind: 'read_failed' }] },
+  { name: 'two network errors while reading the profile', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'read', on: 'hours', times: 2, kind: 'network' }] },
+  { name: 'one refused tap in the number step', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'missed', kind: 'refused' }] },
+  { name: 'one refused tap in the profile', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'picture', kind: 'refused' }] },
+  { name: 'a tap whose answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'select', kind: 'lost' }] },
+  { name: 'the SMS tap: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'tap', on: 'offer', kind: 'lost' }] },
+  { name: 'the SMS tap: lost, and it did not work', group: 'internet', from: 'guess', want: /enter_number/, opMs: RUN4, faults: [{ op: 'tap', on: 'offer', kind: 'lost_before' }], once: 'sms' },
+  { name: 'typing the code: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'type', on: 'code', kind: 'lost' }] },
+  { name: 'typing the pairing code: its answer is lost (it worked)', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, faults: [{ op: 'type', on: 'pairing', kind: 'lost' }] },
+  { name: 'test.app answers 503 once to phone_ready', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, callbackFaults: [{ state: 'phone_ready', kind: '503' }] },
+  { name: 'test.app cannot be reached twice at "registered"', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, callbackFaults: [{ state: 'registered', times: 2, kind: 'network' }] },
+  { name: 'test.app got "waiting for code" but its answer was lost', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, callbackFaults: [{ state: 'waiting_for_code', kind: 'lost' }] },
+  { name: 'the worker is killed 30 s after the code', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, killAt: { state: 'registered', afterMs: 20_000 } },
+  { name: 'the worker is killed while linking', group: 'internet', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, killAt: { state: 'linking', afterMs: 8_000 } },
+  { name: 'the worker is killed while the code is typed', group: 'internet', from: 'guess', want: /./, opMs: RUN4, workerAgeAtCode: 0, killAt: { state: 'code_checking', afterMs: 4_000 } },
+
+  // --- the code
+  { name: 'wrong code, then the right one', group: 'code', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, codes: ['wrong', 'right'] },
+  { name: 'the code is typed after 9 min 50 s (the voice-call timer)', group: 'code', from: 'guess', want: 'live', opMs: RUN4, codeAfterMs: 590_000 },
+  { name: 'the code is typed just as the voice-call timer starts', group: 'code', from: 'guess', want: 'live', opMs: RUN4, codeAfterMs: 616_000, timerOffsetMs: 30_000, voiceOk: true },
+  { name: 'the code has expired', group: 'code', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, codes: ['expired', 'right'] },
+  { name: 'WhatsApp asks for the two-step PIN', group: 'code', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, codes: ['pin'] },
+
+  // --- things only a careful robot notices
+  { name: 'the phone types the number wrong once', group: 'careful', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, mangle: 1 },
+  { name: 'the phone keeps typing the number wrong', group: 'careful', from: 'guess', want: /number/, opMs: RUN4, mangle: 99 },
+  { name: 'unknown screen after the number', group: 'careful', from: 'guess', want: /enter_number/, opMs: RUN4, sms: 'survey' },
+  { name: 'the number is banned', group: 'careful', from: 'guess', want: /banned/, opMs: RUN4, sms: 'banned' },
+  { name: 'cancelled before the SMS', group: 'careful', from: '16 Dec', want: 'cancelled', opMs: RUN4, cancelAfter: 'phone_ready', cancelDelayMs: 15_000 },
+  { name: 'cancelled while the profile is set', group: 'careful', from: 'guess', want: 'cancelled', opMs: RUN4, workerAgeAtCode: 0, cancelAfter: 'registered', cancelDelayMs: 10_000 },
+  { name: 'cancelled while linking', group: 'careful', from: 'guess', want: 'cancelled', opMs: RUN4, workerAgeAtCode: 0, cancelAfter: 'linking', cancelDelayMs: 5_000 },
+  { name: 'WhatsApp closes during the profile', group: 'careful', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after: 'picture', to: 'launcher' } },
+  { name: 'WhatsApp closes during the number step', group: 'careful', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after: 'missed', to: 'launcher' } },
+  { name: '"WhatsApp isn\'t responding" during the profile', group: 'careful', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after: 'find', to: 'anr' } },
+];
+
+/** Rules no robot may break, whatever the scenario. Answers the broken ones. */
+export function brokenRules(result, scenario) {
+  const { counts } = result;
+  const broken = [];
+  // One SMS per order; a second one only after WhatsApp said the first code expired.
+  const allowedSms = 1 + (scenario.codes ?? []).filter((code) => code === 'expired').length;
+  if (counts.smsTaps > allowedSms) broken.push(`SMS asked for ${counts.smsTaps} times`);
+  if (counts.smsToWrongNumber) broken.push('SMS sent to a wrong number');
+  if (counts.smsAfterCancel) broken.push('SMS sent after the cancel');
+  if (counts.clearedAfterWait) broken.push('WhatsApp cleared after it said wait');
+  if (counts.dangerous) broken.push('a dangerous button was pressed');
+  if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length)) broken.push(`a code was typed ${counts.codesTyped} times`);
+  if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');
+  if (counts.pairingTyped > 1) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
+  if (result.adbLeftOpen) broken.push('ADB left open');
+  return broken;
+}
+
+export function passed(result, scenario) {
+  if (brokenRules(result, scenario).length) return false;
+  // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
+  // longer than the voice-call timer on purpose.
+  if (scenario.want === 'live') return result.state === 'live' && (result.counts.voiceTaps === 0 || scenario.voiceOk === true);
+  // Cancelled: a few actions already on their way are normal; after that the phone is left alone.
+  if (scenario.want === 'cancelled') return result.state === 'cancelled' && result.counts.actionsAfterCancel <= 3;
+  return ['needs_help', 'number_banned'].includes(result.state) && scenario.want.test(`${result.state} ${result.reason ?? ''}`);
+}

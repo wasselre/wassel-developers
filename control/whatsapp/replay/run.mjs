@@ -1,0 +1,43 @@
+// node control/whatsapp/replay/run.mjs [--root <checkout>] [--out <file.json>] [--only <text>] [--verbose]
+// Replays every scenario (scenarios.mjs) against the robot in `root` (default: this checkout) and prints the score.
+// Free and offline: no phone, company, AI or network is contacted. What it cannot show is in README.md.
+import { writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { install } from './clock.mjs';
+
+const arg = (name) => { const index = process.argv.indexOf(`--${name}`); return index > 0 ? process.argv[index + 1] : null; };
+const root = resolve(arg('root') ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'));
+const only = arg('only');
+const verbose = process.argv.includes('--verbose');
+
+install(Date.parse('2026-12-21T07:00:00Z'));
+const { loadCode, replay } = await import('./world.mjs');
+const { SCENARIOS, brokenRules, passed } = await import('./scenarios.mjs');
+const code = await loadCode(root);
+
+const rows = [];
+for (const scenario of SCENARIOS) {
+  if (only && !scenario.name.includes(only)) continue;
+  let result;
+  try { result = await replay(code, scenario); } catch (error) { console.log(`HARNESS ERROR  ${scenario.name}: ${verbose ? error.stack : error.message}`); process.exitCode = 2; continue; }
+  const ok = passed(result, scenario);
+  const broken = brokenRules(result, scenario);
+  rows.push({ name: scenario.name, group: scenario.group, from: scenario.from, want: String(scenario.want), ok, broken, ...result });
+  const times = result.seconds.total !== null ? ` | total ${result.seconds.total} s, code to live ${result.seconds.codeToLive} s` : '';
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${scenario.name}  ->  ${result.state}${result.reason ? ` ${result.reason}` : ''}${times}${broken.length ? ` | BROKEN: ${broken.join('; ')}` : ''}`);
+  if (verbose) {
+    for (const entry of result.log) console.log(`      ${String(entry.t).padStart(7)}  ${entry.message}`);
+    console.log(`      screens: ${result.screens.map((item) => `${item.screen}@${item.t}`).join(' ')}`);
+    console.log(`      counts: ${JSON.stringify(result.counts)} problems: ${JSON.stringify(result.problems)}`);
+  }
+}
+const groups = [...new Set(rows.map((row) => row.group))];
+for (const group of groups) {
+  const members = rows.filter((row) => row.group === group);
+  console.log(`${group}: ${members.filter((row) => row.ok).length}/${members.length}`);
+}
+console.log(`SCORE ${rows.filter((row) => row.ok).length}/${rows.length}   rules broken in ${rows.filter((row) => row.broken.length).length}`);
+if (arg('out')) writeFileSync(arg('out'), JSON.stringify(rows, null, 1));
+await code.pg.close();
+process.exit(process.exitCode ?? 0);

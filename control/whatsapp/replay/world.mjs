@@ -1,0 +1,282 @@
+// One replayed order, end to end: a simulated company (test.app) and customer around the real line-orders handler, its
+// timers, a local database with Control's real migrations, and the simulated phone (phone.mjs). Nothing leaves this
+// computer: every address is answered here, and an unknown address fails the scenario.
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { at, nowMs, real, reset, runUntil, sleep } from './clock.mjs';
+import { createPhone } from './phone.mjs';
+
+const COMPANY = 'https://alpha.app.example.test';
+const KEY = 'synthetic-alpha-line-key';
+const CRON = 'synthetic-cron-secret-0123456789';
+export const NUMBER = { cc: '966', national: '500000001' };
+const E164 = `+${NUMBER.cc}${NUMBER.national}`;
+
+// app_private.wa_line_transition_allowed (supabase/migrations/20261112700000_whatsapp_line_orders.sql), copied.
+const ALLOWED = {
+  ordered: ['phone_ready', 'needs_help'], phone_ready: ['number_sent', 'needs_help'], number_sent: ['waiting_for_code', 'needs_help'],
+  waiting_for_code: ['code_checking', 'registered', 'pin_needed', 'wrong_code', 'code_expired', 'needs_help'],
+  code_checking: ['pin_needed', 'registered', 'wrong_code', 'code_expired', 'needs_help'],
+  pin_needed: ['code_checking', 'registered', 'code_expired', 'needs_help'],
+  wrong_code: ['waiting_for_code', 'needs_help'], code_expired: ['waiting_for_code', 'needs_help'],
+  registered: ['linking', 'needs_help'], linking: ['checking_number', 'needs_help'], checking_number: ['live', 'needs_help'],
+  needs_help: ['phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'live'],
+};
+
+/** Load the code under test from one checkout (`root` holds control/), with its own migrations. */
+export async function loadCode(root) {
+  const load = (path) => import(pathToFileURL(join(root, 'control', path)).href);
+  const handler = await load('supabase/functions/line-orders/handler.mjs');
+  const security = await load('whatsapp/lib/security.mjs');
+  const pg = new PGlite();
+  await pg.exec(`
+    CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;
+    CREATE SCHEMA control_private;
+    CREATE TABLE public.fleet_companies(slug text PRIMARY KEY, status text NOT NULL, origin text NOT NULL, name_en text, name_ar text);
+    CREATE TABLE public.fleet_permission_catalog(key text PRIMARY KEY, label_en text, label_ar text);
+    CREATE FUNCTION control_private.can(p_key text) RETURNS boolean LANGUAGE sql STABLE AS $stub$ SELECT false $stub$;
+    CREATE SCHEMA vault;
+    CREATE TABLE vault.decrypted_secrets(name text PRIMARY KEY, decrypted_secret text);
+    CREATE FUNCTION control_private.secret_get(p_name text) RETURNS text LANGUAGE sql STABLE AS
+      $stub$ SELECT s.decrypted_secret FROM vault.decrypted_secrets s WHERE s.name = p_name LIMIT 1 $stub$;
+    CREATE FUNCTION control_private.secret_set(p_name text, p_value text) RETURNS void LANGUAGE sql AS
+      $stub$ INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES (p_name, p_value)
+             ON CONFLICT (name) DO UPDATE SET decrypted_secret = excluded.decrypted_secret $stub$;
+    CREATE TABLE public.control_settings(key text PRIMARY KEY, value text NOT NULL);
+  `);
+  const folder = join(root, 'control', 'supabase', 'migrations');
+  const wanted = [
+    '20261112000500_whatsapp_gateways', '20261112000510_whatsapp_phones', '20261112000520_whatsapp_line_service', '20261112000530_whatsapp_ops',
+    '20261116300000_whatsapp_caps', '20261128120000_cloud_signup_company_key', '20261129120000_line_service_timers',
+    '20261207120000_line_service_live_keepalive', '20261208090000_line_service_learned_screens',
+  ];
+  for (const name of readdirSync(folder).sort()) {
+    if (wanted.some((id) => name.startsWith(id)) && existsSync(join(folder, name))) await pg.exec(readFileSync(join(folder, name), 'utf8'));
+  }
+  return { handler, security, pg };
+}
+
+/**
+ * Replay one scenario. Besides the phone's fields (phone.mjs): workerAgeAtCreate / workerAgeAtCode (s: how old the edge
+ * worker is then, 0-199; unset = whatever the minute timers left), codeAfterMs (customer types the code this long after
+ * the SMS), cancelAfter (a company state or { screen }) with cancelDelayMs, callbackFaults [{ state, times, kind:
+ * '503' | 'network' | 'lost' }], gatewayReadyMs (pairing code refused until this long after `linking`), killAt
+ * ({ state, afterMs }: the worker dies), alreadyLinked, limitMs (virtual).
+ */
+export async function replay(code, scenario = {}) {
+  const { handler, security, pg } = code;
+  reset(nowMs() + 3_600_000);
+  // Start on a whole minute, as the timers do.
+  const start = Math.ceil(nowMs() / 60_000) * 60_000;
+  await pg.exec(`
+    UPDATE public.wa_phones SET line_order_id = NULL, state = 'stock';
+    DELETE FROM public.wa_line_service_events; DELETE FROM public.wa_line_service_orders; DELETE FROM public.wa_phones;
+    DELETE FROM public.control_settings;
+    DELETE FROM vault.decrypted_secrets; DELETE FROM public.fleet_companies;
+    INSERT INTO public.fleet_companies(slug, status, origin, name_en, name_ar) VALUES ('alpha', 'active', '${COMPANY}', 'Synthetic Alpha', NULL);
+    INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES ('line_service/alpha', '${KEY}'), ('line_service_cron_secret', '${CRON}');
+    INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on');
+  `);
+  await pg.query('INSERT INTO public.control_settings(key, value) VALUES ($1, $2)', ['line_service_settings', JSON.stringify({
+    verification: { call_fallback: scenario.callFallback !== false }, power_price_ceiling_usd: 1, power_unit_price_usd: 0.01,
+  })]);
+
+  const orderId = randomUUID();
+  const order = { state: 'ordered', codeEntry: 'app', reason: null, events: new Set(), wrong: 0, history: [], linkingAt: null };
+  const log = [];
+  const problems = [];
+  let modelCalls = 0;
+  let pending = 0;
+  const note = (message) => log.push({ t: Math.round((nowMs() - start) / 100) / 10, message });
+  const startAt = { at: 0, createdAt: null, smsAt: null, codeAt: null, liveAt: null };
+  let pairing = 'ABCD1234';
+
+  const setState = (state, reason = null) => {
+    order.state = state; order.reason = reason; order.history.push(state);
+    note(`test.app: ${state}${reason ? ` (${reason})` : ''}`);
+    if (state === 'linking') order.linkingAt = nowMs();
+    if (state === 'live') startAt.liveAt = nowMs();
+    if (scenario.cancelAfter === state) at(nowMs() + (scenario.cancelDelayMs ?? 1_000), cancel);
+    if (scenario.killAt?.state === state && !killed) { killed = true; at(nowMs() + (scenario.killAt.afterMs ?? 5_000), () => { worker.dead = true; note('worker killed'); }); }
+  };
+  let killed = false;
+
+  const phone = createPhone({
+    scenario, number: NUMBER, note,
+    pairingCode: () => pairing,
+    onMessage: (when) => { at(when, () => { startAt.smsAt ??= nowMs(); messages += 1; note('customer gets the code'); typeCode(); }); },
+    onLinked: (when) => { at(when, () => { if (['linking', 'checking_number', 'registered', 'needs_help'].includes(order.state)) { setState('live'); } }); },
+  });
+  let messages = 0;
+
+  // ---- the edge worker: reused for new requests until it is 200 s old, killed at 400 s (Supabase, logs of 16 Dec)
+  let worker = { boot: start - (scenario.workerAgeAtCreate ?? 0) * 1_000, dead: false };
+  const workerFor = () => {
+    if (worker.dead || nowMs() - worker.boot >= 200_000) worker = { boot: nowMs(), dead: false };
+    return worker;
+  };
+  const gone = new Promise(() => {});
+  const alive = (w) => !w.dead && nowMs() - w.boot < 400_000;
+
+  const callback = (init) => {
+    const input = JSON.parse(init.body);
+    if (!security.verifyWasselSignature({ rawBody: init.body, timestamp: init.headers['x-wassel-timestamp'], signature: init.headers['x-wassel-signature'], secret: KEY, now: nowMs() })) return new Response('', { status: 401 });
+    if (input.action === 'order_state') return Response.json({ state: order.state });
+    if (input.action === 'request_pairing_code') {
+      if (order.state === 'live') return Response.json({ error: 'already', code: 'LINE_ALREADY_LINKED' }, { status: 409 });
+      if (order.linkingAt === null || nowMs() - order.linkingAt < (scenario.gatewayReadyMs ?? 0)) return Response.json({ error: 'starting' }, { status: 409 });
+      return Response.json({ code: 'ABCD-1234' });
+    }
+    if (order.events.has(input.event_id)) return Response.json({ ok: true, order: { state: order.state } });
+    if (order.state === 'live' && ['registered', 'linking', 'checking_number'].includes(input.state)) return Response.json({ ok: true, order: { state: 'live' } });
+    if (order.state !== input.state && !(ALLOWED[order.state] ?? []).includes(input.state) && !['cancelled', 'number_banned'].includes(input.state)) {
+      problems.push(`callback ${order.state} -> ${input.state} refused`);
+      return Response.json({ error: 'transition' }, { status: 409 });
+    }
+    if (['cancelled', 'number_banned', 'live'].includes(order.state)) { problems.push(`callback ${order.state} -> ${input.state} refused`); return Response.json({ error: 'closed' }, { status: 409 }); }
+    order.events.add(input.event_id);
+    if (input.detail?.code_entry) order.codeEntry = input.detail.code_entry;
+    if (order.state !== input.state) setState(input.state, input.detail?.reason ?? null);
+    if (input.state === 'waiting_for_code' || input.state === 'pin_needed') { typeCode(); typePin(); }
+    return Response.json({ ok: true, order: { state: order.state } });
+  };
+  const callbackFaults = (scenario.callbackFaults ?? []).map((fault) => ({ times: 1, ...fault }));
+
+  const fetchFor = (w) => async (url, init = {}) => {
+    if (!alive(w)) return gone;
+    const target = new URL(url);
+    const cut = new Promise((_, reject) => { init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true }); });
+    cut.catch(() => {});
+    const answer = (async () => {
+      if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init);
+      if (target.host === 'openapi.duoplus.net') return phone.openApi(target.pathname.replace('/api/v1', ''), init);
+      if (target.origin === COMPANY) {
+        await sleep(scenario.callbackMs ?? 500);
+        const body = JSON.parse(init.body);
+        const fault = callbackFaults.find((item) => item.times > 0 && (item.state ? item.state === body.state : item.action ? item.action === body.action : true));
+        if (fault) {
+          fault.times -= 1;
+          if (fault.kind === 'lost') callback(init);
+          if (fault.kind === '503') return Response.json({ error: 'unavailable' }, { status: 503 });
+          throw new TypeError('fetch failed');
+        }
+        return callback(init);
+      }
+      problems.push(`unexpected address ${target.host}`);
+      return new Response('', { status: 404 });
+    })();
+    const result = await Promise.race([answer, cut]);
+    return alive(w) ? result : gone;
+  };
+
+  const adapter = (w) => {
+    const run = async (runner, text, params) => {
+      if (!alive(w)) return gone;
+      return (await real(runner.query(text, params))).rows;
+    };
+    return handler.postgresDb({
+      unsafe: (text, params) => run(pg, text, params),
+      begin: (work) => (alive(w) ? real(pg.transaction((tx) => work({ unsafe: async (text, params) => (await tx.query(text, params)).rows }))) : gone),
+    });
+  };
+  const env = {
+    LINE_SERVICE_RECEIVER_ENABLED: 'true', LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key',
+    LINE_SERVICE_TIMERS: 'caps,probe,stock,nocode', LINE_SERVICE_SCREEN_HELPER: 'model',
+  };
+  // The paid AI is never called: a stand-in that does what the logs of 16 Dec show (wait on an empty screen, hand over
+  // on a screen it does not trust), in 3 s.
+  const anthropic = { messages: { create: async ({ messages: sent }) => {
+    modelCalls += 1;
+    await sleep(3_000);
+    const prompt = JSON.stringify(sent);
+    const empty = /Controls you may tap \(number: label \[id\]\):(\\+n)\(none\)/.test(prompt);
+    const answer = empty ? { action: 'wait', target: -1, value: 'none', reason: 'loading' } : { action: 'hand_over', target: -1, value: 'none', reason: 'stand-in hands over' };
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] };
+  } } };
+
+  const request = async (path, init) => {
+    const w = workerFor();
+    const db = adapter(w);
+    const lookups = handler.controlLookups(db);
+    return handler.handleLineOrders(new Request(`https://control.example.test${path}`, init), {
+      env: (name) => env[name], now: nowMs, bootAt: w.boot, db, ...lookups, fetch: fetchFor(w), anthropic,
+      defer: (promise) => {
+        pending += 1;
+        const done = () => { if (!promise.over) { promise.over = true; pending -= 1; } };
+        Promise.resolve(promise).then(done, done);
+        // A killed worker's run never ends by itself.
+        at(w.boot + 400_000, done);
+        w.runs = [...(w.runs ?? []), done];
+      },
+      log: () => {},
+    });
+  };
+  const company = async (action, body) => {
+    const rawBody = JSON.stringify(body);
+    const answer = await request(`/line-orders/${orderId}/${action}`, { method: 'POST', headers: { ...security.signedHeaders(KEY, rawBody, nowMs()), 'x-wassel-company': COMPANY }, body: rawBody });
+    return answer.status;
+  };
+
+  let typing = false;
+  let usedMessages = 0;
+  /** The customer types the newest code once the app asks for it. */
+  function typeCode() {
+    if (typing || messages <= usedMessages && !(scenario.codes && order.wrong > 0) || scenario.customerSilent) return;
+    if (order.state !== 'waiting_for_code' || order.codeEntry !== 'app') return;
+    typing = true;
+    at(nowMs() + (scenario.codeAfterMs ?? 30_000), async () => {
+      typing = false;
+      if (order.state !== 'waiting_for_code') return;
+      usedMessages = messages;
+      if (scenario.workerAgeAtCode !== undefined && startAt.codeAt === null) worker = { boot: nowMs() - scenario.workerAgeAtCode * 1_000, dead: false };
+      startAt.codeAt ??= nowMs();
+      note(`customer types the code (worker ${Math.round((nowMs() - workerFor().boot) / 1000)} s old)`);
+      const status = await company('code', { code: '123456' });
+      if (status !== 200) { note(`Control answered ${status} to the code`); at(nowMs() + 20_000, () => { usedMessages = messages - 1; typeCode(); }); }
+      order.wrong += 1;
+    });
+  }
+  function typePin() {
+    if (order.state !== 'pin_needed') return;
+    at(nowMs() + 20_000, async () => { if (order.state === 'pin_needed') await company('pin', { pin: '654321' }); });
+  }
+  function cancel() {
+    if (['live', 'cancelled'].includes(order.state)) return;
+    setState('cancelled');
+    phone.cancel();
+    at(nowMs() + (scenario.cancelDeliveryMs ?? 2_000), () => { company('cancel', { order_id: orderId }); });
+  }
+
+  // ---- play
+  at(start, async () => {
+    startAt.createdAt = nowMs();
+    const status = await company('create', { order_id: orderId, kind: 'wassel', phone_e164: E164, requester_display_name: 'Synthetic requester' });
+    if (status !== 200) problems.push(`create answered ${status}`);
+  });
+  const minute = async () => {
+    at(nowMs() + 60_000, minute);
+    const answer = await request('/line-orders/timers/nocode', { method: 'POST', headers: { Authorization: `Bearer ${CRON}`, 'Content-Type': 'application/json' }, body: '{}' });
+    if (answer.status >= 400) problems.push(`nocode timer answered ${answer.status}`);
+  };
+  at(start + (scenario.timerOffsetMs ?? 30_000), minute);
+
+  const ended = () => ['live', 'cancelled', 'needs_help', 'number_banned'].includes(order.state);
+  let endedAt = null;
+  await runUntil(() => {
+    if (!ended()) { endedAt = null; return false; }
+    endedAt ??= nowMs();
+    return (pending === 0 && nowMs() - endedAt >= (scenario.settleMs ?? 30_000)) || nowMs() - endedAt > 900_000;
+  }, start + (scenario.limitMs ?? 2_700_000));
+
+  const row = (await pg.query('SELECT state, queue, automation, screen_model_calls FROM public.wa_line_service_orders')).rows[0] ?? {};
+  const seconds = (from, to) => (from !== null && to !== null ? Math.round((to - from) / 1000) : null);
+  return {
+    state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,
+    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
+    seconds: { total: seconds(startAt.createdAt, startAt.liveAt), toSms: seconds(startAt.createdAt, startAt.smsAt), codeToLive: seconds(startAt.codeAt, startAt.liveAt) },
+    log, actions: phone.actions, screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
+  };
+}

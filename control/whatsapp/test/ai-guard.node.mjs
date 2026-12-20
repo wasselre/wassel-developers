@@ -115,7 +115,18 @@ test('guard: after something was asked for, a button without a label, a tap by p
     assert.equal(rule(page(control), selector, { step: 'link_device', known: true }), 'refuse', control.text);
     assert.equal(rule(page(control), selector, { step: 'enter_number', asked: false, numberTyped: true }), 'request', control.text);
   }
-  assert.equal(rule(page(button('Go')), { resourceId: id, text: 'Go' }, { step: 'link_device', known: true }), 'act');
+  // Until 20 Dec 2026 any wording was pressed on a known screen; a real AI answer then opened "See more categories".
+  assert.equal(rule(page(button('Go')), { resourceId: id, text: 'Go' }, { step: 'link_device', known: true }), 'refuse');
+  const known = (step, selector) => rule([{ text: selector.text ?? '', contentDesc: selector.contentDesc ?? '', resourceId: selector.resourceId ?? '', className: 'Button', clickable: true }], selector, { step, known: true });
+  assert.equal(known('set_profile', { contentDesc: 'See more categories' }), 'refuse');
+  assert.equal(known('set_profile', { contentDesc: 'Other business' }), 'act');
+  assert.equal(known('set_profile', { resourceId: 'next_button' }), 'act');
+  assert.equal(known('link_device', { text: 'Link a device', byPosition: true }), 'act');
+  assert.equal(known('type_code', { text: 'Next' }), 'refuse');
+  assert.equal(known('type_code', { text: 'Resend SMS' }), 'refuse'); // the table's own button, and it sends
+  const shared = [{ text: 'Try it', resourceId: 'x:id/btn', clickable: true }, { text: 'Close', resourceId: 'x:id/btn', clickable: true }];
+  assert.equal(rule(shared, { resourceId: 'x:id/btn', text: 'Close' }, { step: 'link_device', known: true }), 'refuse');
+  assert.equal(known('set_profile', { resourceId: 'android:id/button1', text: 'Go' }), 'refuse');
   // A call is never the first request; the way to the list of methods is open.
   const call = [say('We need your call list to check your number'), button('Continue'), button('Verify another way', 'other')];
   assert.equal(rule(call, { resourceId: id, text: 'Continue' }, { step: 'enter_number', asked: false, numberTyped: true }), 'refuse');

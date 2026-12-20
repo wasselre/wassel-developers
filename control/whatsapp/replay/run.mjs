@@ -5,7 +5,7 @@
 // Free and offline: no phone, company, AI or network is contacted. What it cannot show is in README.md.
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { install } from './clock.mjs';
 
 const arg = (name) => { const index = process.argv.indexOf(`--${name}`); return index > 0 ? process.argv[index + 1] : null; };
@@ -17,10 +17,12 @@ install(Date.parse('2026-12-21T07:00:00Z'));
 const { loadCode, replay } = await import('./world.mjs');
 const { SCENARIOS, EXTRA, brokenRules, passed } = await import('./scenarios.mjs');
 const lists = await import('./lists.mjs');
-const generated = { sweep: () => lists.sweep(), gateway: () => lists.gateway((arg('rates') ?? '0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 200), Number(arg('seed') ?? 1)), outage: () => lists.outage((arg('lengths') ?? '15,30,60,90,120,180').split(',').map(Number)), ways: () => lists.ways((arg('rates') ?? '0.016,0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 400), Number(arg('seed') ?? 1)), duoplus: () => lists.duoplus((arg('lengths') ?? '15,60,120').split(',').map(Number)), starts: () => lists.starts(), speed: () => lists.speed(arg('opms') ? arg('opms').split(',').map(Number) : undefined), random: () => lists.random(Number(arg('seed') ?? 1), Number(arg('count') ?? 100), { slowest: Number(arg('slowest') ?? 5_000) }) };
+const generated = { surprises: () => lists.surprises({ seed: Number(arg('seed') ?? 1), withFaults: Number(arg('count') ?? 0) }), sweep: () => lists.sweep(), gateway: () => lists.gateway((arg('rates') ?? '0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 200), Number(arg('seed') ?? 1)), outage: () => lists.outage((arg('lengths') ?? '15,30,60,90,120,180').split(',').map(Number)), ways: () => lists.ways((arg('rates') ?? '0.016,0.02,0.04,0.1').split(',').map(Number), Number(arg('count') ?? 400), Number(arg('seed') ?? 1)), duoplus: () => lists.duoplus((arg('lengths') ?? '15,60,120').split(',').map(Number)), starts: () => lists.starts(), speed: () => lists.speed(arg('opms') ? arg('opms').split(',').map(Number) : undefined), random: () => lists.random(Number(arg('seed') ?? 1), Number(arg('count') ?? 100), { slowest: Number(arg('slowest') ?? 5_000) }) };
 const [part, parts] = (arg('part') ?? '1/1').split('/').map(Number);
 const chosen = (arg('list') ? generated[arg('list')]() : process.argv.includes('--extra') ? EXTRA : SCENARIOS).filter((_, index) => index % parts === part - 1);
 const code = await loadCode(root);
+// --ai <file>: its default export answers instead of the free stand-in (a paid one lives outside the repo).
+if (arg('ai')) code.ai = (await import(pathToFileURL(resolve(arg('ai'))).href)).default;
 
 // --from number|question|closed: the orders that start on the welcome screen start there instead (lists.mjs starts()).
 const FROM = { number: { start: 'phone_entry' }, question: { start: 'permission' }, closed: { start: 'permission', foreground: 'permission', orphan: true } };

@@ -21,6 +21,8 @@
 //   - no answer, a refusal, bad JSON or an unknown target is "hand over", never a guess;
 //   - a step that ends with a person turns this step's learned successes into failures, so a dead end is not learned.
 
+import { CONTROLS } from './screens.mjs';
+
 export const MAX_DECISIONS = 5;
 /** Model calls one order may use across all its steps and retries (counted on Control's order row). */
 export const ORDER_MODEL_CALLS = 15;
@@ -111,20 +113,33 @@ const OTHER_WAY = /^(verify|try) another way$|^(التحقق|تحقق|جرب) ب
 const GO_ON = /^(ok|okay|got it|حسنا|موافق|فهمت|next|continue|done|save|finish|try again|retry|wait|other|other business|link a device|link with (a )?phone number( instead)?|use (a )?phone number|don.?t allow|التالي|متابعه|استمرار|تم|حفظ|انهاء|حاول مره اخري|انتظار|اخري|ربط جهاز|الربط برقم الهاتف( بدلا من ذلك)?|عدم السماح)$/i;
 
 /**
+ * A button the robot's own table presses (recorded by its id or exact words). On a known screen the helper may press it;
+ * Android's shared dialog ids (button1, button2) say nothing about what the button does, so they do not count.
+ */
+// "Next" by its words alone is the number screen's: after the registration GO_ON has it, before it nothing needs it.
+const OWN = Object.values(CONTROLS).filter((control) => control !== CONTROLS.nextText && !/^android:id\//.test(control.resourceId ?? ''));
+const isOwnControl = (selector) => OWN.some((control) => Object.entries(control)
+  .every(([field, value]) => normalise(selector?.[field]).toLowerCase() === normalise(value).toLowerCase()));
+
+/**
  * What the robot does with a tap the helper chose (the AI or a learned rule): 'act', 'request' (this order's first one,
  * through the runner's request rules) or 'refuse' (a person). Decided here from the screen alone, never from the AI's reason.
  * Once WhatsApp was asked for a code or call (`asked`), on a screen nobody knows, only a short list of readable, unique and
  * harmless labels is pressed: a button without a label, a tap by position and any other wording go to a person.
+ * On a known screen (the robot is stuck there) its own recorded buttons are pressed too, and a harmless label after the
+ * registration whose button changed (its id, or only a row now); nothing else (a real AI
+ * answer of 20 Dec 2026 opened "See more categories" on the category screen).
  */
 export function tapRule({ step, nodes, selector, known = false, asked = false, numberTyped = false }) {
   const list = Array.isArray(nodes) ? nodes : [];
   const request = asksWhatsApp(list, selector);
   if (asked || step !== 'enter_number') {
     if (request) return 'refuse';
-    if (known) return 'act';
     const label = normalise(selector?.text || selector?.contentDesc || '');
-    if (!label || selector.byPosition || hitBy(list, selector).length !== 1) return 'refuse';
     const registered = step === 'set_profile' || step === 'link_device';
+    const unique = selector.byPosition || hitBy(list, selector).length === 1;
+    if (known && (isOwnControl(selector) || (unique && registered && (WAY_OUT.test(label) || GO_ON.test(label))))) return 'act';
+    if (!label || selector.byPosition || !unique) return 'refuse';
     return registered ? (WAY_OUT.test(label) || GO_ON.test(label) ? 'act' : 'refuse') : (WAY_OUT.test(label) && !NO.test(label) ? 'act' : 'refuse');
   }
   // Nothing asked yet. The number is in the box: its Next leads to the number check, not yet to a code.

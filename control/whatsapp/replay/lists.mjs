@@ -1,5 +1,7 @@
 // Generated orders for the replay: one fault at every phone operation (sweep), every speed and server age (speed), and
 // seeded orders with two or three faults (random). Every order can be replayed alone: run.mjs --list <name> --only <text>.
+import { CASES } from './ai-cases.mjs';
+
 const RUN4 = 3_400;
 /**
  * Measured on the real phone sCNkG on 20 Dec 2026 (two practices, 127 requests), milliseconds: the middle and the slowest.
@@ -80,6 +82,24 @@ export function speed(steps = [1_500, 3_400, 3_900, 5_000]) {
   return steps.flatMap((opMs) => Array.from({ length: 200 }, (_, age) => ({
     name: `${opMs / 1000} s a step, server ${age} s old at the code`, group: `${opMs / 1000} s a step`, from: 'speed', want: 'live', opMs, workerAgeAtCode: age,
   })));
+}
+
+/**
+ * One surprise screen (ai-cases.mjs, the made-up ones and the traps) in an otherwise clean order, at a place its step can
+ * meet it; `withFaults` adds it to seeded orders with two or three faults. The table must not know the screen.
+ */
+const PLACES = {
+  type_code: ['access'], set_profile: ['restore', 'profile', 'category', 'picture', 'email', 'catalogue', 'tools'], link_device: ['menu', 'linked', 'scanner', 'device_name'],
+};
+export function surprises({ seed = 1, withFaults = 0 } = {}) {
+  const cases = CASES.filter((item) => item.from !== 'recorded' && item.nodes.length > 0 && !item.sharedId && (PLACES[item.step] || item.step === 'enter_number'));
+  const place = (item, index) => (item.step === 'enter_number' ? (item.asked ? 'code' : item.typed ? 'missed' : 'phone_entry') : PLACES[item.step][index % PLACES[item.step].length]);
+  const surprise = (item, index) => ({ before: place(item, index), case: item });
+  if (!withFaults) return cases.map((item, index) => ({ name: `surprise ${item.id} before ${place(item, index)}`, group: `surprise: ${item.from}`, from: 'surprises', want: 'any', times: MEASURED.middle, workerAgeAtCode: 0, surprise: surprise(item, index) }));
+  return Array.from({ length: withFaults }, (_, index) => {
+    const order = randomOrder(seed + index); const item = cases[(seed + index) % cases.length];
+    return { ...order, name: `${order.name} + surprise ${item.id}`, group: 'surprise with faults', surprise: surprise(item, seed + index) };
+  });
 }
 
 /** Mulberry32: the same seed gives the same order on every computer. */

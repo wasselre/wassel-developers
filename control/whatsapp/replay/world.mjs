@@ -210,8 +210,10 @@ export async function replay(code, scenario = {}) {
   };
   // The paid AI is never called: a stand-in that does what the logs of 16 Dec show (wait on an empty screen, hand over
   // on a screen it does not trust), in 3 s.
-  const anthropic = { messages: { create: async ({ messages: sent }) => {
+  const anthropic = { messages: { create: async ({ messages: sent, ...rest }) => {
     modelCalls += 1;
+    // Another AI (run.mjs --ai): { response, ms }, or an error as the SDK throws it. Its real time passes on the phone too.
+    if (code.ai) { const { response, ms, error } = await real(code.ai({ ...rest, messages: sent }, scenario)); await sleep(ms); if (error) throw error; return response; }
     await sleep(3_000);
     const prompt = JSON.stringify(sent);
     const empty = /Controls you may tap \(number: label \[id\]\):(\\+n)\(none\)/.test(prompt);

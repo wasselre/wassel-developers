@@ -21,7 +21,7 @@
 //   - no answer, a refusal, bad JSON or an unknown target is "hand over", never a guess;
 //   - a step that ends with a person turns this step's learned successes into failures, so a dead end is not learned.
 
-import { CONTROLS } from './screens.mjs';
+import { CONTROLS, boxFits } from './screens.mjs';
 
 export const MAX_DECISIONS = 5;
 /** Model calls one order may use across all its steps and retries (counted on Control's order row). */
@@ -632,7 +632,10 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       if (answer.action === 'type') {
         const node = Number.isInteger(answer.target) ? choices[answer.target] : undefined;
         if (!node || node.byPosition) return { action: 'hand_over', reason: 'model_target_invalid' };
+        // Typing taps its field first: anything but a text box would be a press tapRule never sees (review 17, I1).
+        if (!/EditText/.test(node.className ?? '')) return { action: 'hand_over', reason: 'model_type_not_a_text_box' };
         if (!(TYPABLE[step] ?? []).includes(answer.value)) return { action: 'hand_over', reason: 'model_value_not_held' };
+        if (!boxFits(node, answer.value)) return { action: 'hand_over', reason: 'model_type_box_does_not_fit' };
         pending = { step, print, action: 'type', selector: null, source: 'model', said };
         return { action: 'type', selector: selectorOf(node), value: answer.value, source: 'model' };
       }

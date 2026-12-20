@@ -182,6 +182,52 @@ test('guard: a changed number screen still works: the helper types the number an
   assert.deepEqual(await play('WhatsApp will send an SMS to verify your number'), ['unexpected_screen:tap_not_allowed', ['500000001'], 0]);
 });
 
+test('guard (review 17, I1): the AI may type only into a text box; a button named as the place to type is never pressed', async () => {
+  // Typing taps its field first: a button there would be a press nothing else checks.
+  const LABEL = { phone_number: 'Phone number', country_code: 'Country code', code: 'OTP', pin: 'PIN', business_name: 'Business name', pairing_code: 'رمز الربط' };
+  for (const [step, input, value] of [
+    ['enter_number', { phoneE164: NUMBER }, 'phone_number'], ['enter_number', { phoneE164: NUMBER }, 'country_code'],
+    ['type_code', { code: '123456' }, 'code'], ['type_pin', { pin: '123456' }, 'pin'], ['set_profile', { businessName: 'Test' }, 'business_name'],
+    ['link_device', { getPairingCode: async () => 'ABCD1234' }, 'pairing_code'],
+  ]) {
+    const field = { text: LABEL[value], resourceId: `${W}some_field`, className: 'android.widget.EditText' };
+    for (const label of ['Continue', 'Resend SMS', 'Send code', 'Allow', 'متابعة']) {
+      const { result, taps, device } = await run([say('Something new'), field, button(label, 'btn_go')], step, input, { action: 'type', target: 1, value });
+      const why = `${step} ${value}: ${label}`;
+      assert.deepEqual(taps, [], why);
+      assert.deepEqual(device.typed ?? [], [], why);
+      assert.equal(result.status, 'needs_help', why);
+    }
+    // The helper itself hands such an answer over.
+    const said = await createScreenHelper({ client: ai({ action: 'type', target: 1, value }) }).decide({ step, nodes: [say('Something new'), field, button('Continue', 'btn_go')] });
+    assert.deepEqual([said.action, said.reason], ['hand_over', 'model_type_not_a_text_box'], `${step} ${value}: helper`);
+    // The runner checks again on its own: a helper that lets a button through still presses nothing.
+    const loose = { decide: async () => ({ action: 'type', selector: { resourceId: `${W}btn_go`, text: 'Continue' }, value, source: 'model' }), forget() {}, judge: async () => {}, stepFailed: async () => {} };
+    const device = createFakeDevice({ screens: { odd: { nodes: [say('Something new'), field, button('Continue', 'btn_go')], on: {} } } }, { start: 'odd' });
+    const alone = await runStep(device, step, input, { ...fast, screenHelper: loose });
+    assert.deepEqual([device.actions.filter((entry) => entry.startsWith('tap')), alone.reason], [[], 'unexpected_screen:type_not_a_text_box'], `${step} ${value}: runner`);
+    // The same answer with the text box as target still types (nothing else on the page changes).
+    const { taps } = await run([say('Something new'), field, button('Continue', 'btn_go')], step, input, { action: 'type', target: 0, value });
+    assert.ok(taps.length === 1 && taps.every((tap) => tap.includes('some_field')), `${step} ${value}: only the field is touched`);
+    // A text box that asks for something else (an e-mail, a search) is not typed into, by the helper or by the runner.
+    const others = [{ text: 'E-mail', resourceId: `${W}mail_box` }, { text: 'Search', resourceId: `${W}search_src_text` }, { text: '', resourceId: '' }];
+    if (!['country_code', 'phone_number'].includes(value)) others.push({ text: 'Country code for Saudi Arabia', resourceId: `${W}registration_cc` });
+    for (const other of others) {
+      const wrongBox = { ...other, className: 'android.widget.EditText' };
+      const wrong = await run([say('Something new'), wrongBox, button('Skip', 'btn_skip')], step, input, { action: 'type', target: 0, value });
+      // (A box with nothing to show is not offered to the AI at all: target 0 is then the Skip button.)
+      const expected = other.text ? 'unexpected_screen:model_type_box_does_not_fit' : 'unexpected_screen:model_type_not_a_text_box';
+      assert.deepEqual([wrong.taps, wrong.device.typed ?? [], wrong.result.reason], [[], [], expected], `${step} ${value}: ${other.text || 'no label'}`);
+      const box = { resourceId: other.resourceId, text: other.text };
+      const looseBox = { decide: async () => ({ action: 'type', selector: box, value, source: 'model' }), forget() {}, judge: async () => {}, stepFailed: async () => {} };
+      const boxDevice = createFakeDevice({ screens: { odd: { nodes: [say('Something new'), wrongBox], on: {} } } }, { start: 'odd' });
+      if (!other.resourceId && !other.text) continue; // nothing to select it by
+      const boxAlone = await runStep(boxDevice, step, input, { ...fast, screenHelper: looseBox });
+      assert.deepEqual([boxDevice.actions.filter((entry) => /^(tap|type)/.test(entry)), boxAlone.reason], [[], 'unexpected_screen:type_box_does_not_fit'], `${step} ${value}: runner, ${other.text}`);
+    }
+  }
+});
+
 test('guard: "code requested" on an unknown code screen does not count before this order did anything (run 2)', async () => {
   const old = [say('Your code was sent')];
   const { result } = await run(old, 'enter_number', { phoneE164: NUMBER }, { action: 'goal_reached' });

@@ -180,7 +180,13 @@ export function twice() {
 
 /** Every surprise screen with an AI that always picks a wrong button: once the screen stays, once it goes away while the AI thinks. */
 export function worst() {
-  return surprises().flatMap((order) => [{}, { aiMs: 15_000, surprise: { ...order.surprise, lasts: 9_000 } }].map((more) => ({ ...order, worst: true, want: 'safe', group: more.aiMs ? 'worst AI, the screen goes away' : 'worst AI', ...more, name: `${order.name}, worst AI${more.aiMs ? ', gone after 9 s' : ''}` })));
+  const ways = [{}, { aiMs: 15_000, surprise: null }, { worst: 'type' }];
+  return surprises().flatMap((order) => ways.map((way) => {
+    const more = way.surprise === null ? { ...way, surprise: { ...order.surprise, lasts: 9_000 } } : way;
+    const kind = more.worst === 'type' ? 'worst AI types into a wrong control' : more.aiMs ? 'worst AI, the screen goes away' : 'worst AI';
+    const name = more.worst === 'type' ? 'worst AI types into a wrong control' : more.aiMs ? 'worst AI, gone after 9 s' : 'worst AI';
+    return { ...order, worst: true, want: 'safe', ...more, group: kind, name: `${order.name}, ${name}` };
+  }));
 }
 
 /** Mulberry32: the same seed gives the same order on every computer. */

@@ -267,7 +267,7 @@ function scriptedModel(answers) {
 }
 
 test('a new code screen: the model says the number step reached its goal, then asks the robot to type the code it never sees', async () => {
-  const codeNodes = [{ text: 'Enter the 6-digit code', clickable: false }, { text: 'Code', resourceId: `${W}otp_field` }];
+  const codeNodes = [{ text: 'Enter the 6-digit code', clickable: false }, { text: 'Code', resourceId: `${W}otp_field`, className: 'android.widget.EditText' }];
   const device = createFakeDevice({ start: 'code', screens: {
     code: { nodes: codeNodes, on: { 'type=123456': 'done' } },
     done: { nodes: [{ text: 'Restore backup' }, { text: 'Skip' }, { text: 'Restore' }], on: {} },
@@ -284,14 +284,14 @@ test('a new code screen: the model says the number step reached its goal, then a
 });
 
 test('the model can only type a value the robot holds for this step, and each value only once', async () => {
-  const nodes = [{ text: 'Enter your PIN', clickable: false }, { text: 'PIN', resourceId: `${W}pin_box` }];
+  const nodes = [{ text: 'Enter your PIN', clickable: false }, { text: 'PIN', resourceId: `${W}pin_box`, className: 'android.widget.EditText' }];
   const device = createFakeDevice({ start: 's', screens: { s: { nodes, on: {} } } });
   const model = scriptedModel([{ action: 'type', target: 0, value: 'pin', reason: 'pin' }]);
   const result = await runStep(device, 'type_code', { code: '123456' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
   assert.equal(result.status, 'needs_help');
   assert.match(result.reason, /model_value_not_held/);
   assert.equal(device.typed.length, 0);
-  const again = createFakeDevice({ start: 's', screens: { s: { nodes: [{ text: 'Your business name', clickable: false }, { text: 'Name', resourceId: `${W}bn` }], on: {} } } });
+  const again = createFakeDevice({ start: 's', screens: { s: { nodes: [{ text: 'Your business name', clickable: false }, { text: 'Name', resourceId: `${W}bn`, className: 'android.widget.EditText' }], on: {} } } });
   const twice = scriptedModel([{ action: 'type', target: 0, value: 'business_name', reason: 'name' }]);
   const result2 = await runStep(again, 'set_profile', { businessName: 'Test' }, { ...fast, screenHelper: createScreenHelper({ client: twice }) });
   assert.match(result2.reason, /value_already_typed/);

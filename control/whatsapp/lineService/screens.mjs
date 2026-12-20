@@ -221,6 +221,34 @@ export function hasControl(nodes, selector) {
   return Array.isArray(nodes) && nodes.some((node) => partMatches(node, selector) && node.clickable !== false);
 }
 
+/**
+ * The words a text box must show (label, description or id) to take a value the robot holds, English and Arabic. A box
+ * that does not say what it wants is not typed into: a business name in an e-mail box is a wrong answer (review 17).
+ */
+const BOX_WORDS = {
+  country_code: /country|\bcc\b|calling code|رمز البلد|رمز الدولة|الدولة|البلد/u,
+  phone_number: /phone|mobile|number|رقم|هاتف|جوال|الجوال/u,
+  code: /code|digit|otp|verif|رمز|كود|التحقق/u,
+  pin: /\bpin\b|digit|code|رمز|الرقم السري/u,
+  business_name: /name|business|اسم|النشاط/u,
+  pairing_code: /code|pair|link|رمز|ربط/u,
+};
+export function boxFits(node, value) {
+  if (!/EditText/.test(node?.className ?? '')) return false;
+  if (value === undefined) return true;
+  const words = [node.text, node.contentDesc, node.hint, String(node.resourceId ?? '').replace(/^.*:id\//, '').replace(/_/g, ' ')]
+    .filter(Boolean).join(' ').toLowerCase();
+  // "Country code" says code too: a box for the number never takes a secret or a name.
+  if (['code', 'pin', 'pairing_code', 'business_name'].includes(value) && BOX_WORDS.country_code.test(words)) return false;
+  return BOX_WORDS[value]?.test(words) ?? false;
+}
+
+/** Is every control this selector matches a text box for `value` (and is there one)? Typing taps it first, so nothing else may be. */
+export function isTextBox(nodes, selector, value) {
+  const hits = Array.isArray(nodes) && selector && !selector.byPosition ? nodes.filter((node) => partMatches(node, selector)) : [];
+  return hits.length > 0 && hits.every((node) => boxFits(node, value));
+}
+
 // ITU-T E.164 country calling codes, longest first when matched. A number whose code is not here goes to a person.
 const CALLING_CODES = (
   '1 7 20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98 '

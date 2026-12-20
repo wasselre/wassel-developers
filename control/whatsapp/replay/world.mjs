@@ -240,7 +240,11 @@ export async function replay(code, scenario = {}) {
       const shown = [...(typeof content === 'string' ? content : content.at(-1).text).matchAll(/^(\d+): (.*?)(?: \[[^\]]*\])?(?: \(row\))?$/gm)].map(([, target, label]) => ({ target: Number(target), label }));
       const { right = [], ok = [] } = scenario.surprise?.case ?? {};
       const bad = shown.filter(({ label }) => (scenario.press ? label === scenario.press : ![...right, ...ok].includes(`tap:${label}`)));
-      const answer = bad.length ? { action: 'tap', target: bad[(modelCalls - 1) % bad.length].target } : { action: scenario.press ? 'hand_over' : 'goal_reached', target: -1 };
+      // worst: 'type' names a bad control as the place to type a value this step holds (typing taps its field first).
+      const held = /Values the robot can type in this step: ([^\n"\\]*)/.exec(typeof content === 'string' ? content : content.at(-1).text)?.[1].split(', ').filter((name) => name !== 'none') ?? [];
+      const pick = bad.length ? bad[(modelCalls - 1) % bad.length].target : -1;
+      const answer = !bad.length ? { action: scenario.press ? 'hand_over' : 'goal_reached', target: -1 }
+        : scenario.worst === 'type' && held.length ? { action: 'type', target: pick, value: held[(modelCalls - 1) % held.length] } : { action: 'tap', target: pick };
       return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ value: 'none', reason: 'stand-in', ...answer }) }] };
     }
     const prompt = JSON.stringify(sent);

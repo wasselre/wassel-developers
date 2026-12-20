@@ -8,7 +8,7 @@
 //
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
-import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
+import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, isTextBox, splitE164 } from './screens.mjs';
 import { asksWhatsApp, fingerprint, normalise, tapRule, waitTime } from './screenHelper.mjs';
 import { failureNote } from './failure.mjs';
 
@@ -611,6 +611,9 @@ export async function runStep(device, step, input = {}, {
         }
         if (decision.action === 'type') {
           // The model named a value the robot holds for this step; it never sees it. Each value is typed once.
+          // Its field is tapped first: only a text box, on the screen as it is now (review 17, I1).
+          if (!decision.selector || !isTextBox(screen.nodes, decision.selector)) throw new Help('unexpected_screen:type_not_a_text_box', 'unknown');
+          if (!isTextBox(screen.nodes, decision.selector, decision.value)) throw new Help('unexpected_screen:type_box_does_not_fit', 'unknown');
           if (state.helperTyped.has(decision.value)) throw new Help('unexpected_screen:value_already_typed', 'unknown');
           state.helperTyped.add(decision.value);
           let value = null;

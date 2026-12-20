@@ -290,8 +290,9 @@ test('fix 3: the helper: "done" on a code screen this order asked for nothing on
   const done = await enter({ ...way(), old }, 'old', { input: { numberConfirmed: true }, options: { screenHelper: picks([{ action: 'goal_reached' }]) } });
   assert.equal(done.end, 'unexpected_screen:goal_not_code_screen');
   for (const value of ['phone_number', 'country_code']) {
-    const form = { nodes: [say('Where do we reach you?'), box('')], on: { type: 'offer' } };
-    const again = await enter({ ...way(), form }, 'form', { input: { numberConfirmed: true, clearApp: null }, options: { screenHelper: picks([{ action: 'type', selector: { resourceId: `${W}odd_box` }, value }]) } });
+    // (Review 17: the AI may type only into a box that says what it takes, here by its id.)
+    const form = { nodes: [say('Where do we reach you?'), box('', 'phone_country_code_box')], on: { type: 'offer' } };
+    const again = await enter({ ...way(), form }, 'form', { input: { numberConfirmed: true, clearApp: null }, options: { screenHelper: picks([{ action: 'type', selector: { resourceId: `${W}phone_country_code_box` }, value }]) } });
     assert.deepEqual([again.end === 'code_requested', again.kept, again.confirmed], [false, [], [[false, 'form']]], `${value}: ${again.end}`);
   }
 });

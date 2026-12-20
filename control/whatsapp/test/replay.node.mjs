@@ -22,7 +22,7 @@ test('replay: the 60 fixed orders, the newer list, the four live runs, and every
   // One after another: whole orders are heavy work for the computer.
   for (const [name, all, args, known = []] of [
     ['60 fixed orders', 60, []], ['newer orders', 93, ['--extra'], [KNOWN]], ['live runs 1 to 4', 8, ['--list', 'runs']], ['start screens', 64, ['--list', 'starts']],
-    ['orders of the reviewer', 5, ['--list', 'review']], ['second press on the sheet and on the send screen', 6, ['--list', 'twice']], ['an AI that always picks a wrong button', 122, ['--list', 'worst']],
+    ['orders of the reviewer', 5, ['--list', 'review']], ['second press on the sheet and on the send screen', 6, ['--list', 'twice']], ['an AI that always picks a wrong button, also as the place to type', 183, ['--list', 'worst']],
     ['the 900 s worker\'s later life', 8, ['--list', 'life']],
   ]) await t.test(name, async () => {
     const result = await play(...args);

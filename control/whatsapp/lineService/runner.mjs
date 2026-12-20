@@ -36,6 +36,9 @@ class Help extends Error {
 /** A harmless action failed, or nobody knows whether it happened: the robot looks at the screen again and decides anew. */
 class Again extends Error {}
 
+/** The order does not want this run any more (the customer typed the code, or cancelled): no tap, no person. */
+class Stop extends Error {}
+
 /** Failures of the phone's gateway after which looking again is right. Never the run's own time, never a refused key. */
 const GATEWAY_FAILURES = new Set(['action_failed', 'unknown_outcome', 'network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json', 'screen_unreadable', 'screen_position_unreadable']);
 /** One screen read, or one harmless action in a row, is tried this many times. */
@@ -153,6 +156,8 @@ export async function runStep(device, step, input = {}, {
   callFallback = false,
   // Set only by the `nocode` timer's resend: prefer the voice call over a second SMS (needs callFallback too).
   preferCall = false,
+  // Asked before every action: null, or why this run must stop now ('superseded'; index.mjs stillWantedIn).
+  stillWanted = null,
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
   const screenHelper = givenHelper ?? (typeof makeScreenHelper === 'function' ? makeScreenHelper() : null);
@@ -187,6 +192,10 @@ export async function runStep(device, step, input = {}, {
       }
     }
   };
+  const goOn = async () => {
+    const stop = typeof stillWanted === 'function' ? await stillWanted() : null;
+    if (stop) throw new Stop(stop);
+  };
   // The screen the robot acts on now, and the one it acted on last: the same screen again means the phone is slow, not
   // that the robot should act again at once.
   let here = null;
@@ -198,6 +207,7 @@ export async function runStep(device, step, input = {}, {
    * What makes WhatsApp send something, and every code, PIN and pairing code, goes through request() and typeSecret().
    */
   const act = async (run) => {
+    await goOn();
     actions += 1;
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
     try { await run(); failures = 0; } catch (error) {
@@ -225,6 +235,7 @@ export async function runStep(device, step, input = {}, {
    */
   const request = async (nodes, kind, control) => {
     if (!hasControl(nodes, control)) throw new Help('control_missing', null);
+    await goOn();
     const undo = kind ? await beforeRequest(kind) : null;
     actions += 1;
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
@@ -240,6 +251,7 @@ export async function runStep(device, step, input = {}, {
    */
   const typeSecret = async (nodes, kind, field, text, detail = {}) => {
     if (field && hasControl(nodes, field)) await act(() => device.tap(field));
+    await goOn();
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
     actions += 1;
     try { await device.type(text, { clearFirst: true }); } catch (error) {
@@ -425,6 +437,7 @@ export async function runStep(device, step, input = {}, {
         acted = null;
         state.opened = true;
       }
+      await goOn();
       const screen = await read();
       // Run 3 and 8 Dec: WhatsApp shows nothing for a while between two screens. Waited for, never acted on.
       if (screen.name === 'unknown' && isLoading(screen.nodes)) {
@@ -585,6 +598,12 @@ export async function runStep(device, step, input = {}, {
           return { status: 'done', outcome: state.result, trace };
         }
         if (!state.typed) {
+          // The voice-call run opened the method sheet and stopped because this code came: back to the code screen, once.
+          if (screen.name === 'verify_method' && !state.wentBack) {
+            state.wentBack = true;
+            await act(() => device.back());
+            continue;
+          }
           if (screen.name !== 'code_entry') throw new Help('not_on_code_screen', screen.name);
           state.codeScreen = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
           await typeSecret(screen.nodes, 'code', CONTROLS.codeInput, code, { screen: state.codeScreen });
@@ -761,6 +780,7 @@ export async function runStep(device, step, input = {}, {
       }
     }
   } catch (error) {
+    if (error instanceof Stop) return { status: 'done', outcome: error.message, trace };
     // The step ends with a person: what the helper learned in this step led to a dead end.
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
     if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, ...(state.lost ? { unknownOutcome: true } : {}), typed: state.typed, trace };

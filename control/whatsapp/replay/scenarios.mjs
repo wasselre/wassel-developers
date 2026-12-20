@@ -95,6 +95,11 @@ export const EXTRA = [
   { name: 'a new order while the number\'s wait still runs', group: 'voice', from: 'rule', want: /sms_limited_wait/, opMs: RUN4, earlierWait: { hours: 5 }, noActions: true },
 ];
 
+// The customer types the code while the voice-call run is at each of its steps (R9).
+for (const second of [600, 606, 612, 618, 624, 630, 636, 642, 650, 660]) {
+  EXTRA.push({ name: `the code is typed ${second} s after the SMS, around the voice-call run`, group: 'together', from: 'guess', want: 'live', opMs: RUN4, codeAfterMs: second * 1_000, timerOffsetMs: 30_000, voiceOk: true });
+}
+
 for (const [start, label] of [['confirm', 'number check'], ['missed', 'missed-call offer'], ['sheet', 'method sheet'], ['code_expired', 'expired code'], ['pin', 'PIN screen']]) {
   EXTRA.push({ name: `left over from an earlier order: ${label}`, group: 'left over', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start, startNumber: { cc: '966', national: '511111111' } });
 }

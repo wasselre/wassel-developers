@@ -331,6 +331,8 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
       } else if (op === 'back') {
         actions.push({ at: nowMs(), screen: shown(), back: true });
         if (['device_name', 'scanner', 'pairing'].includes(shown())) go('linked'); else if (shown() === 'menu') go('home');
+        // A guess: Back closes the method sheet.
+        else if (['sheet', 'sheet_used'].includes(shown())) go(codeSent ? 'code' : 'offer');
       }
     }
     if (kind === 'lost' || kind === 'lost_before') { lost = true; throw new TypeError('fetch failed'); }

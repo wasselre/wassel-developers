@@ -5,8 +5,9 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { MAX_STEP_RESUMES, clearLeftOverIn, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
+import { BUSY, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
 import { automateNumber } from '../lineService/automate.mjs';
+import { runStep } from '../lineService/runner.mjs';
 import { markIn } from '../lineService/index.mjs';
 import { CLEAR_COMMAND, createDuoPlusDevice, uiNodes } from '../lineService/device.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
@@ -278,4 +279,192 @@ test('R2: the gateway is still starting: a later run asks for the pairing code a
   await soon();
   assert.equal((await runResumes({ db, automation, advanceOrder: side.advanceOrder }))[0].status, 'checking_number');
   assert.equal(phone.typed.filter((text) => text === 'ABCD1234').length, 1);
+});
+
+// ---------------------------------------------------------------- R9: one robot run per order
+
+const holdOf = async (id) => (await rowOf(id)).automation.run ?? null;
+const hold = (id, seconds, run = 'other-run') => q(`UPDATE public.wa_line_service_orders SET automation = automation || jsonb_build_object('run', jsonb_build_object('id', $2::text, 'until', (now() + make_interval(secs => $3))::text)) WHERE id = $1`, [id, run, seconds]);
+const longAgo = () => q("UPDATE public.wa_line_service_orders SET updated_at = now() - interval '30 minutes'");
+
+test('R9: a second run waits for the first, or is told it is busy; a killed run\'s hold ends by itself', async () => {
+  const order = await newOrder({ automation: { keep: 1 } });
+  await longAgo();
+  const before = (await rowOf(order.id)).updated_at;
+  const steps = [];
+  let end;
+  let began;
+  const started = new Promise((resolve) => { began = resolve; });
+  const first = runAlone({ db, order: { ...order } }, async () => { steps.push('first starts'); began(); await new Promise((resolve) => { end = resolve; }); await markIn(db)(order, { left: 'by the first' }); steps.push('first ends'); return 1; });
+  await started;
+  assert.equal(await runAlone({ db, order: { ...order } }, async () => steps.push('must not run')), BUSY);
+  const late = { ...order };
+  const second = runAlone({ db, order: late, waitMs: 60_000, sleep: async () => { if (end) { end(); end = null; } await new Promise((resolve) => { setImmediate(resolve); }); } }, async () => { steps.push('second runs'); return 2; });
+  assert.deepEqual(await Promise.all([first, second]), [1, 2]);
+  assert.deepEqual(steps, ['first starts', 'first ends', 'second runs']);
+  assert.equal(late.automation.left, 'by the first', 'the second run knows what the first left on the order');
+  // Given back after the run, also when it failed; the order's own time is left alone.
+  assert.equal(await holdOf(order.id), null);
+  await assert.rejects(runAlone({ db, order: { ...order } }, async () => { throw new Error('failed'); }), /failed/);
+  assert.equal(await holdOf(order.id), null);
+  assert.equal((await rowOf(order.id)).automation.keep, 1);
+  assert.deepEqual((await rowOf(order.id)).updated_at, before);
+  // Killed: nobody gives it back, but it runs out.
+  await hold(order.id, -1);
+  assert.equal(await runAlone({ db, order: { ...order } }, async () => 3), 3);
+  // A timer's own hold counts for it, and not once another run took the order.
+  await hold(order.id, 30, 'mine');
+  assert.equal(await runAlone({ db, order: { ...order }, id: 'mine' }, async () => 4), 4);
+  await hold(order.id, 30);
+  assert.equal(await runAlone({ db, order: { ...order }, id: 'mine' }, async () => 5), BUSY);
+  assert.equal((await holdOf(order.id)).id, 'other-run', 'another run\'s hold is never given back');
+});
+
+test('R9: a living run says again every 20 s that it holds the order, and stops saying so at its end', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const renewals = [];
+  const fake = { query: async (text) => { if (/WHERE id = \$1 AND automation #>> '\{run,id\}' = \$2/.test(text) && /make_interval/.test(text)) renewals.push(1); return { rows: [{ automation: {} }] }; } };
+  let end;
+  const run = runAlone({ db: fake, order: { id: 'x' } }, () => new Promise((resolve) => { end = resolve; }));
+  const turn = async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  await turn();
+  for (let seconds = 20; seconds <= 100; seconds += 20) { t.mock.timers.tick(20_000); await turn(); assert.equal(renewals.length, seconds / 20); }
+  assert.ok(RUN_LEASE_SECONDS >= 60, 'two renewals may fail');
+  end('done');
+  assert.equal(await run, 'done');
+  t.mock.timers.tick(200_000); await turn();
+  assert.equal(renewals.length, 5);
+});
+
+test('R9: the timers leave an order alone while a run holds it, and hold it themselves from the first moment', async () => {
+  const silent = await newOrder({ state: 'waiting_for_code', number: '+966551110021' });
+  const stopped = await newOrder({ state: 'linking', number: '+966551110022', automation: { resume: { step: 'link_device', count: 1, at: inHours(-1) } } });
+  for (const order of [silent, stopped]) await hold(order.id, 30);
+  await longAgo();
+  const holds = [];
+  const automation = { callFallback: true, deviceFor: async (order) => { holds.push((await holdOf(order.id))?.id); throw new Error('off'); } };
+  const timers = async () => [...await runNoCode({ db, automation, advanceOrder: company().advanceOrder }), ...await runResumes({ db, automation, advanceOrder: company().advanceOrder })].map((row) => row.order);
+  assert.deepEqual(await timers(), []);
+  for (const order of [silent, stopped]) await hold(order.id, -1);
+  assert.deepEqual(await timers(), [silent.id, stopped.id]);
+  assert.deepEqual(holds.map((id) => typeof id === 'string' && id !== 'other-run'), [true, true]);
+});
+
+/** The code screen, the method sheet behind "Didn't receive code?", and back. */
+const codeAndSheet = () => createFakeDevice({ screens: {
+  code: { nodes: nodesOf('code-entry.other-phone'), on: { [`tap:${W}fallback_methods_entry_button`]: 'sheet', 'type=123456': 'pin' } },
+  sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'called', back: 'code' } },
+  called: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'pin' } },
+  pin: { nodes: [{ text: 'Two-step verification' }, { text: 'Enter your 6-digit PIN' }, { resourceId: `${W}verify_pin_input` }], on: {} },
+} }, { start: 'code' });
+
+test('R9: the customer types the code while the voice-call run works: that run stops at once, the code is typed once, nobody is called', async () => {
+  let beforeCall = 0;
+  for (let at = 1; at <= 6; at += 1) {
+    await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('UPDATE public.wa_phones SET line_order_id = NULL');
+    await q('DELETE FROM public.wa_line_service_events'); await q('DELETE FROM public.wa_line_service_orders');
+    const order = await newOrder({ state: 'waiting_for_code' });
+    await longAgo();
+    const phone = codeAndSheet();
+    const side = company();
+    let operation = 0;
+    let codeRun = null;
+    let after = 0;
+    // Each phone operation of the voice run; before number `at` happens, the customer's code arrives.
+    const watched = { ...phone };
+    for (const name of ['readScreen', 'tap', 'wait', 'back', 'type']) {
+      watched[name] = async (...args) => {
+        operation += 1;
+        if (codeRun && ['tap', 'back', 'type'].includes(name)) after += 1;
+        if (operation === at) {
+          await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [order.id]);
+          codeRun = runSecretAutomation({ db, order: await rowOf(order.id), action: 'code', secret: '123456', automation: robot(async () => phone, { sleep: async () => new Promise((resolve) => { setImmediate(resolve); }) }), advanceOrder: side.advanceOrder });
+        }
+        assert.equal(phone.typed.length, 0, 'the code waits until the voice run is over');
+        return phone[name](...args);
+      };
+    }
+    const [voice] = await runNoCode({ db, automation: robot(async () => watched, { callFallback: true }), advanceOrder: side.advanceOrder });
+    assert.ok(codeRun, `operation ${at} happened`);
+    const typed = await codeRun;
+    assert.equal(voice.status, 'superseded', `operation ${at}: ${JSON.stringify(voice)}`);
+    assert.equal(typed.status, 'pin_needed', `operation ${at}: ${JSON.stringify(typed)}`);
+    assert.equal(after, 0, `operation ${at}: the voice run does nothing more on the phone`);
+    assert.deepEqual(phone.typed, ['123456']);
+    assert.deepEqual(side.callbacks, ['pin_needed'], `operation ${at}`);
+    if (!phone.actions.includes(`tap:${W}continue_button`)) beforeCall += 1;
+  }
+  assert.ok(beforeCall >= 4, `${beforeCall} runs stopped before the call was asked for`);
+});
+
+test('R9: the voice-call run fails just when the code came: no person is called for it', async () => {
+  const order = await newOrder({ state: 'waiting_for_code' });
+  await longAgo();
+  const side = company();
+  const phone = { ...codeAndSheet(), readScreen: async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [order.id]); throw Object.assign(new Error('x'), { reason: 'unauthorized' }); } };
+  const [voice] = await runNoCode({ db, automation: robot(async () => phone, { callFallback: true }), advanceOrder: side.advanceOrder });
+  assert.equal(voice.status, 'superseded');
+  assert.deepEqual(side.callbacks, []);
+  // The company refuses the voice call's callback because the order moved on.
+  const other = await newOrder({ state: 'waiting_for_code', number: '+966551110023' });
+  await longAgo();
+  const refused = async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [other.id]); throw Object.assign(new Error('409'), { status: 409 }); };
+  const [late] = await runNoCode({ db, automation: robot(async () => codeAndSheet(), { callFallback: true }), advanceOrder: refused });
+  assert.deepEqual([late.order, late.status], [other.id, 'superseded']);
+});
+
+test('R9: a voice-call run out of time goes on with the voice call, never an SMS, and not at all once the code came', async () => {
+  for (const [name, state, want] of [['still waiting', 'waiting_for_code', 'waiting_for_code'], ['the code came', 'code_checking', null], ['already linking', 'linking', null]]) {
+    await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('UPDATE public.wa_phones SET line_order_id = NULL'); await q('DELETE FROM public.wa_line_service_orders WHERE true');
+    const order = await newOrder({ state: 'waiting_for_code' });
+    await longAgo();
+    const phone = codeAndSheet();
+    const automation = robot(async () => timed(phone, 2), { callFallback: true });
+    const side = company();
+    const [first] = await runNoCode({ db, automation, advanceOrder: side.advanceOrder });
+    assert.deepEqual([first.status, first.step], ['resuming', 'resend_code'], name);
+    await soon();
+    await q('UPDATE public.wa_line_service_orders SET state = $2 WHERE id = $1', [order.id, state]);
+    const [next] = await runResumes({ db, automation: robot(async () => phone, { callFallback: true }), advanceOrder: side.advanceOrder });
+    assert.equal(next?.status ?? null, want, name);
+    assert.equal(phone.actions.includes('tap:Voice call'), want !== null, name);
+    assert.equal(phone.actions.includes('tap:Receive SMS'), false, name);
+  }
+});
+
+test('R9: a typed code takes the old mark of a stopped run away', async () => {
+  const order = await newOrder({ state: 'code_checking', automation: { resume: { step: 'resend_code', count: 1, at: inHours(-1) } } });
+  await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation: robot(async () => codeAndSheet()), advanceOrder: company().advanceOrder });
+  assert.equal((await rowOf(order.id)).automation.resume, null);
+});
+
+test('R9: a run that lost its hold to another one stops before its next action', async () => {
+  const order = await newOrder({ state: 'code_checking' });
+  const phone = afterCode();
+  const side = company();
+  let reads = 0;
+  const losing = { ...phone, readScreen: async () => { reads += 1; if (reads === 3) await hold(order.id, 30); return phone.readScreen(); } };
+  const result = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation: robot(async () => losing), advanceOrder: side.advanceOrder });
+  assert.equal(result.status, 'superseded');
+  assert.equal(reads, 3);
+  assert.equal((await holdOf(order.id)).id, 'other-run');
+});
+
+test('R9: another run never ends: the code and the retry go to a person, the phone is not touched', async () => {
+  const order = await newOrder({ state: 'code_checking' });
+  await hold(order.id, 600);
+  const side = company();
+  const automation = { deviceFor: async () => { throw new Error('must not'); }, runOptions: fast, deadline: Date.now() };
+  const result = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation, advanceOrder: side.advanceOrder });
+  assert.deepEqual([result.status, result.help.reason], ['needs_help', 'robot_busy']);
+  assert.deepEqual(side.callbacks, ['needs_help:automation:type_code:robot_busy']);
+  const fresh = await newOrder({ state: 'ordered', number: '+966551110024' });
+  await hold(fresh.id, 600);
+  assert.deepEqual(await startLineAutomation({ db, order: fresh, automation, advanceOrder: side.advanceOrder, duoplus: {} }), { status: 'busy' });
+});
+
+test('R9: the method sheet left open by the voice-call run is closed with Back, once', async () => {
+  const stuck = createFakeDevice({ screens: { sheet: { nodes: nodesOf('verify-method'), on: {} } } }, { start: 'sheet' });
+  const result = await runStep(stuck, 'type_code', { code: '123456' }, fast);
+  assert.deepEqual([result.reason, stuck.actions.filter((entry) => entry === 'back').length, stuck.typed.length], ['not_on_code_screen', 1, 0]);
 });

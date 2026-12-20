@@ -92,9 +92,14 @@ async function stepOrHelp(context, step, input, extra = null) {
     : context.runOptions;
   // The company's call fallback (off by default) only changes how the verification sheet is answered.
   const withCall = context.callFallback === true ? { ...(base ?? {}), callFallback: true } : base;
-  const options = extra ? { ...(withCall ?? {}), ...extra } : withCall;
+  const wanted = typeof context.stillWanted === 'function' ? { stillWanted: () => context.stillWanted(context.order) } : null;
+  const options = extra || wanted ? { ...(withCall ?? {}), ...extra, ...wanted } : withCall;
   const result = await runStep(context.device, step, input, options);
+  // The order moved on without this run: nothing more to do on the phone, nobody to call.
+  if (result.outcome === 'superseded') return { help: { status: 'superseded' } };
   if (result.status === 'needs_help') {
+    const moved = wanted ? await wanted.stillWanted() : null;
+    if (moved) return { help: { status: moved } };
     const again = canResume(step, result) && typeof context.saveResume === 'function' ? await context.saveResume(context.order, step, result.reason) : null;
     if (again) return { help: again };
     return { help: await handOver({ ...context, step, result }) };
@@ -175,7 +180,8 @@ function secretInput(context, kinds) {
 export async function automateResume(context, step) {
   if (step === 'enter_number') return automateNumber(context);
   if (step === 'type_code' || step === 'type_pin') return automateSecret(context, step === 'type_code' ? 'code' : 'pin', null);
-  if (step === 'resend_code') return automateResend(context);
+  // Still waiting for the first code: it was the voice-call run (an expired code has its own state). Never a second SMS.
+  if (step === 'resend_code') return context.order.state === 'waiting_for_code' ? automateNoCode(context) : automateResend(context);
   if (step === 'set_profile' || step === 'link_device') return automateAfterRegistration(context);
   return handOver({ ...context, step: step ?? 'resume', result: { reason: 'resume_not_possible' } });
 }
@@ -206,6 +212,9 @@ export async function automateNoCode(context) {
   if (context.callFallback !== true) return { status: 'waiting_for_code', skipped: 'call_fallback_off' };
   const resend = await stepOrHelp(context, 'resend_code', requestInput(context), { preferCall: true });
   if (resend.help) return resend.help;
+  // The customer typed a code while the call was asked for: the company already left `waiting_for_code`.
+  const moved = typeof context.stillWanted === 'function' ? await context.stillWanted(order) : null;
+  if (moved) return { status: moved, voiceCall: true };
   await advanceOrder(order, 'waiting_for_code', { reason: 'voice_call' });
   return { status: 'waiting_for_code', voiceCall: true };
 }
@@ -283,7 +292,7 @@ export async function automateSecret(context, action, secret) {
   if (action !== 'code' && action !== 'pin') throw new Error('Unknown secret action');
   const step = action === 'code' ? 'type_code' : 'type_pin';
   const before = secret === null ? { typedBefore: true, codeScreen: order.automation?.typed?.screen ?? null } : {};
-  if (secret !== null && typeof context.mark === 'function') await context.mark(order, { typed: null });
+  if (secret !== null && typeof context.mark === 'function') await context.mark(order, { typed: null, resume: null });
   const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), ...before });
   if (help) return help;
   if (['registered', 'pin_needed', 'second_code'].includes(result.outcome)) await resetResends(context);

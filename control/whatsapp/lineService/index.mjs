@@ -399,7 +399,73 @@ export async function numberWait(db, order) {
   return minutes > 0 ? `sms_limited_wait_${Math.floor(minutes / 60)}h_${minutes % 60}m` : null;
 }
 
-function automationContext({ db, order, automation, advanceOrder, device }) {
+/** One robot run per order: a run holds the order for this long and says so again every RUN_RENEW_MS while it lives. */
+export const RUN_LEASE_SECONDS = 60;
+const RUN_RENEW_MS = 20_000;
+const RUN_POLL_MS = 3_000;
+/** How long a typed code waits for the run before it (the voice-call run stops within a few seconds). */
+const CODE_WAITS_MS = 120_000;
+const RUN_FREE = "coalesce((automation #>> '{run,until}')::timestamptz, '-infinity'::timestamptz) < now()";
+const runNote = (param) => `jsonb_build_object('run', jsonb_build_object('id', ${param}::text, 'until', (now() + make_interval(secs => ${RUN_LEASE_SECONDS}))::text))`;
+export const BUSY = Symbol('another run holds this order');
+
+/**
+ * Do `work` as the order's only robot run. `id`: the hold a timer already took with the order, in one
+ * statement. Waits at most `waitMs` for a run that holds it, then answers BUSY. A killed worker stops renewing, so its
+ * hold ends by itself. The order's `updated_at` is left alone (the no-code timer counts from it).
+ */
+export async function runAlone({ db, order, id = null, waitMs = 0, sleep = pause }, work) {
+  if (!db?.query || !order?.id) return work();
+  const run = id ?? randomUUID();
+  for (const started = Date.now(); ;) {
+    const taken = (await db.query(
+      `UPDATE public.wa_line_service_orders SET automation = coalesce(automation, '{}'::jsonb) || ${runNote('$2')}
+        WHERE id = $1 AND (${RUN_FREE} OR automation #>> '{run,id}' = $2) RETURNING automation`, [order.id, run],
+    )).rows[0];
+    // What the run before this one left on the order counts for this one.
+    if (taken) { order.automation = taken.automation; break; }
+    const held = (await db.query(`SELECT NOT (${RUN_FREE}) AS held FROM public.wa_line_service_orders WHERE id = $1`, [order.id])).rows[0]?.held;
+    if (held !== true) break;
+    if (Date.now() + RUN_POLL_MS - started > waitMs) return BUSY;
+    await sleep(RUN_POLL_MS);
+  }
+  order.robot_run = run;
+  let over = false;
+  let timer = null;
+  const renew = () => {
+    timer = setTimeout(async () => {
+      if (over) return;
+      try {
+        await db.query(`UPDATE public.wa_line_service_orders SET automation = automation || ${runNote('$2')} WHERE id = $1 AND automation #>> '{run,id}' = $2`, [order.id, run]);
+      } catch { /* said again in RUN_RENEW_MS */ }
+      if (!over) renew();
+    }, RUN_RENEW_MS);
+    timer?.unref?.();
+  };
+  renew();
+  try { return await work(); } finally {
+    over = true;
+    clearTimeout(timer);
+    try { await db.query("UPDATE public.wa_line_service_orders SET automation = automation - 'run' WHERE id = $1 AND automation #>> '{run,id}' = $2", [order.id, run]); } catch { /* ends by itself */ }
+  }
+}
+
+/**
+ * Why a run must stop now, or null. 'superseded': the order left the state this run works in (`expect`), e.g. the
+ * customer typed the code, or another run holds the order by now.
+ */
+export function stillWantedIn(db, { expect = null } = {}) {
+  return async (order) => {
+    if (!db?.query || !order?.id) return null;
+    let now = null;
+    try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { return null; }
+    if (expect && now?.state && now.state !== expect) return 'superseded';
+    if (order.robot_run && now?.run && now.run !== order.robot_run) return 'superseded';
+    return null;
+  };
+}
+
+function automationContext({ db, order, automation, advanceOrder, device, expect = null }) {
   return {
     order,
     device,
@@ -417,6 +483,7 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     clearLeftOver: automation.clearLeftOver ?? clearLeftOverIn(db),
     saveResume: automation.saveResume ?? saveResumeIn(db),
     companyState: automation.companyState,
+    stillWanted: automation.stillWanted ?? stillWantedIn(db, { expect }),
     logExit: automation.logExit,
     liveChecks: automation.liveChecks,
     liveCheckMs: automation.liveCheckMs,
@@ -504,8 +571,8 @@ function withAdbTaps(device, adb) {
   };
 }
 
-async function withDevice({ db, order, automation, advanceOrder }, step, run) {
-  const base = automationContext({ db, order, automation, advanceOrder, device: null });
+async function withDevice({ db, order, automation, advanceOrder, expect = null }, step, run) {
+  const base = automationContext({ db, order, automation, advanceOrder, device: null, expect });
   let device;
   try {
     device = await automation.deviceFor(order);
@@ -522,6 +589,9 @@ async function withDevice({ db, order, automation, advanceOrder }, step, run) {
     await adb.open();
     return await run({ ...base, device: withAdbTaps(device, adb) });
   } catch {
+    // The company refused a callback because the order had moved on: not a failure.
+    const moved = await base.stillWanted(order);
+    if (moved) return { status: moved };
     // A company callback or the database failed mid-step: the order is still handed to a person.
     try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
   } finally {
@@ -530,8 +600,12 @@ async function withDevice({ db, order, automation, advanceOrder }, step, run) {
 }
 
 export async function runSecretAutomation({ db, order, action, secret, automation, advanceOrder }) {
-  return withDevice({ db, order, automation, advanceOrder }, action === 'code' ? 'type_code' : 'type_pin',
-    (context) => automateSecret(context, action, secret));
+  const step = action === 'code' ? 'type_code' : 'type_pin';
+  const left = Number.isFinite(automation.deadline) ? automation.deadline - Date.now() - NUMBER_STEP_RESERVE_MS : CODE_WAITS_MS;
+  const done = await runAlone({ db, order, waitMs: Math.max(0, Math.min(CODE_WAITS_MS, left)), sleep: automation.sleep },
+    () => withDevice({ db, order, automation, advanceOrder }, step, (context) => automateSecret(context, action, secret)));
+  if (done !== BUSY) return done;
+  return handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: 'robot_busy' } });
 }
 
 /**
@@ -557,8 +631,14 @@ const START_STEPS = new Set(['reserve_phone', PROXY_STEP, 'power_on']);
  * power it on (only within the configured price ceiling), tell the company the phone is ready, then enter the
  * number. Anything missing hands the order to a person.
  */
-export async function startLineAutomation({ db, order, automation, advanceOrder, duoplus, power = {} }) {
+export async function startLineAutomation(options) {
+  const { db, order, automation } = options;
   if (order.queue !== 'automation' || !automation || typeof automation.deviceFor !== 'function') return { status: 'assisted' };
+  const done = await runAlone({ db, order }, () => startLine(options));
+  return done === BUSY ? { status: 'busy' } : done;
+}
+
+async function startLine({ db, order, automation, advanceOrder, duoplus, power = {} }) {
   const base = automationContext({ db, order, automation, advanceOrder, device: null });
   // WhatsApp told this number to wait, and the wait still runs: no phone is touched and nothing is asked again. A new
   // order is not a way around it.
@@ -1054,26 +1134,30 @@ export async function runResumes({ db, automation, advanceOrder, limit = 1, comp
   if (!db?.query || !automation || typeof automation.deviceFor !== 'function') return [];
   const allowed = Array.isArray(companies) ? companies.filter((slug) => typeof slug === 'string') : null;
   if (allowed && allowed.length === 0) return [];
+  const run = randomUUID();
   const rows = (await db.query(
     `UPDATE public.wa_line_service_orders o
-        SET automation = (coalesce(o.automation, '{}'::jsonb) - 'resume_start_at') #- '{resume,at}', updated_at = now()
+        SET automation = ((coalesce(o.automation, '{}'::jsonb) - 'resume_start_at') #- '{resume,at}') || ${runNote('$3')}, updated_at = now()
       WHERE o.id IN (
         SELECT id FROM public.wa_line_service_orders
          WHERE queue = 'automation' AND phone IS NOT NULL AND (
                 (state = 'ordered' AND (automation ->> 'resume_start_at')::timestamptz < now() - interval '30 seconds')
              OR (state NOT IN ('ordered', 'live', 'cancelled', 'number_banned', 'needs_help')
                  AND (automation #>> '{resume,at}')::timestamptz < now() - interval '10 seconds'))
+           AND ${RUN_FREE}
+           -- Asking for a new code makes sense only while one is waited for.
+           AND NOT (coalesce(automation #>> '{resume,step}', '') = 'resend_code' AND state NOT IN ('waiting_for_code', 'code_expired'))
            AND ($2::text[] IS NULL OR company = ANY($2::text[]))
          ORDER BY updated_at LIMIT $1 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,
-    [Math.max(1, Math.min(5, limit)), allowed],
+    [Math.max(1, Math.min(5, limit)), allowed, run],
   )).rows;
   const results = [];
   for (const order of rows) {
     const step = order.state === 'ordered' ? null : order.automation?.resume?.step ?? null;
-    const ran = step
-      ? await withDevice({ db, order, automation, advanceOrder }, step, (context) => automateResume(context, step))
-      : await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power });
+    const ran = await runAlone({ db, order, id: run }, () => (step
+      ? withDevice({ db, order, automation, advanceOrder, expect: step === 'resend_code' ? order.state : null }, step, (context) => automateResume(context, step))
+      : startLine({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })));
     results.push({ order: order.id, ...ran });
   }
   return results;
@@ -1092,9 +1176,10 @@ export async function runNoCode({ db, automation, advanceOrder, minutes = NO_COD
   const allowed = Array.isArray(companies) ? companies.filter((slug) => typeof slug === 'string') : null;
   if (allowed && allowed.length === 0) return [];
   const wait = Number.isSafeInteger(minutes) && minutes >= 3 && minutes <= 120 ? minutes : NO_CODE_MINUTES;
+  const run = randomUUID();
   const rows = (await db.query(
     `UPDATE public.wa_line_service_orders o
-        SET automation = coalesce(o.automation, '{}'::jsonb) || jsonb_build_object('no_code_at', now()::text), updated_at = now()
+        SET automation = coalesce(o.automation, '{}'::jsonb) || jsonb_build_object('no_code_at', now()::text) || ${runNote('$4')}, updated_at = now()
       WHERE o.id IN (
         SELECT id FROM public.wa_line_service_orders
          WHERE queue = 'automation' AND state = 'waiting_for_code' AND phone IS NOT NULL
@@ -1102,14 +1187,16 @@ export async function runNoCode({ db, automation, advanceOrder, minutes = NO_COD
            AND NOT (coalesce(automation, '{}'::jsonb) ? 'no_code_at')
            -- One voice call per order: after WhatsApp's wait screen the code already came by voice.
            AND automation ->> 'voice_requested_at' IS NULL
+           AND ${RUN_FREE}
            AND ($3::text[] IS NULL OR company = ANY($3::text[]))
          ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,
-    [wait, Math.max(1, Math.min(5, limit)), allowed],
+    [wait, Math.max(1, Math.min(5, limit)), allowed, run],
   )).rows;
   const results = [];
   for (const order of rows) {
-    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, 'resend_code', (context) => automateNoCode(context))) });
+    results.push({ order: order.id, ...(await runAlone({ db, order, id: run },
+      () => withDevice({ db, order, automation, advanceOrder, expect: 'waiting_for_code' }, 'resend_code', (context) => automateNoCode(context)))) });
   }
   return results;
 }
@@ -1123,21 +1210,23 @@ export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
   const rows = (await db.query('SELECT * FROM control_private.wa_line_retry_take($1)', [limit])).rows;
   const results = [];
   for (const order of rows) {
-    const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
-    if (START_STEPS.has(step)) {
-      results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
-      continue;
-    }
-    // A person asked for this: the step gets its resumes again, and the gateway's code may be asked for and typed anew.
-    if (db?.query) await markIn(db)(order, { resume: null, typed: null, pairing_typed_at: null });
-    // A wait of this number that still runs is not retried either.
-    const wait = step === 'enter_number' ? await numberWait(db, order) : null;
-    if (wait) {
-      results.push({ order: order.id, ...(await handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: wait } })) });
-      continue;
-    }
-    const retryReason = order.automation?.retry?.reason ?? null;
-    results.push({ order: order.id, ...(await withDevice({ db, order, automation, advanceOrder }, step ?? 'retry', (context) => automateRetry({ ...context, retryReason }, step))) });
+    // The run that handed the order over may still be closing the phone.
+    const ran = await runAlone({ db, order, waitMs: CODE_WAITS_MS, sleep: automation.sleep }, () => retryOrder({ db, order, automation, advanceOrder }));
+    if (ran !== BUSY) { results.push({ order: order.id, ...ran }); continue; }
+    const step = order.automation?.retry?.step ?? null;
+    results.push({ order: order.id, ...(await handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: 'robot_busy' } })) });
   }
   return results;
+}
+
+async function retryOrder({ db, order, automation, advanceOrder }) {
+  const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
+  if (START_STEPS.has(step)) return startLine({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power });
+  // A person asked for this: the step gets its resumes again, and the gateway's code may be asked for and typed anew.
+  if (db?.query) await markIn(db)(order, { resume: null, typed: null, pairing_typed_at: null });
+  // A wait of this number that still runs is not retried either.
+  const wait = step === 'enter_number' ? await numberWait(db, order) : null;
+  if (wait) return handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: wait } });
+  const retryReason = order.automation?.retry?.reason ?? null;
+  return withDevice({ db, order, automation, advanceOrder }, step ?? 'retry', (context) => automateRetry({ ...context, retryReason }, step));
 }

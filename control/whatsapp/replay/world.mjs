@@ -192,7 +192,10 @@ export async function replay(code, scenario = {}) {
     cut.catch(() => {});
     const answer = (async () => {
       // The server's internet is gone (atOps 'offline'): nothing reaches the phone or test.app.
-      if (target.pathname.endsWith('/cloudPhone/closeAdb')) closeMissed = nowMs() < offlineUntil;
+      // Until 21 Dec any closeAdb set it, so the sweep's own (online) close hid the run's missed one; now a new "ADB on"
+      // starts it again, a close that does not get out sets it, and a close that gets out (the run's or the sweep's) leaves it.
+      if (target.pathname.endsWith('/cloudPhone/openAdb')) closeMissed = false;
+      if (target.pathname.endsWith('/cloudPhone/closeAdb') && nowMs() < offlineUntil) closeMissed = true;
       if (nowMs() < offlineUntil) { if (target.host === 'agent-gateway.duoplus.net') phone.missed(init, w.boot); await sleep(1_000); throw new TypeError('fetch failed'); }
       if (target.host === 'agent-gateway.duoplus.net') return phone.agent(init, { by: w.boot });
       if (target.host === 'ws-agent-gateway.duoplus.net') return phone.agent(init, { second: true, by: w.boot });

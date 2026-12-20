@@ -139,19 +139,21 @@ export async function automateRetry(context, step) {
 /**
  * What the number and resend steps must know and keep about WhatsApp's own requests: what this order already asked for
  * (kept on the order before the tap), and WhatsApp's wait. `mark(order, patch)` writes to the order's automation note.
+ * `resend`: the one new SMS after an expired code has a note of its own (resend_requested), beside the first SMS's.
  */
-function requestInput(context) {
+function requestInput(context, { resend = false } = {}) {
   const note = context.order.automation ?? {};
   const mark = async (patch) => { if (typeof context.mark === 'function') await context.mark(context.order, patch); };
   const now = () => new Date().toISOString();
+  const [sms, smsAt] = resend ? ['resend_requested', 'resend_requested_at'] : ['sms_requested', 'sms_requested_at'];
   return {
-    smsRequested: note.sms_requested ?? null,
+    smsRequested: note[sms] ?? null,
     voiceRequested: typeof note.voice_requested_at === 'string',
     // Answers how to take the note back: the run's time was up before the tap was sent.
     beforeRequest: async (kind) => {
       const kept = context.order.automation ?? {};
-      const before = kind === 'voice' ? { voice_requested_at: kept.voice_requested_at ?? null } : { sms_requested: kept.sms_requested ?? null, sms_requested_at: kept.sms_requested_at ?? null };
-      await mark(kind === 'voice' ? { voice_requested_at: now() } : { sms_requested: kind, sms_requested_at: now() });
+      const before = kind === 'voice' ? { voice_requested_at: kept.voice_requested_at ?? null, ...(resend ? { [sms]: kept[sms] ?? null } : {}) } : { [sms]: kept[sms] ?? null, [smsAt]: kept[smsAt] ?? null };
+      await mark(kind === 'voice' ? { voice_requested_at: now(), ...(resend ? { [sms]: kind } : {}) } : { [sms]: kind, [smsAt]: now() });
       return () => mark(before);
     },
     onLimit: (wait) => mark({
@@ -284,7 +286,7 @@ export async function finishLinked(context) {
 
 /** Ask WhatsApp for a new code after the first one expired, then ask the client for it. */
 async function automateResend(context) {
-  const resend = await stepOrHelp(context, 'resend_code', requestInput(context));
+  const resend = await stepOrHelp(context, 'resend_code', requestInput(context, { resend: true }));
   if (resend.help) return resend.help;
   await context.advanceOrder(context.order, 'waiting_for_code', {});
   return { status: 'waiting_for_code', resent: true };
@@ -335,6 +337,8 @@ export async function automateSecret(context, action, secret) {
       const resends = Number(order.automation?.resends ?? 0) || 0;
       if (resends >= MAX_RESENDS) return handOver({ ...context, step, result: { reason: 'code_expired_again', screen: 'code_entry' } });
       if (typeof context.saveResends === 'function') await context.saveResends(order, resends + 1);
+      // A new resend starts: what an earlier one asked for does not count for it.
+      if (typeof context.mark === 'function') await context.mark(order, { resend_requested: null, resend_requested_at: null });
       await advanceOrder(order, 'code_expired', { reason: 'code_expired' });
       return automateResend(context);
     }

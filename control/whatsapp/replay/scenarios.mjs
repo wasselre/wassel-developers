@@ -118,6 +118,11 @@ for (const [state, seconds, want] of [['phone_ready', [2, 15, 30, 45, 55, 62, 68
 }
 for (const age of [0, 60, 120, 199]) EXTRA.push({ name: `every server dies at 200 s, ${age} s old at the code`, group: 'killed', from: 'logs of 16 Dec', want: 'live', opMs: RUN4, workerAgeAtCode: age, workerLifeMs: 200_000 });
 
+// The code expired (R15): one new SMS, whatever stops the run; a person only where nobody knows whether it was asked for.
+EXTRA.push({ name: 'the code has expired, the sheet sends at once', group: 'expired', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, codes: ['expired', 'right'], offer: false });
+EXTRA.push({ name: 'the code has expired, and the new one too', group: 'expired', from: 'guess', want: /code_expired_again/, opMs: RUN4, workerAgeAtCode: 0, codes: ['expired', 'expired'] });
+for (const second of [2, 6, 10, 14, 18, 22, 26]) EXTRA.push({ name: `the server dies ${second} s after "code expired"`, group: 'expired', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, codes: ['expired', 'right'], killAt: { state: 'code_expired', afterMs: second * 1_000 } });
+
 // WhatsApp closes, or "isn't responding", at other moments (R10): nothing asked or typed is repeated.
 for (const after of ['phone_entry', 'sheet', 'offer', 'code', 'access', 'home', 'menu', 'linked', 'pairing']) {
   for (const to of ['launcher', 'anr']) EXTRA.push({ name: `WhatsApp ${to === 'anr' ? "isn't responding" : 'closes'} at "${after}"`, group: 'closed', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after, to } });

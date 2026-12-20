@@ -1273,8 +1273,6 @@ async function restart({ db, order, automation, advanceOrder }) {
     case 'wrong_code':
       await advanceOrder(order, 'waiting_for_code', {});
       return { status: 'waiting_for_code' };
-    // A second new code must not be asked for; whether the dead run asked is not known.
-    case 'code_expired': return person(step);
     case 'checking_number': return person(step, 'gateway_not_live');
     case 'code_checking': if (!order.automation?.typed) return person(step); break;
     default: break;

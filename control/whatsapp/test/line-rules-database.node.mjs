@@ -637,6 +637,70 @@ test('R3: the server is killed at any phone action: the next run finishes the li
   assert.ok(kills > 60 && people < 12, `${kills} kills, ${people} went to a person`);
 });
 
+const expiring = (sheet = 'verify-method') => createFakeDevice({ screens: {
+  code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=111111': 'expired' } },
+  expired: { nodes: [{ text: 'This code has expired' }, { resourceId: `${W}fallback_methods_entry_button`, text: "Didn't receive code?" }], on: { [`tap:${W}fallback_methods_entry_button`]: 'sheet' } },
+  sheet: { nodes: nodesOf(sheet), on: { [`tap:${W}continue_button`]: 'offer' } },
+  offer: { nodes: nodesOf('sms-send-offer'), on: { [`tap:${W}primary_button`]: 'new' } },
+  new: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+} }, { start: 'code' });
+const sent = (phone) => phone.actions.filter((entry) => entry === `tap:${W}primary_button`).length;
+
+test('R15: the resend out of time or its server killed at any moment: later runs finish it with one new SMS', async () => {
+  // An earlier resend of this order (a person asked for a retry since) does not count for this one.
+  const before = { sms_requested: 'send', sms_requested_at: inHours(-1), resend_requested: 'send' };
+  let resumed = 0;
+  for (let operations = 5; operations <= 14; operations += 1) {
+    await freshTables();
+    const order = await newOrder({ state: 'code_checking', automation: before });
+    const phone = expiring(); const side = company();
+    const automation = robot(async () => timed(phone, operations));
+    let result = await runSecretAutomation({ db, order, action: 'code', secret: '111111', automation, advanceOrder: side.advanceOrder });
+    for (let run = 0; run < 12 && result.status === 'resuming'; run += 1) { resumed += 1; await soon(); [result] = await runResumes({ db, automation, advanceOrder: side.advanceOrder }); }
+    assert.deepEqual([result.status, sent(phone), side.callbacks.join()], ['waiting_for_code', 1, 'code_expired:code_expired,waiting_for_code'], `${operations} operations a run: ${JSON.stringify(result)}`);
+    const note = (await rowOf(order.id)).automation;
+    assert.deepEqual([note.resend_requested, note.sms_requested_at], ['send', before.sms_requested_at], 'the first SMS keeps its own note');
+  }
+  assert.ok(resumed >= 8, `${resumed} resumed runs`);
+
+  let people = 0; let kills = 0;
+  for (const happened of [true, false]) {
+    for (let at = 1; ; at += 1) {
+      await freshTables();
+      const order = await newOrder({ state: 'code_checking', automation: before });
+      const phone = expiring(); const side = company();
+      let operation = 0; let died = null;
+      const death = new Promise((resolve) => { died = resolve; });
+      const mortal = { ...phone };
+      for (const name of ['readScreen', 'tap', 'type', 'wait']) {
+        mortal[name] = async (...args) => {
+          operation += 1;
+          if (operation === at) { if (happened) await phone[name](...args); died('killed'); return new Promise(() => {}); }
+          return phone[name](...args);
+        };
+      }
+      const automation = robot(async () => mortal, { duoplus: adbClient({}), adbSleep: async () => {} });
+      const first = await Promise.race([runSecretAutomation({ db, order, action: 'code', secret: '111111', automation, advanceOrder: side.advanceOrder }), death]);
+      if (first !== 'killed') { assert.equal(first.status, 'waiting_for_code'); break; }
+      kills += 1;
+      const label = `operation ${at}, ${happened ? 'it happened' : 'it did not happen'}, phone on ${phone.screen}`;
+      await holdRanOut();
+      const [next] = await runStopped({ db, automation, advanceOrder: side.advanceOrder });
+      assert.ok(sent(phone) <= 1, `${label}: one new SMS`);
+      assert.ok(phone.typed.length <= 1, label);
+      if (next.status === 'needs_help') people += 1; else assert.deepEqual([next.status, sent(phone)], ['waiting_for_code', 1], `${label}: ${JSON.stringify(next)}`);
+    }
+  }
+  // A person only where nobody knows: the code not typed yet, or the request or the code noted and the phone unchanged.
+  assert.ok(kills >= 24 && people <= 10, `${kills} kills, ${people} went to a person`);
+  // SMS has to wait, so the new code comes by the voice call: a later run of this resend knows that too.
+  await freshTables();
+  const order = await newOrder({ state: 'code_checking', automation: before });
+  const called = await runSecretAutomation({ db, order, action: 'code', secret: '111111', automation: robot(async () => expiring('verify-method.sms-used'), { callFallback: true }), advanceOrder: company().advanceOrder });
+  const { resend_requested: kind, voice_requested_at: at } = (await rowOf(order.id)).automation;
+  assert.deepEqual([called.status, kind, typeof at], ['waiting_for_code', 'voice', 'string']);
+});
+
 test('R3: an order that stands still is found after 8 minutes, one that waits for the customer or for a later run is not', async () => {
   const found = async (extra, minutes = STALLED_MINUTES + 1) => {
     await freshTables();
@@ -647,10 +711,9 @@ test('R3: an order that stands still is found after 8 minutes, one that waits fo
     const [result] = await runStopped({ db, automation, advanceOrder: told.advanceOrder, companies: extra.companies });
     return result ? told.callbacks.join() || result.status : null;
   };
-  for (const state of ['phone_ready', 'number_sent', 'registered', 'linking']) assert.match(await found({ state }), /^needs_help:automation:.*:phone_unreachable$/, state);
+  for (const state of ['phone_ready', 'number_sent', 'registered', 'linking', 'code_expired']) assert.match(await found({ state }), /^needs_help:automation:.*:phone_unreachable$/, state);
   assert.equal(await found({ state: 'registered' }, STALLED_MINUTES - 1), null);
   assert.equal(await found({ state: 'code_checking' }), 'needs_help:automation:type_code:robot_stopped');
-  assert.equal(await found({ state: 'code_expired' }), 'needs_help:automation:resend_code:robot_stopped');
   assert.equal(await found({ state: 'checking_number' }), 'needs_help:automation:link_device:gateway_not_live');
   assert.equal(await found({ state: 'wrong_code' }), 'waiting_for_code');
   for (const state of ['waiting_for_code', 'pin_needed', 'needs_help', 'live', 'cancelled']) assert.equal(await found({ state }), null, state);

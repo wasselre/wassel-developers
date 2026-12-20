@@ -615,14 +615,22 @@ export async function runStep(device, step, input = {}, {
       if (step === 'resend_code') {
         // A resumed voice-call run whose call was asked for already: only looked at, never asked again.
         const called = preferCall && earlier.voice;
-        if (screen.name === 'code_entry' && (state.submitted || called)) return { status: 'done', outcome: 'code_requested', trace };
+        // The new SMS of this expiry was asked for (in this run, or in one that stopped): never asked for twice.
+        const requested = !preferCall && (state.smsSent || earlier.sms !== null);
+        if (screen.name === 'code_entry' && (state.submitted || called || requested)) return { status: 'done', outcome: 'code_requested', trace };
         if (called && ['verify_method', 'sms_send_offer', 'code_expired'].includes(screen.name)) { await poll(); continue; }
+        if (screen.name === 'code_expired' && (state.submitted || requested)) { await poll(); continue; }
+        if (screen.name === 'verify_method' && requested && !state.methodChosen && !state.preferVoice) { await poll(); continue; }
+        // Continue was pressed already: for the SMS, for the voice call, or by a run that stopped.
+        const pressed = state.smsSent || (state.lastMethod === 'voice' && !state.voiceConfirm) || (!preferCall && !state.preferVoice && earlier.sms && earlier.sms !== 'sheet');
+        if (screen.name === 'sms_send_offer' && pressed) { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'code_entry' || screen.name === 'code_expired') {
           // The old "Resend SMS" link sends at once; the recorded "Didn't receive code?" opens the method sheet.
           if (preferCall && !hasControl(screen.nodes, CONTROLS.codeHelp)) throw new Help('voice_call_not_offered', screen.name);
           if (!preferCall && hasControl(screen.nodes, CONTROLS.resendSms)) {
-            await request(screen.nodes, null, CONTROLS.resendSms);
+            await request(screen.nodes, 'send', CONTROLS.resendSms);
+            state.smsSent = true;
             state.submitted = true;
           } else {
             await tap(screen.nodes, CONTROLS.codeHelp);
@@ -638,15 +646,14 @@ export async function runStep(device, step, input = {}, {
         }
         if (screen.name === 'sms_send_offer') {
           // The no-code run goes to the method sheet ("Verify another way" → Voice call); it never presses Continue, which
-          // sends an SMS. After an expired code Continue sends the new one.
+          // sends an SMS. After an expired code Continue sends the new one, once: choosing SMS on the sheet only opens this screen.
           if (state.voiceConfirm) { state.voiceConfirm = false; await request(screen.nodes, null, CONTROLS.sendSms); continue; }
-          if (state.submitted) { await poll(); continue; }
           // After "Try another way" only a voice call's confirm may be pressed here too, never a new SMS.
           if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
           if (preferCall) {
             if (!hasControl(screen.nodes, CONTROLS.sendOtherWay)) throw new Help('voice_call_not_offered', screen.name);
             await tap(screen.nodes, CONTROLS.sendOtherWay);
-          } else { await request(screen.nodes, null, CONTROLS.sendSms); state.submitted = true; }
+          } else { await request(screen.nodes, 'send', CONTROLS.sendSms); state.smsSent = true; state.submitted = true; }
           continue;
         }
         throw new Help('unexpected_screen', screen.name);

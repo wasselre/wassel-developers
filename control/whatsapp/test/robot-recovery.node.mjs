@@ -391,6 +391,53 @@ test('no code came, the voice call is offered: one call; a resumed run whose cal
   }
 });
 
+// ---------------------------------------------------------------- R15: WhatsApp said the code expired
+
+const EXPIRED = {
+  expired: { nodes: [{ text: 'This code has expired' }, { resourceId: `${W}fallback_methods_entry_button`, text: "Didn't receive code?" }], on: { [`tap:${W}fallback_methods_entry_button`]: 'sheet' } },
+  sheet: SCREENS.sheet, offer: SCREENS.offer, code: SCREENS.code,
+};
+const resendWith = async (screens, start, input = {}, options = {}, fault = {}) => {
+  const phone = faulty(createFakeDevice({ screens }, { start }), fault);
+  return { phone, result: await runStep(phone, 'resend_code', input, { ...fast, ...options }) };
+};
+
+test('R15: after an expired code the new SMS is asked for once, on the sheet and on the send screen after it, whatever is refused or lost', async () => {
+  const clean = await resendWith(EXPIRED, 'expired');
+  assert.deepEqual([clean.result.outcome, clean.phone.log.filter(ONCE)], ['code_requested', [`sheet:tap:${W}continue_button`, `offer:tap:${W}primary_button`]]);
+  for (let at = 1; at <= clean.phone.count; at += 1) {
+    for (const kind of ['refused', 'lost', 'lost_before']) {
+      const { phone, result } = await resendWith(EXPIRED, 'expired', {}, {}, { at, kind });
+      const label = `${clean.phone.log[at - 1]} ${kind}: ${result.reason ?? ''}`;
+      for (const entry of new Set(phone.log.filter(ONCE))) assert.equal(phone.log.filter((item) => item === entry).length, 1, label);
+      if (ONCE(clean.phone.log[at - 1]) && kind !== 'lost') assert.equal(result.status, 'needs_help', label);
+      else assert.equal(result.outcome, 'code_requested', label);
+    }
+  }
+  // Also when the sheet sends at once, and on the send screen left open.
+  const atOnce = await resendWith({ ...EXPIRED, sheet: s('verify-method', { [`tap:${W}continue_button`]: 'code' }) }, 'expired');
+  assert.deepEqual([atOnce.result.outcome, atOnce.phone.log.filter(ONCE).length], ['code_requested', 1]);
+});
+
+test('R15: a resend that stopped goes on from its own note: what it asked for is never asked for again', async () => {
+  for (const [start, smsRequested, want, taps] of [
+    ['expired', null, 'code_requested', 2], ['offer', 'sheet', 'code_requested', 1], ['code', 'sheet', 'code_requested', 0], ['code', 'send', 'code_requested', 0], ['code', 'voice', 'code_requested', 0],
+    ['sheet', 'sheet', 'no_answer_from_whatsapp', 0], ['offer', 'send', 'no_answer_from_whatsapp', 0], ['offer', 'voice', 'no_answer_from_whatsapp', 0], ['expired', 'send', 'no_answer_from_whatsapp', 0],
+  ]) {
+    const { phone, result } = await resendWith(EXPIRED, start, { smsRequested });
+    assert.deepEqual([result.outcome ?? result.reason, phone.log.filter(ONCE).length], [want, taps], `${start}, asked ${smsRequested}`);
+    if (taps === 0) assert.deepEqual(phone.log, [], `${start}, asked ${smsRequested}: only looked at`);
+  }
+});
+
+test('R15: SMS has to wait, so the new code comes by one voice call; its own confirm screen is pressed once, never as an SMS', async () => {
+  const screens = { ...EXPIRED, sheet: s('verify-method.sms-used', { [`tap:${W}continue_button`]: 'offer' }) };
+  const { phone, result } = await resendWith(screens, 'expired', {}, { callFallback: true });
+  assert.deepEqual([result.outcome, phone.log.filter((entry) => /Receive/.test(entry)).length, phone.log.filter(ONCE).length], ['code_requested', 0, 2]);
+  const stays = await resendWith({ ...screens, offer: s('sms-send-offer') }, 'expired', {}, { callFallback: true });
+  assert.deepEqual([stays.result.status, stays.phone.log.filter((entry) => entry === `offer:tap:${W}primary_button`).length], ['needs_help', 1]);
+});
+
 // ---------------------------------------------------------------- the company's callback
 
 const order = { id: 'c0000000-0000-4000-8000-000000000001', company_order_id: '11111111-1111-4111-8111-111111111111', company: 'alpha', queue: 'automation', phone_e164: '+966500000001', state: 'phone_ready', callback_origin: 'https://alpha.example.test', callback_key_secret_name: 'line_service/alpha' };

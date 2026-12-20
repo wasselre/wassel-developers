@@ -43,6 +43,16 @@ export async function handOver({ order, step, result, saveHelp, advanceOrder, no
   return { status: 'needs_help', help };
 }
 
+/** Steps a later run can pick up where they stopped when the run's time was up: what was asked or typed is on the order. */
+const RESUMABLE = new Set(['enter_number', 'resend_code', 'set_profile', 'link_device']);
+
+/** May a later run go on from here? After a code, PIN or pairing code was typed it only looks, and types nothing again. */
+function canResume(step, result) {
+  if (result.reason === 'time_budget') return RESUMABLE.has(step) || result.typed === true;
+  // The gateway session is still starting: a later run asks again (no pairing code was typed).
+  return step === 'link_device' && result.reason === 'pairing_code_unavailable';
+}
+
 /** The exit log may take at most this long (two DuoPlus reads); the run's steps must not wait for it. */
 export const EXIT_LOG_MS = 5_000;
 const exitLogged = new WeakSet();
@@ -84,7 +94,11 @@ async function stepOrHelp(context, step, input, extra = null) {
   const withCall = context.callFallback === true ? { ...(base ?? {}), callFallback: true } : base;
   const options = extra ? { ...(withCall ?? {}), ...extra } : withCall;
   const result = await runStep(context.device, step, input, options);
-  if (result.status === 'needs_help') return { help: await handOver({ ...context, step, result }) };
+  if (result.status === 'needs_help') {
+    const again = canResume(step, result) && typeof context.saveResume === 'function' ? await context.saveResume(context.order, step, result.reason) : null;
+    if (again) return { help: again };
+    return { help: await handOver({ ...context, step, result }) };
+  }
   return { result };
 }
 
@@ -133,6 +147,33 @@ function requestInput(context) {
   };
 }
 
+/** Keeps on the order that a secret is about to be typed (never the secret). Answers how to take that back. */
+function secretInput(context, kinds) {
+  const note = context.order.automation ?? {};
+  const mark = async (patch) => { if (typeof context.mark === 'function') await context.mark(context.order, patch); };
+  const at = () => new Date().toISOString();
+  return {
+    ...(kinds === 'pairing' ? { typedBefore: typeof note.pairing_typed_at === 'string' } : {}),
+    beforeSecret: async (kind, detail = {}) => {
+      if (kind === 'pairing') { await mark({ pairing_typed_at: at() }); return () => mark({ pairing_typed_at: null }); }
+      await mark({ typed: { kind, at: at(), ...detail } });
+      return () => mark({ typed: null });
+    },
+  };
+}
+
+/**
+ * Go on with an order whose last run ran out of time, from the step it was in (index.mjs runResumes). Nothing that was
+ * asked of WhatsApp or typed is repeated: the order's own notes say what already happened.
+ */
+export async function automateResume(context, step) {
+  if (step === 'enter_number') return automateNumber(context);
+  if (step === 'type_code' || step === 'type_pin') return automateSecret(context, step === 'type_code' ? 'code' : 'pin', null);
+  if (step === 'resend_code') return automateResend(context);
+  if (step === 'set_profile' || step === 'link_device') return automateAfterRegistration(context);
+  return handOver({ ...context, step: step ?? 'resume', result: { reason: 'resume_not_possible' } });
+}
+
 /** From a ready phone to WhatsApp waiting for the client's SMS code. */
 export async function automateNumber(context) {
   const { order, advanceOrder } = context;
@@ -145,7 +186,7 @@ export async function automateNumber(context) {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });
     return { status: 'number_banned' };
   }
-  await advanceOrder(order, 'number_sent', {});
+  if (order.state !== 'number_sent') await advanceOrder(order, 'number_sent', {});
   await advanceOrder(order, 'waiting_for_code', {});
   return { status: 'waiting_for_code' };
 }
@@ -166,11 +207,15 @@ export async function automateNoCode(context) {
 /** After WhatsApp accepted the code (or PIN): profile, Linked devices, the gateway's pairing code. */
 export async function automateAfterRegistration(context) {
   const { order, advanceOrder, getPairingCode, profile } = context;
-  await advanceOrder(order, 'registered', {});
-  const profileStep = await stepOrHelp(context, 'set_profile', { businessName: profile?.businessName });
-  if (profileStep.help) return profileStep.help;
-  await advanceOrder(order, 'linking', {});
-  const link = await stepOrHelp(context, 'link_device', { getPairingCode: () => getPairingCode(order) });
+  // A resumed run does not say again what the company already knows (it refuses a step back), and an order that reached
+  // `linking` has its profile.
+  if (order.state !== 'linking') {
+    if (order.state !== 'registered') await advanceOrder(order, 'registered', {});
+    const profileStep = await stepOrHelp(context, 'set_profile', { businessName: profile?.businessName });
+    if (profileStep.help) return profileStep.help;
+    await advanceOrder(order, 'linking', {});
+  }
+  const link = await stepOrHelp(context, 'link_device', { getPairingCode: () => getPairingCode(order), ...secretInput(context, 'pairing') });
   if (link.help) return link.help;
   if (link.result.outcome === 'banned') {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });
@@ -214,15 +259,26 @@ export async function finishLinked(context) {
   return { status: 'checking_number' };
 }
 
+/** Ask WhatsApp for a new code after the first one expired, then ask the client for it. */
+async function automateResend(context) {
+  const resend = await stepOrHelp(context, 'resend_code', requestInput(context));
+  if (resend.help) return resend.help;
+  await context.advanceOrder(context.order, 'waiting_for_code', {});
+  return { status: 'waiting_for_code', resent: true };
+}
+
 /**
  * The client typed a code or PIN in the Wassel app; the line service already told the company
- * `code_checking`. Type it on the phone and report what WhatsApp did. The secret lives only in this call.
+ * `code_checking`. Type it on the phone and report what WhatsApp did. The secret lives only in this call. `secret` null:
+ * an earlier run typed it and ran out of time; this one only reads what WhatsApp did.
  */
 export async function automateSecret(context, action, secret) {
   const { order, advanceOrder, wrongCodes = 0 } = context;
   if (action !== 'code' && action !== 'pin') throw new Error('Unknown secret action');
   const step = action === 'code' ? 'type_code' : 'type_pin';
-  const { help, result } = await stepOrHelp(context, step, action === 'code' ? { code: secret } : { pin: secret });
+  const before = secret === null ? { typedBefore: true, codeScreen: order.automation?.typed?.screen ?? null } : {};
+  if (secret !== null && typeof context.mark === 'function') await context.mark(order, { typed: null });
+  const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), ...before });
   if (help) return help;
   if (['registered', 'pin_needed', 'second_code'].includes(result.outcome)) await resetResends(context);
   switch (result.outcome) {
@@ -257,10 +313,7 @@ export async function automateSecret(context, action, secret) {
       if (resends >= MAX_RESENDS) return handOver({ ...context, step, result: { reason: 'code_expired_again', screen: 'code_entry' } });
       if (typeof context.saveResends === 'function') await context.saveResends(order, resends + 1);
       await advanceOrder(order, 'code_expired', { reason: 'code_expired' });
-      const resend = await stepOrHelp(context, 'resend_code', requestInput(context));
-      if (resend.help) return resend.help;
-      await advanceOrder(order, 'waiting_for_code', {});
-      return { status: 'waiting_for_code', resent: true };
+      return automateResend(context);
     }
     case 'banned':
       await advanceOrder(order, 'number_banned', { reason: 'number_banned' });

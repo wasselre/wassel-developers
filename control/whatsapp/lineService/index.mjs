@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist.mjs';
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
-import { automateNoCode, automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
+import { automateNoCode, automateNumber, automateResume, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
 import { PROXY_STEP, phoneIsFresh, proxyExit, setPhoneProxy } from './proxy.mjs';
 
@@ -415,6 +415,7 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     markLive: automation.markLive ?? markLiveIn(db),
     mark: automation.mark ?? markIn(db),
     clearLeftOver: automation.clearLeftOver ?? clearLeftOverIn(db),
+    saveResume: automation.saveResume ?? saveResumeIn(db),
     companyState: automation.companyState,
     logExit: automation.logExit,
     liveChecks: automation.liveChecks,
@@ -991,10 +992,38 @@ async function markResume(db, order, count) {
   return { status: 'starting', resumes };
 }
 
+/** How often, and for how long since the first time, one step of an order may be picked up again by a later run. */
+export const MAX_STEP_RESUMES = 4;
+export const STEP_RESUME_MINUTES = 15;
+
 /**
- * Orders whose phone was still starting when their run's time was up (startLineAutomation marked `resume_start_at`):
- * taken once each (the mark is removed in the same statement), at least 30 s later, and started again from the phone
- * they hold. Robot companies only.
+ * A step whose run ran out of time (automate.mjs canResume): kept on the order, so the `nocode` timer's next run goes
+ * on from that step. Answers `{ status: 'resuming' }`, or null when the step used up its resumes: then a person.
+ */
+export function saveResumeIn(db) {
+  return async (order, step, why) => {
+    if (!db?.query) return null;
+    const last = order.automation?.resume?.step === step ? order.automation.resume : null;
+    const first = Date.parse(last?.first ?? '') || Date.now();
+    const count = (Number(last?.count ?? 0) || 0) + 1;
+    if (count > MAX_STEP_RESUMES || Date.now() - first > STEP_RESUME_MINUTES * 60_000) return null;
+    const resume = { step, why, count, first: new Date(first).toISOString(), at: new Date().toISOString() };
+    await markIn(db)(order, { resume });
+    try {
+      await db.query(
+        `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+         VALUES ($1, $2, 'internal', 'robot_resume', $3, $4::text::jsonb)`,
+        [order.id, `resume:${randomUUID()}`, order.state ?? null, JSON.stringify({ step, why, count })],
+      );
+    } catch { /* a log line only */ }
+    return { status: 'resuming', step, why, count };
+  };
+}
+
+/**
+ * Orders a run left for a later one: the phone was still starting (`resume_start_at`, at least 30 s ago), or a step ran
+ * out of time (`resume`, saveResumeIn). Each mark is taken once (removed in the same statement), and the order goes on
+ * with the phone it holds. Robot companies only.
  */
 export async function runResumes({ db, automation, advanceOrder, limit = 1, companies = null }) {
   if (!db?.query || !automation || typeof automation.deviceFor !== 'function') return [];
@@ -1002,12 +1031,13 @@ export async function runResumes({ db, automation, advanceOrder, limit = 1, comp
   if (allowed && allowed.length === 0) return [];
   const rows = (await db.query(
     `UPDATE public.wa_line_service_orders o
-        SET automation = coalesce(o.automation, '{}'::jsonb) - 'resume_start_at', updated_at = now()
+        SET automation = (coalesce(o.automation, '{}'::jsonb) - 'resume_start_at') #- '{resume,at}', updated_at = now()
       WHERE o.id IN (
         SELECT id FROM public.wa_line_service_orders
-         WHERE queue = 'automation' AND state = 'ordered' AND phone IS NOT NULL
-           AND coalesce(automation, '{}'::jsonb) ? 'resume_start_at'
-           AND (automation ->> 'resume_start_at')::timestamptz < now() - interval '30 seconds'
+         WHERE queue = 'automation' AND phone IS NOT NULL AND (
+                (state = 'ordered' AND (automation ->> 'resume_start_at')::timestamptz < now() - interval '30 seconds')
+             OR (state NOT IN ('ordered', 'live', 'cancelled', 'number_banned', 'needs_help')
+                 AND (automation #>> '{resume,at}')::timestamptz < now() - interval '10 seconds'))
            AND ($2::text[] IS NULL OR company = ANY($2::text[]))
          ORDER BY updated_at LIMIT $1 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,
@@ -1015,7 +1045,11 @@ export async function runResumes({ db, automation, advanceOrder, limit = 1, comp
   )).rows;
   const results = [];
   for (const order of rows) {
-    results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
+    const step = order.state === 'ordered' ? null : order.automation?.resume?.step ?? null;
+    const ran = step
+      ? await withDevice({ db, order, automation, advanceOrder }, step, (context) => automateResume(context, step))
+      : await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power });
+    results.push({ order: order.id, ...ran });
   }
   return results;
 }
@@ -1069,6 +1103,8 @@ export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
       results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
       continue;
     }
+    // A person asked for this: the step gets its resumes again, and the gateway's code may be asked for and typed anew.
+    if (db?.query) await markIn(db)(order, { resume: null, typed: null, pairing_typed_at: null });
     // A wait of this number that still runs is not retried either.
     const wait = step === 'enter_number' ? await numberWait(db, order) : null;
     if (wait) {

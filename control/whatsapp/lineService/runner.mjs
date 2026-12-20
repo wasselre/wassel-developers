@@ -133,13 +133,16 @@ export async function runStep(device, step, input = {}, {
   let polls = 0;
   // What this order already asked WhatsApp for in an earlier run (index.mjs keeps it on the order): never asked again.
   const earlier = { sms: input.smsRequested ?? null, voice: input.voiceRequested === true };
+  // The code, PIN or pairing code was typed by an earlier run that ran out of time: this run only looks, never types again.
+  const typedBefore = input.typedBefore === true;
   const asked = { ...earlier };
   /** Kept on the order BEFORE the tap that makes WhatsApp send something, so a run that dies right after it is known. */
   const beforeRequest = async (kind) => {
     if (typeof input.beforeRequest === 'function') await input.beforeRequest(kind);
     if (kind === 'voice') asked.voice = true; else asked.sms = kind;
   };
-  const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
+  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
+  if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
   const read = async () => {
     const screen = await device.readScreen();
@@ -159,6 +162,19 @@ export async function runStep(device, step, input = {}, {
     if (field && hasControl(nodes, field)) { actions += 1; await device.tap(field); }
     actions += 1;
     await device.type(text, { clearFirst: true });
+  };
+  /**
+   * Type a code, PIN or pairing code: once per order's secret. It is kept on the order BEFORE it is typed, so a run that
+   * dies right after it is known; a phone that had no time left to type it takes that note back.
+   */
+  const typeSecret = async (nodes, kind, field, text, detail = {}) => {
+    const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
+    try { await type(nodes, field, text); } catch (error) {
+      if (error?.reason === 'time_budget' && typeof undo === 'function') await undo();
+      else state.typed = true;
+      throw error;
+    }
+    state.typed = true;
   };
   const poll = async () => {
     polls += 1;
@@ -296,8 +312,10 @@ export async function runStep(device, step, input = {}, {
             if (value) state.pairing = value;
           }
           if (!value) throw new Help('unexpected_screen:value_unavailable', 'unknown');
-          await type(screen.nodes, decision.selector, value);
-          if (['code', 'pin', 'pairing_code'].includes(decision.value)) state.typed = true;
+          const kind = { code: 'code', pin: 'pin', pairing_code: 'pairing' }[decision.value] ?? null;
+          if (kind && state.typed) throw new Help('unexpected_screen:value_already_typed', 'unknown');
+          if (kind) await typeSecret(screen.nodes, kind, decision.selector, value);
+          else await type(screen.nodes, decision.selector, value);
           if (decision.value === 'code') state.codeScreen = 'sms';
           await device.wait(settleMs);
           return true;
@@ -319,8 +337,8 @@ export async function runStep(device, step, input = {}, {
       phone = splitE164(input.phoneE164);
       if (!phone) throw new Help('unsupported_country_code', null);
     }
-    code = step === 'type_code' ? digitsOnly(input.code, 6) : null;
-    pin = step === 'type_pin' ? digitsOnly(input.pin, 6) : null;
+    code = step === 'type_code' && !typedBefore ? digitsOnly(input.code, 6) : null;
+    pin = step === 'type_pin' && !typedBefore ? digitsOnly(input.pin, 6) : null;
 
     for (;;) {
       if (actions > maxActions) throw new Help('too_many_actions', trace.at(-1) ?? null);
@@ -461,8 +479,7 @@ export async function runStep(device, step, input = {}, {
         if (!state.typed) {
           if (screen.name !== 'code_entry') throw new Help('not_on_code_screen', screen.name);
           state.codeScreen = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
-          await type(screen.nodes, CONTROLS.codeInput, code);
-          state.typed = true;
+          await typeSecret(screen.nodes, 'code', CONTROLS.codeInput, code, { screen: state.codeScreen });
           await device.wait(settleMs);
           continue;
         }
@@ -470,7 +487,7 @@ export async function runStep(device, step, input = {}, {
           // WhatsApp accepted the first code and asks for another (e.g. the code sent to the old phone, then SMS):
           // the code screen changed under us. The client is asked for the second code.
           const now = hasNode(screen.nodes, CONTROLS.otherPhoneCode) ? 'other_phone' : 'sms';
-          if (now !== state.codeScreen) return { status: 'done', outcome: 'second_code', trace };
+          if (state.codeScreen && now !== state.codeScreen) return { status: 'done', outcome: 'second_code', trace };
           await poll();
           continue;
         }
@@ -487,8 +504,7 @@ export async function runStep(device, step, input = {}, {
       if (step === 'type_pin') {
         if (!state.typed) {
           if (screen.name !== 'pin_entry') throw new Help('not_on_pin_screen', screen.name);
-          await type(screen.nodes, CONTROLS.pinInput, pin);
-          state.typed = true;
+          await typeSecret(screen.nodes, 'pin', CONTROLS.pinInput, pin);
           await device.wait(settleMs);
           continue;
         }
@@ -595,8 +611,7 @@ export async function runStep(device, step, input = {}, {
           if (!/^[0-9A-Z]{8}$/.test(text)) throw new Help('pairing_code_invalid', screen.name);
           state.pairing = text;
           // RECORDED 6 Dec 2026: the first box is tapped, then all eight characters are typed; WhatsApp moves on by itself.
-          await type(screen.nodes, CONTROLS.pairingFirstBox, text);
-          state.typed = true;
+          await typeSecret(screen.nodes, 'pairing', CONTROLS.pairingFirstBox, text);
           await device.wait(settleMs);
           continue;
         }
@@ -622,8 +637,8 @@ export async function runStep(device, step, input = {}, {
   } catch (error) {
     // The step ends with a person: what the helper learned in this step led to a dead end.
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
-    if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, trace };
+    if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, typed: state.typed, trace };
     // A device or gateway failure. An action with an unknown outcome is never repeated.
-    return { status: 'needs_help', reason: error?.reason ?? 'device_error', screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, trace };
+    return { status: 'needs_help', reason: error?.reason ?? 'device_error', screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
   }
 }

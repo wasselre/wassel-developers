@@ -5,7 +5,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { clearLeftOverIn, numberWait, runNoCode, runRetries, startLineAutomation } from '../lineService/index.mjs';
+import { MAX_STEP_RESUMES, clearLeftOverIn, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
 import { automateNumber } from '../lineService/automate.mjs';
 import { markIn } from '../lineService/index.mjs';
 import { CLEAR_COMMAND, createDuoPlusDevice, uiNodes } from '../lineService/device.mjs';
@@ -149,4 +149,110 @@ test('R1: the no-code timer never asks for a second voice call', async () => {
   const silent = await newOrder({ state: 'waiting_for_code', number: '+966551110010' });
   await q(old);
   assert.deepEqual((await run()).map((row) => row.order), [silent.id]);
+});
+
+// ---------------------------------------------------------------- R2: a run whose time is up is picked up again
+
+const outOfTime = () => Object.assign(new Error('used its time'), { reason: 'time_budget' });
+/** The phone, until this run's time is up after \`operations\` phone operations. */
+function timed(device, operations) {
+  let left = operations;
+  const limited = { ...device };
+  for (const name of ['readScreen', 'tap', 'tapAt', 'type', 'openApp', 'back', 'wait']) {
+    limited[name] = async (...args) => { if (left <= 0) throw outOfTime(); left -= 1; return device[name](...args); };
+  }
+  return limited;
+}
+const afterCode = () => createFakeDevice({ screens: {
+  code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'access' } },
+  access: { nodes: nodesOf('allow-access'), on: { [`tap:${W}secondary_button`]: 'profile' } },
+  profile: { nodes: nodesOf('profile'), on: { 'tap:next_button': 'tools' } },
+  tools: { nodes: nodesOf('tools-tab'), on: { 'tap:Chats': 'home' } },
+  home: { nodes: nodesOf('home.run6'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
+  menu: { nodes: nodesOf('menu'), on: { 'tapAt:Linked devices': 'linked' } },
+  linked: { nodes: nodesOf('linked-devices.run6'), on: { [`tap:${W}link_device_button`]: 'scanner' } },
+  scanner: { nodes: nodesOf('link-scanner.run6'), on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+  pairing: { nodes: nodesOf('pairing-entry.run6'), on: { 'type=ABCD1234': 'done' } },
+  done: { nodes: nodesOf('linked-devices.run6'), on: {} },
+} }, { start: 'code' });
+const soon = () => q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,at}', '"2000-01-01T00:00:00Z"') WHERE automation #>> '{resume,at}' IS NOT NULL`);
+const robot = (deviceFor, extra = {}) => ({ deviceFor, runOptions: fast, profile: { businessName: 'Test' }, getPairingCode: async () => 'ABCD-1234', liveCheckMs: 0, ...extra });
+
+test('R2: however early each run stops, the next ones finish the line; nothing is typed or told twice', async () => {
+  let resumedRuns = 0;
+  for (let operations = 5; operations <= 45; operations += 1) {
+    await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('DELETE FROM public.wa_line_service_events');
+    await q('UPDATE public.wa_phones SET line_order_id = NULL'); await q('DELETE FROM public.wa_line_service_orders');
+    const order = await newOrder({ state: 'code_checking' });
+    const phone = afterCode();
+    const side = company();
+    const automation = robot(async () => timed(phone, operations));
+    let result = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation, advanceOrder: side.advanceOrder });
+    for (let run = 0; run < 12 && result.status === 'resuming'; run += 1) {
+      resumedRuns += 1;
+      assert.deepEqual(await runResumes({ db, automation, advanceOrder: side.advanceOrder }), [], 'not at once: the stopped run must end first');
+      await soon();
+      [result] = await runResumes({ db, automation, advanceOrder: side.advanceOrder });
+    }
+    assert.equal(result.status, 'checking_number', `${operations} operations a run: ${JSON.stringify(result)}`);
+    assert.deepEqual(side.callbacks, ['registered', 'linking', 'checking_number'], `${operations} operations a run`);
+    assert.deepEqual(await runResumes({ db, automation, advanceOrder: side.advanceOrder }), [], 'each mark is taken once');
+    for (const secret of ['123456', 'ABCD1234']) assert.equal(phone.typed.filter((text) => text === secret).length, 1, `${operations}: ${secret}`);
+  }
+  assert.ok(resumedRuns > 40, `${resumedRuns} resumed runs`);
+});
+
+test('R2: a step gets its resumes, then a person; HQ\'s retry gives them again', async () => {
+  const order = await newOrder({ state: 'linking' });
+  const side = company();
+  const never = robot(async () => timed(afterCode(), 0));
+  await q(`UPDATE public.wa_line_service_orders SET automation = automation || $2::text::jsonb WHERE id = $1`, [order.id, JSON.stringify({ resume: { step: 'link_device', count: 0, at: inHours(-1) } })]);
+  const results = [];
+  for (let run = 0; run < MAX_STEP_RESUMES + 1; run += 1) { results.push(...await runResumes({ db, automation: never, advanceOrder: side.advanceOrder })); await soon(); }
+  assert.deepEqual(results.map((row) => row.status), [...Array(MAX_STEP_RESUMES).fill('resuming'), 'needs_help']);
+  assert.deepEqual(side.callbacks, ['needs_help:automation:link_device:time_budget']);
+  assert.deepEqual(await runResumes({ db, automation: never, advanceOrder: side.advanceOrder }), []);
+  await q(`UPDATE public.wa_line_service_orders SET automation = automation || $2::text::jsonb WHERE id = $1`, [order.id, JSON.stringify({ retry: { step: 'link_device' }, resume: { step: 'set_profile', count: MAX_STEP_RESUMES, first: inHours(-1) } })]);
+  const [retried] = await runRetries({ db, automation: never, advanceOrder: side.advanceOrder });
+  assert.deepEqual([retried.status, retried.count], ['resuming', 1]);
+  // 15 minutes after the first stop a person takes over, whatever the count.
+  await q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,first}', to_jsonb((now() - interval '16 minutes')::text)) WHERE id = $1`, [order.id]);
+  await soon();
+  assert.equal((await runResumes({ db, automation: never, advanceOrder: side.advanceOrder }))[0].status, 'needs_help');
+});
+
+test('R2: a code that was never typed is not called typed; one that was is only looked at', async () => {
+  const order = await newOrder({ state: 'code_checking' });
+  const side = company();
+  // Time is up before the code reaches the phone: the secret is gone with the run, so a person asks for it again.
+  const phone = afterCode();
+  const result = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation: robot(async () => timed(phone, 2)), advanceOrder: side.advanceOrder });
+  assert.equal(result.help.reason, 'time_budget');
+  assert.deepEqual(phone.typed, []);
+  assert.equal((await rowOf(order.id)).automation.typed, null);
+  // Typed, then out of time: the next run never types, and gives up when WhatsApp does not answer.
+  const second = await newOrder({ state: 'code_checking', number: '+966551110011' });
+  const silent = createFakeDevice({ screens: { code: { nodes: nodesOf('code-entry.other-phone'), on: {} } } }, { start: 'code' });
+  const first = await runSecretAutomation({ db, order: second, action: 'code', secret: '123456', automation: robot(async () => timed(silent, 4)), advanceOrder: side.advanceOrder });
+  assert.equal(first.status, 'resuming');
+  assert.equal((await rowOf(second.id)).automation.typed.kind, 'code');
+  assert.equal(JSON.stringify(await rowOf(second.id)).includes('123456'), false, 'the code itself is never kept');
+  await soon();
+  const [looked] = await runResumes({ db, automation: robot(async () => silent), advanceOrder: side.advanceOrder });
+  assert.equal(looked.help.reason, 'no_answer_from_whatsapp');
+  assert.equal(silent.typed.length, 1);
+});
+
+test('R2: the gateway is still starting: a later run asks for the pairing code again instead of a person', async () => {
+  const order = await newOrder({ state: 'code_checking' });
+  const side = company();
+  const phone = afterCode();
+  let ready = false;
+  const automation = robot(async () => phone, { getPairingCode: async () => { if (!ready) throw new Error('409'); return 'ABCD-1234'; } });
+  const first = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation, advanceOrder: side.advanceOrder });
+  assert.deepEqual([first.status, first.why], ['resuming', 'pairing_code_unavailable']);
+  ready = true;
+  await soon();
+  assert.equal((await runResumes({ db, automation, advanceOrder: side.advanceOrder }))[0].status, 'checking_number');
+  assert.equal(phone.typed.filter((text) => text === 'ABCD1234').length, 1);
 });

@@ -106,14 +106,15 @@ test('guard: after something was asked for, a button without a label, a tap by p
     for (const label of ['OK', 'Continue', 'Next', 'No', 'Not now', 'التالي', 'حسنًا', 'عدم السماح']) assert.equal(rule(page(button(label)), { resourceId: id, text: label }, { step }), 'act', `${step}: ${label}`);
     for (const label of ['Give it another go', 'Continue with Plus', 'Register another line']) assert.equal(rule(page(button(label)), { resourceId: id, text: label }, { step }), 'refuse', `${step}: ${label}`);
   }
-  // Before anything is asked, a nameless button after the number may be the one that sends: it counts as the one request.
-  assert.equal(rule(page({ resourceId: id }), { resourceId: id }, { step: 'enter_number', asked: false, numberTyped: true }), 'request');
-  assert.equal(rule(page({ resourceId: id }), { resourceId: id }, { step: 'enter_number', asked: false }), 'act');
-  // The button's own words or id count where the short list does not: on a screen the table knows, and for the first request.
+  // Nor before anything is asked: nobody knows what a nameless button does. (Until the review of 20 Dec 2026 it was pressed
+  // before the number, and as the one request after it.)
+  for (const numberTyped of [true, false]) assert.equal(rule(page({ resourceId: id }), { resourceId: id }, { step: 'enter_number', asked: false, numberTyped }), 'refuse');
+  // The button's own words or id count where the short list does not. (Until the review of 20 Dec 2026 these two were
+  // pressed as the first request; now only the words of SEND_FIRST are, never one that sends "again".)
   for (const control of [button('Resend'), button('Go', 'resend_sms')]) {
     const selector = { resourceId: control.resourceId, text: control.text };
     assert.equal(rule(page(control), selector, { step: 'link_device', known: true }), 'refuse', control.text);
-    assert.equal(rule(page(control), selector, { step: 'enter_number', asked: false, numberTyped: true }), 'request', control.text);
+    assert.equal(rule(page(control), selector, { step: 'enter_number', asked: false, numberTyped: true }), 'refuse', control.text);
   }
   // Until 20 Dec 2026 any wording was pressed on a known screen; a real AI answer then opened "See more categories".
   assert.equal(rule(page(button('Go')), { resourceId: id, text: 'Go' }, { step: 'link_device', known: true }), 'refuse');
@@ -163,16 +164,21 @@ test('guard: the order\'s first SMS on a changed send screen: only after its num
 
 test('guard: a changed number screen still works: the helper types the number and presses Next, and its own sign-up is not cleared', async () => {
   const field = { resourceId: `${W}new_phone_field`, className: 'android.widget.EditText' };
+  const play = async (...words) => {
   const device = createFakeDevice({ screens: {
-    odd: { nodes: [say('Your phone number'), say('WhatsApp will send an SMS to verify your number'), field, button('Next')], on: { [`tap:${W}odd_button`]: 'confirm' } },
+    odd: { nodes: [say('Your phone number'), ...words.map((text) => say(text)), field, button('Next')], on: { [`tap:${W}odd_button`]: 'confirm' } },
     confirm: { nodes: nodesOf('confirm-number').map((node) => (node.resourceId.endsWith('confirm_phone_number_text_view') ? { ...node, text: NUMBER } : node)), on: { 'tap:android:id/button1': 'offer' } },
     offer: { nodes: nodesOf('sms-send-offer').map((node) => (node.resourceId.endsWith('/description') ? { ...node, text: "We'll send you a 6-digit code by SMS to +966 50 000..." } : node)), on: { [`tap:${W}primary_button`]: 'code' } },
     code: { nodes: nodesOf('code-entry.other-phone') },
   } }, { start: 'odd' });
   const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, clearApp: async () => { throw new Error('must not clear'); } },
     { ...fast, screenHelper: createScreenHelper({ client: ai({ action: 'type', target: 0, value: 'phone_number' }, 'Next') }) });
-  assert.deepEqual([result.status, result.outcome], ['done', 'code_requested'], result.reason);
-  assert.deepEqual(device.typed, ['500000001']);
+  return [result.outcome ?? result.reason, device.typed, device.actions.filter((item) => item === `tap:${W}odd_button`).length];
+  };
+  assert.deepEqual(await play(), ['code_requested', ['500000001'], 1]);
+  // When the same page says that an SMS goes out, its Next may be what sends it: a person (until the review of 20 Dec 2026
+  // any button beside a text box was pressed, also "Send code").
+  assert.deepEqual(await play('WhatsApp will send an SMS to verify your number'), ['unexpected_screen:tap_not_allowed', ['500000001'], 0]);
 });
 
 test('guard: "code requested" on an unknown code screen does not count before this order did anything (run 2)', async () => {

@@ -298,7 +298,9 @@ test('the model can only type a value the robot holds for this step, and each va
   assert.deepEqual(again.typed, ['Test'], 'typed once, never twice');
 });
 
-test('a row WhatsApp reports as not clickable is offered as "(row)" and tapped by position', async () => {
+// Until the review of 20 Dec 2026 such a row was pressed on an unknown screen too (the language "English"); now by position
+// only on a screen the table knows (the next-but-one test).
+test('a row WhatsApp reports as not clickable is offered as "(row)", and not tapped by position on an unknown screen', async () => {
   const nodes = [{ text: 'Choose your language', clickable: false }, { text: 'English', clickable: false }, { text: 'Next', resourceId: `${W}lang_next` }];
   const choices = candidates(nodes);
   assert.deepEqual(choices.map((node) => [node.text, Boolean(node.byPosition)]), [['Next', false], ['Choose your language', true], ['English', true]]);
@@ -306,7 +308,7 @@ test('a row WhatsApp reports as not clickable is offered as "(row)" and tapped b
   const device = createFakeDevice({ start: 'lang', screens: { lang: { nodes, on: { 'tapAt:English': 'welcome' } }, welcome: { nodes: [{ text: 'Welcome to WhatsApp Business' }, { text: 'Agree and continue', resourceId: `${W}eula_accept` }], on: {} } } });
   const model = scriptedModel([{ action: 'tap', target: 2, reason: 'English' }, { action: 'hand_over', target: -1, reason: 'stop here' }]);
   await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: model }) });
-  assert.ok(device.actions.includes('tapAt:English'));
+  assert.ok(!device.actions.includes('tapAt:English'));
 });
 
 test('what the model tried that left the screen unchanged is told to it the next time', async () => {

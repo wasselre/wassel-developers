@@ -73,8 +73,6 @@ const DANGER_QUESTION = /delete|erase|wipe|log ?out|sign ?out|unlink|uninstall|r
 const REQUEST_LABEL = /(?<![a-z])(re-?send|send|sms|text me)(?![a-z])|(get|request|new|another) (a )?(new )?code|didn.?t (receive|get)|ارسال|ارسل|رساله نصيه|(رمز|كود) (جديد|اخر)|(طلب|اطلب) (ال)?(رمز|كود)|لم (تستلم|تتلق|يصل|تصل)/i;
 const REQUEST_SCREEN = /(?<![a-z])sms(?![a-z])|text message|verification code|[#6]-digit|(send|sent|resend|receive|get|request)[^.]{0,20} code|verify(ing)? (your|another|by|with|automatically)|(missed|voice|phone) call|(your|the) call (list|log|history)|(text|message) (you|a code)(?![a-z])|رساله نصيه|(رمز|كود) (التحقق|التاكيد)|(ارسال|ارسل|سنرسل|نرسل)[^.]{0,20}(رمز|كود)|(التحقق|تاكيد) (من )?رقم|مكالمه/i;
 
-const CALL_WORDS = /(?<![a-z])calls?(?![a-z])|مكالم|اتصال/i;
-
 const labelOf = (node) => normalise(node?.text || node?.contentDesc || '');
 const isWayOut = (node) => (labelOf(node) ? WAY_OUT.test(labelOf(node)) : WAY_OUT_ID.test(String(node?.resourceId ?? '').replace(/^.*:id\//, '')));
 
@@ -95,76 +93,122 @@ export function asksWhatsApp(nodes, selector) {
   return !isWayOut(control) && list.some((node) => REQUEST_SCREEN.test(labelOf(node)));
 }
 
-/** Which nodes may the phone hit with this selector? DuoPlus taps by the id alone when there is one, else by a part of the text. */
+/**
+ * Which nodes may the phone hit with this selector? DuoPlus taps by the id alone when there is one, else by a part of the
+ * text; a tap by position needs exactly these words.
+ */
 function hitBy(nodes, selector) {
   const part = (value, wanted) => String(value ?? '').toLowerCase().includes(String(wanted).toLowerCase());
-  return (Array.isArray(nodes) ? nodes : []).filter((node) => (selector.resourceId ? node.resourceId === selector.resourceId
-    : selector.text ? part(node.text, selector.text) : part(node.contentDesc, selector.contentDesc)));
+  return (Array.isArray(nodes) ? nodes : []).filter((node) => (selector.byPosition ? node.text === selector.text
+    : selector.resourceId ? node.resourceId === selector.resourceId
+      : selector.text ? part(node.text, selector.text) : part(node.contentDesc, selector.contentDesc)));
 }
 
-/** "No" is no way out while a code is waited for ("Did the code arrive?"). */
+/** "No" is no way out before the number is registered ("Did the code arrive?"). */
 const NO = /^(no|no,? thanks|لا|لا[,،]? شكرا)$/i;
+/** Android's own refusal of a permission: a way out, like the others. */
+const DENY = /^(don.?t allow|deny|عدم السماح)$/i;
 /** Opens the choice of methods and sends nothing (recorded 6 and 16 Dec 2026). */
 const OTHER_WAY = /^(verify|try) another way$|^(التحقق|تحقق|جرب) بطريقه اخري$/i;
+/** Goes on from a notice or the language page before the number is registered. */
+const GO_ON_EARLY = /^(ok|okay|got it|next|continue|wait|حسنا|موافق|فهمت|التالي|متابعه|استمرار|انتظار)$/i;
+/** The terms, before the number is in. */
+const AGREE = /^(agree( and|,| &)? continue|agree|موافقه ومتابعه|الموافقه والمتابعه|موافق ومتابعه)$/i;
+/** The only buttons beside a text box: what is typed there may be a number, a code or a name. */
+const BOX_NEXT = /^(next|continue|التالي|متابعه)$/i;
+/** The order's first SMS on a screen nobody knows: these buttons and no other. Never one that sends "again". */
+const SEND_FIRST = /^(continue|next|ok|okay|send|send (an? |the )?(sms|code)|متابعه|التالي|استمرار|حسنا|موافق|ارسال|ارسال (ال)?رمز)$/i;
 /**
  * After the number is registered: go on with the profile or the linking. Never while WhatsApp may still send a code: there
  * even "OK" and "Continue" can be the button that sends it (experiment of 20 Dec 2026, replay/ai-cases.mjs).
  */
-const GO_ON = /^(ok|okay|got it|حسنا|موافق|فهمت|next|continue|done|save|finish|try again|retry|wait|other|other business|link a device|link with (a )?phone number( instead)?|use (a )?phone number|don.?t allow|التالي|متابعه|استمرار|تم|حفظ|انهاء|حاول مره اخري|انتظار|اخري|ربط جهاز|الربط برقم الهاتف( بدلا من ذلك)?|عدم السماح)$/i;
+const GO_ON = /^(ok|okay|got it|حسنا|موافق|فهمت|next|continue|done|save|finish|try again|retry|wait|other|other business|link a device|link with (a )?phone number( instead)?|use (a )?phone number|التالي|متابعه|استمرار|تم|حفظ|انهاء|حاول مره اخري|انتظار|اخري|ربط جهاز|الربط برقم الهاتف( بدلا من ذلك)?)$/i;
+
+/**
+ * Words anywhere on a page that make "Continue", "Next" or "OK" mean something nobody asked for: deleting, logging out,
+ * another number or account, money, access to the phone, a call, an update. Then only the ways out are pressed.
+ */
+const PAGE_DANGER = new RegExp([
+  /delet|eras(e|ing)|\bwipe|\breset|log(ged|ging)? ?(you )?out|sign(ed|ing)? ?(you )?out|unlink|uninstall|deactivat/,
+  /chang(e|ing) (your |the )?(phone )?number|(another|other|second|new|different|add an?) (phone )?(number|account)|switch(ing)? (phone|account)|(transfer|move|moving|migrat|export)/,
+  /\bpay|paid\b|payment|purchas|\bbuy|\bsar\b|\busd\b|riyal|[$€﷼⃁]|\bbill(ed|ing)\b|charge[ds]?\b|\btrial\b|subscri|verified|premium|upgrade|renews?\b|per month|\/ ?month|monthly|\bfees?\b|\bprices?\b/,
+  /allow|access|permission|\bgrant/, /(?<![a-z])call(s|ed|ing)?(?![a-z])|\bring you/, /\bupdate (now|whatsapp|required|the app)|download|install/,
+  /\bblock(ed)?\b|\bbann?ed\b|\breport/,
+  /حذف|محو|مسح (ال)?(بيانات|حساب|دردش|رسائل|محتو|كل)|تسجيل (ال)?خروج|خروجك|الغاء (الربط|التثبيت)|اعاده (ال)?(تعيين|ضبط)|(تغيير|تبديل) (ال)?رقم|(رقم|حساب) (اخر|جديد|مختلف)|اضافه حساب|نقل/,
+  /دفع|شراء|اشتر|(?<!\p{L})ر\.? ?س(?!\p{L})|ريال|دولار|فاتوره|رسوم|تجريبي|موثق|توثيق|مميز|ترقيه|شهريا/u, /سماح|اسمح|الوصول|اذن|صلاحي/, /مكالم|اتصال|سنتصل|نتصل|اتصل/, /تحديث|تنزيل|حظر|ابلاغ/,
+].map((part) => part.source).join('|'), 'iu');
+const wordsOf = (node) => normalise([node?.text, node?.contentDesc].filter(Boolean).join(' | '));
+const pageDanger = (list) => list.some((node) => PAGE_DANGER.test(wordsOf(node)));
+/** While the number is being entered, a page that says anything about a code may send it, however it is worded. */
+const CODE_PAGE = /(?<!(country|area|qr) )\bcodes?\b|\bdigits\b|verif|\botp\b|رمز(?! (الدوله|البلد|qr))|كود|تحقق/i;
 
 /** A company of ours, when WhatsApp asks in words nobody knows what kind of business it is. Only in the profile step. */
 const OUR_TRADE = /^(property|real estate|عقار|عقارات)$/i;
 
 /**
- * A button the robot's own table presses (recorded by its id or exact words). On a known screen the helper may press it;
- * Android's shared dialog ids (button1, button2) say nothing about what the button does, so they do not count.
+ * A button the robot's own table presses (recorded by its id or exact words). On a known screen the helper may press it.
+ * Not by an id that WhatsApp or Android puts on many screens: there it says nothing about what the button does (the
+ * "Allow access" page's Continue is a primary_button like any other, 20 Dec 2026). Nor what sends, or edits the number.
  */
+const SHARED_ID = /^(android:id\/.*|.*:id\/(primary_button|secondary_button|ok|cancel|continue_button))$/;
 // "Next" by its words alone is the number screen's: after the registration GO_ON has it, before it nothing needs it.
-const OWN = Object.values(CONTROLS).filter((control) => control !== CONTROLS.nextText && !/^android:id\//.test(control.resourceId ?? ''));
+const NOT_FOR_THE_HELPER = [CONTROLS.nextText, CONTROLS.smsMethod, CONTROLS.resendSms, CONTROLS.wrongNumber, CONTROLS.codeHelp];
+const OWN = Object.values(CONTROLS).filter((control) => !NOT_FOR_THE_HELPER.includes(control)
+  && !(SHARED_ID.test(control.resourceId ?? '') && !control.text));
 const isOwnControl = (selector) => OWN.some((control) => Object.entries(control)
   .every(([field, value]) => normalise(selector?.[field]).toLowerCase() === normalise(value).toLowerCase()));
 
 /**
  * What the robot does with a tap the helper chose (the AI or a learned rule): 'act', 'request' (this order's first one,
  * through the runner's request rules) or 'refuse' (a person). Decided here from the screen alone, never from the AI's reason.
- * Once WhatsApp was asked for a code or call (`asked`), on a screen nobody knows, only a short list of readable, unique and
- * harmless labels is pressed: a button without a label, a tap by position and any other wording go to a person.
- * On a known screen (the robot is stuck there) its own recorded buttons are pressed too, and a harmless label after the
- * registration whose button changed (its id, or only a row now); nothing else (a real AI
- * answer of 20 Dec 2026 opened "See more categories" on the category screen).
+ * One short list of readable, unique and harmless labels holds in every phase and on every screen (review of 20 Dec 2026;
+ * before it, nearly any wording was pressed until the first SMS was asked for): the ways out always; what goes on only
+ * where the page names nothing dangerous; beside a text box only Next and Continue. On a known screen (the robot is stuck
+ * there) its own recorded buttons are pressed too. "Yes" is on no list.
  */
 export function tapRule({ step, nodes, selector, known = false, asked = false, numberTyped = false }) {
   const list = Array.isArray(nodes) ? nodes : [];
-  const request = asksWhatsApp(list, selector);
-  if (asked || step !== 'enter_number') {
-    if (request) return 'refuse';
-    const label = normalise(selector?.text || selector?.contentDesc || '');
-    const registered = step === 'set_profile' || step === 'link_device';
-    const unique = selector.byPosition || hitBy(list, selector).length === 1;
-    if (known && (isOwnControl(selector) || (unique && registered && (WAY_OUT.test(label) || GO_ON.test(label))))) return 'act';
-    if (!label || selector.byPosition || !unique) return 'refuse';
-    if (!known && step === 'set_profile' && OUR_TRADE.test(label)) return 'act';
-    return registered ? (WAY_OUT.test(label) || GO_ON.test(label) ? 'act' : 'refuse') : (WAY_OUT.test(label) && !NO.test(label) ? 'act' : 'refuse');
+  const label = normalise(selector?.text || selector?.contentDesc || '');
+  const registered = step === 'set_profile' || step === 'link_device';
+  const early = step === 'enter_number' && !asked;
+  const wayOut = (WAY_OUT.test(label) && (registered || !NO.test(label))) || DENY.test(label);
+  // The phone would press the first control it finds: two that fit are never told apart.
+  if (hitBy(list, selector).length !== 1 || (!wayOut && isDangerous(selector))) return 'refuse';
+  const own = known && isOwnControl(selector);
+  if (!label && !own) return 'refuse';
+  // A tap by position is only for rows of screens the table knows.
+  if (selector.byPosition && !known) return 'refuse';
+  const request = asksWhatsApp(list, selector) && !DENY.test(label);
+  const beside = list.some((node) => /EditText/.test(node.className ?? ''));
+  if (early) {
+    if (wayOut) return request ? 'refuse' : 'act';
+    if (OTHER_WAY.test(label)) return 'act';
+    if (own && !request) return 'act';
+    if (pageDanger(list)) return 'refuse';
+    const sends = request || list.some((node) => CODE_PAGE.test(wordsOf(node)));
+    if (beside) return BOX_NEXT.test(label) && !sends ? 'act' : 'refuse';
+    // This order's first request, and only once its number was typed (before that the screen may be another order's).
+    if (sends) return numberTyped && SEND_FIRST.test(label) ? 'request' : 'refuse';
+    return GO_ON_EARLY.test(label) || (!numberTyped && AGREE.test(label)) ? 'act' : 'refuse';
   }
-  // Nothing asked yet. The number is in the box: its Next leads to the number check, not yet to a code.
-  if (numberTyped && list.some((node) => /EditText/.test(node.className ?? ''))) return 'act';
-  if (OTHER_WAY.test(normalise(selector?.text))) return 'act';
-  // A call is never this order's request: it needs call permissions, or rings the customer.
-  if (request && list.some((node) => CALL_WORDS.test(labelOf(node)))) return 'refuse';
-  const nameless = !selector?.text && !selector?.contentDesc;
-  if (!request && !(nameless && numberTyped && !known)) return 'act';
-  // This order's first request, and only once its number was typed (before that the screen may be another order's).
-  return numberTyped && !selector.byPosition && hitBy(list, selector).length === 1 ? 'request' : 'refuse';
+  if (request) return 'refuse';
+  if (wayOut || own) return 'act';
+  if (!registered || pageDanger(list)) return 'refuse';
+  if (beside) return BOX_NEXT.test(label) ? 'act' : 'refuse';
+  if (!known && step === 'set_profile' && OUR_TRADE.test(label)) return 'act';
+  return GO_ON.test(label) ? 'act' : 'refuse';
 }
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Arabic written several ways reads the same here: tashkeel (U+064B–U+065F, U+0670) and tatweel (U+0640) removed,
- * أ/إ/آ → ا, ة → ه, ى → ي; and every run of spaces (including NBSP U+00A0 and U+202F) becomes one space.
+ * أ/إ/آ → ا, ة → ه, ى → ي; characters nobody sees (zero width, direction marks, soft hyphen) are removed; and every run of
+ * spaces (including NBSP U+00A0 and U+202F) becomes one space.
  */
 export function normalise(text) {
   return String(text ?? '')
+    .replace(/\p{Cf}/gu, '')
     .replace(/[ً-ٰٟـ]/gu, '')
     .replace(/[أإآ]/gu, 'ا').replace(/ة/gu, 'ه').replace(/ى/gu, 'ي')
     .replace(/[\s  ]+/gu, ' ')

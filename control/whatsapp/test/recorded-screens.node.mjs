@@ -22,8 +22,10 @@ test('every recording is labelled, carries no personal data and is read as the s
   assert.ok(Object.keys(fixtures).length >= 16);
   for (const [name, fixture] of Object.entries(fixtures)) {
     assert.match(fixture.label, /recorded from a real DuoPlus cloud phone/, name);
-    const text = JSON.stringify(fixture);
-    assert.doesNotMatch(text, /\+?\d{3}[\d ]{6,}\d/, `${name}: a phone number`);
+    // WhatsApp writes numbers with no-break spaces; the one synthetic number is allowed, whole or cut off.
+    const text = JSON.stringify(fixture).replace(/\+966\s50(\s000\s0001(?!\d)|\s00(?=\.\.\.))/g, '');
+    assert.doesNotMatch(text, /\+?\d{2}[\d\s]{5,}\d/, `${name}: a phone number`);
+    assert.doesNotMatch(text, /\+966\s\d(?!x xxx xxxx)/, `${name}: the start of a phone number`);
     assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.\w/, `${name}: an email address`);
     assert.doesNotMatch(text, /[؀-ۿ]/, `${name}: Arabic text (a name or business name)`);
     const nodes = nodesOf(name);

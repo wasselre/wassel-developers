@@ -153,6 +153,8 @@ export const CONTROLS = {
   verifyAnotherWay: { resourceId: id('secondary_button'), text: 'Verify another way' }, // RECORDED (missed-call offer)
   smsMethod: { text: 'Receive SMS' }, // RECORDED: a row label; DuoPlus taps the row it sits in (run 5)
   methodContinue: { resourceId: id('continue_button') }, // RECORDED
+  dialogEdit: { resourceId: 'android:id/button2' }, // RECORDED: "Edit" on "Is this the correct number?"
+  confirmedNumber: { resourceId: id('confirm_phone_number_text_view') }, // RECORDED: the number on that screen
   sendSms: { resourceId: id('primary_button') }, // RECORDED 16 Dec 2026: "We'll send you a 6-digit code by SMS"
   smsTryAnotherWay: { resourceId: 'android:id/button1' }, // RECORDED (sms-failed, wait_limit: "Try another way", any language); only with the call fallback
   sendOtherWay: { resourceId: id('secondary_button') }, // RECORDED 16 Dec 2026, same screen

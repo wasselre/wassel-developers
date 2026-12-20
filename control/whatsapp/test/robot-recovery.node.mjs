@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, isLoading, runStep } from '../lineService/runner.mjs';
+import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep } from '../lineService/runner.mjs';
 import { advance, receive } from '../lineService/index.mjs';
 import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
 import { signedHeaders } from '../lib/security.mjs';
@@ -24,7 +24,7 @@ const SCREENS = {
   welcome: s('welcome.fresh', { [`tap:${W}eula_accept`]: 'permission' }),
   permission: s('permission.notifications-again', { [`tap:${DENY}`]: 'entry' }),
   entry: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'confirm' }),
-  confirm: s('confirm-number', { 'tap:android:id/button1': 'missed' }),
+  confirm: { nodes: nodesOf('confirm-number').map((node) => (node.resourceId.endsWith('confirm_phone_number_text_view') ? { ...node, text: NUMBER } : node)), on: { 'tap:android:id/button1': 'missed' } },
   missed: s('missed-call-offer', { [`tap:${W}secondary_button`]: 'sheet' }),
   sheet: s('verify-method', { [`tap:${W}continue_button`]: 'offer' }),
   offer: s('sms-send-offer', { [`tap:${W}primary_button`]: 'code' }),
@@ -213,9 +213,51 @@ test('R5: a gateway 5xx on an action is an unknown outcome: the command is asked
   }
 });
 
+// ---------------------------------------------------------------- R7: the number on the phone's own check
+
+const SHOWN = `${W}confirm_phone_number_text_view`;
+const confirming = (text) => nodesOf('confirm-number').filter((node) => text !== null || node.resourceId !== SHOWN).map((node) => (node.resourceId === SHOWN ? { ...node, text } : node));
+const ORDERED = '+966500000001';
+const WRONG = { 'a digit wrong': '+966 50 000 0002', 'a digit missing': '+966 50 000 000', 'a digit too many': '+966 50 000 00012', 'another country': '+971 50 000 0001', 'the number twice': '+966 50 000 0001 966500000001', 'a masked number': '+966 5• ••• ••01', 'an empty text': '', 'no number at all': null };
+const YES = 'tap:android:id/button1';
+const EDIT = 'tap:android:id/button2';
+
+test('R7: Yes is tapped only when the phone shows exactly this order\'s number; otherwise Edit and type it again, once, then a person', async () => {
+  const phone = { countryCode: '966', national: '500000001' };
+  for (const text of ['+966 50 000 0001', '+966\u00a050\u202f000\u00a00001', '\u2068+966500000001\u2069']) assert.equal(confirmShows(confirming(text), phone), true, text);
+  for (const [why, text] of Object.entries(WRONG)) {
+    assert.equal(confirmShows(confirming(text), phone), false, why);
+    for (const second of ['+966 50 000 0001', text]) {
+      const device = createFakeDevice({ screens: {
+        entry: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'wrong' }),
+        wrong: { nodes: confirming(text), on: { [EDIT]: 'entry2', [YES]: 'stranger' } },
+        entry2: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'confirm2' }),
+        confirm2: { nodes: confirming(second), on: { [YES]: second === text ? 'stranger' : 'code', [EDIT]: 'entry2' } },
+        code: s('code-entry.other-phone'), stranger: s('code-entry.other-phone'),
+      } }, { start: 'entry' });
+      const result = await runStep(device, 'enter_number', { phoneE164: ORDERED }, fast);
+      if (second === text) assert.deepEqual([result.status, result.reason, result.screen], ['needs_help', 'number_mismatch', 'confirm_number'], why);
+      else assert.deepEqual([result.status, result.outcome], ['done', 'code_requested'], why);
+      assert.notEqual(device.screen, 'stranger', why);
+      assert.equal(device.actions.filter((entry) => entry === EDIT).length, 1, why);
+      assert.equal(device.typed.filter((entry) => entry === '500000001').length, 2, why);
+    }
+  }
+});
+
+test('R7: a number check without Edit, or one that never goes away, goes to a person; the AI helper never answers it', async () => {
+  const asked = [];
+  const screenHelper = { async decide() { asked.push(1); return { action: 'tap', selector: { resourceId: 'android:id/button1' } }; }, async judge() {}, async stepFailed() {} };
+  const noEdit = createFakeDevice({ screens: { confirm: { nodes: confirming('+966 50 000 0002').filter((node) => node.resourceId !== 'android:id/button2') } } }, { start: 'confirm' });
+  assert.equal((await runStep(noEdit, 'enter_number', { phoneE164: ORDERED }, { ...fast, screenHelper })).reason, 'number_mismatch');
+  const stays = createFakeDevice({ screens: { confirm: { nodes: confirming('+966 50 000 0001') } } }, { start: 'confirm' });
+  assert.equal((await runStep(stays, 'enter_number', { phoneE164: ORDERED }, { ...fast, screenHelper })).reason, 'stuck');
+  assert.deepEqual([noEdit.actions.includes(YES), asked], [false, []]);
+});
+
 // ---------------------------------------------------------------- the company's callback
 
-const order = { id: 'c0000000-0000-4000-8000-000000000001', company_order_id: '11111111-1111-4111-8111-111111111111', company: 'alpha', queue: 'automation', phone_e164: '+966551234567', state: 'phone_ready', callback_origin: 'https://alpha.example.test', callback_key_secret_name: 'line_service/alpha' };
+const order = { id: 'c0000000-0000-4000-8000-000000000001', company_order_id: '11111111-1111-4111-8111-111111111111', company: 'alpha', queue: 'automation', phone_e164: '+966500000001', state: 'phone_ready', callback_origin: 'https://alpha.example.test', callback_key_secret_name: 'line_service/alpha' };
 function callbackTo(answers, options = {}) {
   const bodies = []; const pauses = [];
   const run = advance(order, 'number_sent', {}, {

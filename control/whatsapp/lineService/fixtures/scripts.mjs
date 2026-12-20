@@ -22,7 +22,7 @@ const screens = {
     nodes: [t('Enter your phone number'), r('registration_cc'), r('registration_phone'), r('registration_submit', { text: 'Next' })],
     on: { [`tap:${W}registration_submit`]: 'confirm' },
   },
-  confirm: { nodes: [t('You entered the phone number: +966 55 123 4567. Is this OK, or would you like to edit the number?'), { resourceId: 'android:id/button1', text: 'OK' }, { resourceId: 'android:id/button2', text: 'Edit' }], on: { 'tap:android:id/button1': 'code_entry' } },
+  confirm: { nodes: [t('Is this OK, or would you like to edit the number?'), r('confirm_phone_number_text_view', { text: '+966 5x xxx xxxx' }), { resourceId: 'android:id/button1', text: 'OK' }, { resourceId: 'android:id/button2', text: 'Edit' }], on: { 'tap:android:id/button1': 'code_entry' } },
   code_entry: {
     nodes: [t('Verifying your number'), r('verify_sms_code_input'), t('Resend SMS', { clickable: false })],
     on: { 'type=123456': 'verifying', 'type=000000': 'code_wrong', 'type=222222': 'pin_screen_after_code', 'type=333333': 'code_expired' },

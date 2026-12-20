@@ -27,8 +27,8 @@ export const AFTER_REGISTRATION = Object.freeze([
 
 /** Screens of a sign-up that was begun and not finished: before this order typed its number, they are an earlier order's. */
 const UNFINISHED = new Set(['confirm_number', 'missed_call_offer', 'verify_method', 'sms_send_offer', 'code_entry', 'code_wrong', 'code_expired', 'pin_entry', 'pin_wrong']);
-/** Screens on which WhatsApp sends something to the number: the screen helper's model never acts on them. */
-const REQUEST_SCREENS = new Set(['verify_method', 'sms_send_offer', 'code_entry', 'code_expired', 'sms_failed', 'wait_limit', 'too_many_attempts', 'pin_entry', 'pairing_entry']);
+/** Screens on which WhatsApp sends something to the number, or which lead there: the screen helper's model never acts on them. */
+const REQUEST_SCREENS = new Set(['confirm_number', 'verify_method', 'sms_send_offer', 'code_entry', 'code_expired', 'sms_failed', 'wait_limit', 'too_many_attempts', 'pin_entry', 'pairing_entry']);
 
 class Help extends Error {
   constructor(reason, screen) { super(reason); this.reason = reason; this.screen = screen; }
@@ -117,6 +117,12 @@ export function codeScreenShows(nodes, phone) {
     const digits = String(node.text ?? '').replace(/\D/g, '');
     return digits.length >= national.length && digits.endsWith(national);
   });
+}
+
+/** "Is this the correct number?" shows exactly this order's number (country code and all digits). */
+export function confirmShows(nodes, phone) {
+  const shown = (Array.isArray(nodes) ? nodes : []).filter((node) => node.resourceId === CONTROLS.confirmedNumber.resourceId);
+  return shown.length === 1 && shown[0].text.replace(/\D/g, '') === `${phone?.countryCode}${phone?.national}`;
 }
 
 const VOICE_ROW = /^Voice call$/i;
@@ -548,7 +554,14 @@ export async function runStep(device, step, input = {}, {
           state.submitted = true;
           continue;
         }
-        if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+        if (screen.name === 'confirm_number') {
+          // A cloud phone can drop or swap a digit: the SMS would go to a stranger. Edit and type it again, once.
+          if (confirmShows(screen.nodes, phone)) { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+          if (state.retyped || !hasControl(screen.nodes, CONTROLS.dialogEdit)) throw new Help('number_mismatch', screen.name);
+          await tap(screen.nodes, CONTROLS.dialogEdit);
+          state.retyped = true;
+          continue;
+        }
         if (screen.name === 'missed_call_offer') {
           if (state.methodChosen) throw new Help('verification_method_unavailable', screen.name);
           await tap(screen.nodes, CONTROLS.verifyAnotherWay);

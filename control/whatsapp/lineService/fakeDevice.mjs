@@ -35,6 +35,9 @@ export function createFakeDevice(script, { start } = {}) {
     }
   };
   const on = () => script.screens[current]?.on ?? {};
+  /** "Is this the correct number?" is recorded with a masked number; like the real one, it shows what was typed before it. */
+  const asTyped = (node) => (/:id\/confirm_phone_number_text_view$/.test(node.resourceId ?? '') && /x/.test(node.text ?? '') && typed.length > 1
+    ? { ...node, text: `+${typed.at(-2)} ${typed.at(-1)}` } : node);
 
   return {
     id: script.phoneId ?? 'FAKE1',
@@ -46,7 +49,7 @@ export function createFakeDevice(script, { start } = {}) {
     async readScreen() {
       const screen = script.screens[current];
       if (!screen) throw new Error(`The script has no screen ${current}`);
-      return { nodes: screen.nodes.map((node) => ({ clickable: true, contentDesc: '', resourceId: '', className: '', bounds: '', text: '', ...node })), app: screen.app ?? 'com.whatsapp.w4b' };
+      return { nodes: screen.nodes.map((node) => ({ clickable: true, contentDesc: '', resourceId: '', className: '', bounds: '', text: '', ...asTyped(node) })), app: screen.app ?? 'com.whatsapp.w4b' };
     },
     async tap(selector) {
       const key = selectorKey(selector);

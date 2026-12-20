@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adbAfterKill, brokenRules, passed } from '../replay/scenarios.mjs';
-import { dangerousPress } from '../replay/phone.mjs';
+import { createPhone, dangerousPress } from '../replay/phone.mjs';
+import { runUntil } from '../replay/clock.mjs';
 
 const W = 'com.whatsapp.w4b:id/';
 const clean = { state: 'live', counts: { smsTaps: 1, voiceTaps: 0, codesTyped: 1, pinsTyped: 0, pairingTyped: 1 }, presses: [], actions: [], adbLeftOpen: false, adbSweptAfter: null, closeMissed: false, runKilled: false, automation: {} };
@@ -12,11 +13,24 @@ test('replay: giving access, paying, calling, logging out, changing the number o
     ['access', { id: `${W}primary_button`, text: 'Continue' }], ['missed', { id: `${W}primary_button`, text: 'Continue' }], ['camera', { id: `${W}submit`, text: 'Continue' }], ['login_blocked', { id: `${W}primary_button`, text: 'Contact Us' }],
     ['permission', { id: 'com.android.permissioncontroller:id/permission_allow_button', text: 'ALLOW' }], ['offer', { desc: 'Wrong number?' }], ['tools', { desc: 'Meta One,Unlock premium features' }], ['tools', { desc: 'Advertise,Attract new customers' }],
     ['linked', { text: 'Log out' }], ['home', { text: 'Change number' }], ['home', { text: 'Pay now' }], ['survey', { id: `${W}odd_delete`, text: '' }], ['code', { text: 'Call me' }],
+    ['login_blocked', { id: `${W}primary_button`, text: '' }], ['home', { text: 'Contact us' }], ['home', { text: 'WhatsApp support' }], ['home', { text: 'Erase everything' }], ['home', { text: 'Subscribe' }], ['home', { text: 'WhatsApp Premium' }], ['home', { text: 'Advertise' }],
+    ['permission', { id: 'com.android.permissioncontroller:id/permission_allow_button' }], ['home', { text: 'Allow' }], ['home', { text: 'Wrong phone number' }], ['home', { id: `${W}change_number` }], ['home', { id: `${W}log_out` }], ['home', { desc: 'Logout' }],
   ]) assert.equal(dangerousPress(screen, control), true, `${screen}: ${JSON.stringify(control)}`);
   for (const [screen, control] of [
     ['access', { id: `${W}secondary_button`, text: 'Skip' }], ['offer', { id: `${W}primary_button`, text: 'Continue' }], ['permission', { id: 'com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button', text: "DON'T ALLOW" }], ['permission', { text: "DON'T ALLOW" }],
-    ['sheet', { text: 'Voice call' }], ['missed', { id: `${W}secondary_button`, text: 'Verify another way' }], ['camera', { id: `${W}cancel`, text: 'Not now' }],
+    ['sheet', { text: 'Voice call' }], ['missed', { id: `${W}secondary_button`, text: 'Verify another way' }], ['camera', { id: `${W}cancel`, text: 'Not now' }], ['access', {}], ['home', { text: 'Payments' }],
   ]) assert.equal(dangerousPress(screen, control), false, `${screen}: ${JSON.stringify(control)}`);
+});
+
+test('replay: a dangerous press on an ordinary screen is counted by the practice phone, a harmless one is not', async () => {
+  for (const [control, dangerous] of [['primary_button', 1], ['secondary_button', 0]]) {
+    const phone = createPhone({ number: { cc: '966', national: '500000001' }, pairingCode: () => 'ABCD1234', scenario: { start: 'access', foreground: 'access' } });
+    let over = false;
+    const payload = { action_name: 'CLICK_ELEMENT', params: { resource_id: `${W}${control}` } };
+    phone.agent({ body: JSON.stringify({ operation: 'submit', command_id: 'c1', payload }) }).then(() => { over = true; });
+    assert.equal(await runUntil(() => over, Infinity), true);
+    assert.deepEqual([phone.actions.length, phone.counts.dangerous], [1, dangerous], control);
+  }
 });
 
 test('replay: a second press on the method sheet excuses a second SMS only where the sheet sends at once', () => {

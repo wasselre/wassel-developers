@@ -818,6 +818,8 @@ export async function runStep(device, step, input = {}, {
           if (state.retyped || !hasControl(screen.nodes, CONTROLS.dialogEdit)) throw new Help('number_mismatch', screen.name);
           await tap(screen.nodes, CONTROLS.dialogEdit);
           state.retyped = true;
+          // Once only, so this cannot go round: presses refused before it do not count against typing it again.
+          seen.delete('phone_entry'); seen.delete('confirm_number');
           continue;
         }
         if (screen.name === 'missed_call_offer') {

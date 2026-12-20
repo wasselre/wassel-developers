@@ -415,6 +415,23 @@ test('R7: Yes is tapped only when the phone shows exactly this order\'s number; 
   }
 });
 
+test('R7: presses the phone refused before the number is typed again do not count against the second try', async () => {
+  for (const refuse of [{ [`tap:${W}registration_cc`]: 2 }, { [EDIT]: 2 }, { [`tap:${W}registration_cc`]: 2, [EDIT]: 2 }]) {
+    const device = createFakeDevice({ screens: {
+      entry: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'wrong' }),
+      wrong: { nodes: confirming('+966 50 000 0002'), on: { [EDIT]: 'entry2', [YES]: 'stranger' } },
+      entry2: s('phone-entry.fresh', { [`tap:${W}registration_submit`]: 'confirm2' }),
+      confirm2: { nodes: confirming('+966 50 000 0001'), on: { [YES]: 'code', [EDIT]: 'entry2' } },
+      code: s('code-entry.other-phone'), stranger: s('code-entry.other-phone'),
+    } }, { start: 'entry' });
+    const left = { ...refuse }; const { tap } = device;
+    device.tap = async (control) => { const key = `tap:${control.resourceId}`; if (left[key] > 0) { left[key] -= 1; throw gatewayError('action_failed'); } return tap(control); };
+    const result = await runStep(device, 'enter_number', { phoneE164: ORDERED }, fast);
+    assert.deepEqual([result.status, result.outcome ?? result.reason], ['done', 'code_requested'], JSON.stringify(refuse));
+    assert.deepEqual([device.screen, device.typed.filter((entry) => entry === '500000001').length], ['code', 2], JSON.stringify(refuse));
+  }
+});
+
 test('R7: a number check without Edit, or one that never goes away, goes to a person; the AI helper never answers it', async () => {
   const asked = [];
   const screenHelper = { async decide() { asked.push(1); return { action: 'tap', selector: { resourceId: 'android:id/button1' } }; }, async judge() {}, async stepFailed() {} };

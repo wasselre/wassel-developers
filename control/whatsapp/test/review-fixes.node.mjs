@@ -359,7 +359,7 @@ test('fix 4: an unknown screen that tells us to wait, with a time, is a limit: t
 });
 
 test('fix 4: a time that is no waiting time changes nothing, and neither does one in the profile', async () => {
-  for (const words of [['Your code is valid for 10 minutes', 'Please enter it again'], ['This code expires in 10 minutes'], ['Please wait, this can take 5 minutes'], ['Please wait.', 'Setting up. 2 minutes'], ['You have 10 minutes before the code expires'], ['Your code is valid for 10 minutes. Please try again']]) {
+  for (const words of [['Your code is valid for 10 minutes', 'Please enter it again'], ['Enter the code again', 'Valid 10 minutes'], ['This code expires in 10 minutes'], ['Please wait, this can take 5 minutes'], ['Please wait.', 'Setting up. 2 minutes'], ['You have 10 minutes before the code expires'], ['Your code is valid for 10 minutes. Please try again']]) {
     const run = await limited('type_code', [...words.map((text) => say(text)), button('Continue')]);
     assert.deepEqual([run.reason, run.kept], ['unexpected_screen:asked', []], words.join(' / '));
   }

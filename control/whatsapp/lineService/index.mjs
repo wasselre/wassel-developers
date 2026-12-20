@@ -532,6 +532,7 @@ export function adbLoggerIn(db) {
 
 const ADB_POLLS = 3;
 const ADB_POLL_MS = 2_000;
+const ADB_CLOSE_PAUSES_MS = [2_000, 5_000, 10_000, 20_000, 25_000];
 
 /**
  * ADB for one robot run on the order's own phone (the ⋮ menu's "Linked devices" row is tapped by its position, read from
@@ -574,12 +575,16 @@ export function phoneAdb({ duoplus, phoneId, order, log = async () => {}, sleep 
     },
     async close() {
       if (!usable) return 'unavailable';
-      try {
+      // Switching off twice harms nothing: tried for about a minute, so a short outage does not leave it open.
+      for (let attempt = 0; ; attempt += 1) try {
         await duoplus.closeAdb([phoneId], { apply: true });
         on = false;
         await note({ action: 'close', result: 'closed' });
         return 'closed';
       } catch (error) {
+        // DuoPlus's own refusal is an answer; only a connection that is down is tried again.
+        const refused = error?.failReasons !== undefined || (Number(error?.code) > 0 && Number(error.code) < 500) || /HTTP request failed \(4\d\d\)/.test(String(error?.message ?? ''));
+        if (!refused && attempt < ADB_CLOSE_PAUSES_MS.length) { await sleep(ADB_CLOSE_PAUSES_MS[attempt]); continue; }
         await note({ action: 'close', result: 'close_failed', why: String(error?.failReasons ?? '').slice(0, 120) || null });
         return 'close_failed';
       }
@@ -876,13 +881,13 @@ export async function phoneAnswers(device, power = {}, { duoplus = null, imageId
   return false;
 }
 
-/** Pauses before the second and third try of a callback; only a lost connection or a 5xx is tried again. */
-const CALLBACK_PAUSES_MS = [1_000, 3_000];
+/** Pauses between the tries of a callback (about a minute in all); only a lost connection or a 5xx is tried again. */
+const CALLBACK_PAUSES_MS = [1_000, 3_000, 6_000, 10_000, 15_000, 20_000];
 /** `receive()` answers the company within its 15 s: no new try of the callback inside it starts later than this. */
 export const CALLBACK_IN_REQUEST_MS = 10_000;
 
 /**
- * Send one signed callback, up to three times with the same body, so the same event id: the company knows it has it
+ * Send one signed callback, up to seven times with the same body, so the same event id: the company knows it has it
  * already when only its answer was lost. A refusal (4xx) is final at once.
  */
 async function sendCallback(request, { fetchImpl, sleep = pause, retryWithinMs = Infinity }) {

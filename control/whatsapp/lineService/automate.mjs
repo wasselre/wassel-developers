@@ -52,6 +52,8 @@ const RESUMABLE = new Set(['enter_number', 'resend_code', 'set_profile', 'link_d
 /** May a later run go on from here? After a code, PIN or pairing code was typed it only looks, and types nothing again. */
 function canResume(step, result) {
   if (result.reason === 'time_budget') return RESUMABLE.has(step) || result.typed === true;
+  // The way to the phone was down: the same as no time left. What was asked or typed is on the order and is not repeated.
+  if (result.down === true) return RESUMABLE.has(step) || result.typed === true;
   // The gateway session is still starting: a later run asks again (no pairing code was typed).
   return step === 'link_device' && result.reason === 'pairing_code_unavailable';
 }

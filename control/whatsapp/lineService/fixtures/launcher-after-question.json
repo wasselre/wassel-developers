@@ -1,0 +1,16 @@
+{
+  "label": "recorded from a real DuoPlus cloud phone; personal data removed",
+  "screen": "unknown",
+  "recordedOn": "2026-12-20",
+  "device": "DuoPlus cloud phone sCNkG, Android 15, English",
+  "whatsappBusiness": "2.26.46.83, terms just accepted",
+  "reachedBy": "WhatsApp stopped while Android asked about notifications, then Don't allow: WhatsApp is closed and only the home screen is left",
+  "removed": "nothing personal on it",
+  "answer": {
+    "success": true,
+    "lang": "en",
+    "current_app": "com.android.launcher3",
+    "result_text": "",
+    "message": "Current screen interactive elements:\n\n  - \"Calendar\" (TextView) [clickable]\n  - \"Contacts\" (TextView) [clickable]\n  - \"Clock\" (TextView) [clickable]\n  - \"Settings\" (TextView) [clickable]\n  - \"Files\" (TextView) [clickable]\n  - \"Search\" (TextView) [clickable]\n  - \"WA Business\" (TextView) [clickable]\n  - \"Gallery\" (TextView) [clickable]\n  - \"Play Store\" (TextView) [clickable]\n  - \"Telephone\" (TextView) [clickable]\n  - \"Messaging\" (TextView) [clickable]\n  - \"Chrome\" (TextView) [clickable]\n  - \"Open Camera\" (TextView) [clickable]\n"
+  }
+}

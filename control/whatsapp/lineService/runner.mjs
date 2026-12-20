@@ -43,6 +43,11 @@ class Stop extends Error {}
 const GATEWAY_FAILURES = new Set(['action_failed', 'unknown_outcome', 'network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json', 'screen_unreadable', 'screen_position_unreadable']);
 /** One screen read, or one harmless action in a row, is tried this many times. */
 export const GATEWAY_TRIES = 3;
+/** The way to the phone is down (our internet, or DuoPlus's gateway): nothing was refused, so it is waited for. */
+const OUTAGE = new Set(['network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json']);
+const isDown = (error) => OUTAGE.has(error?.reason) && !(error.status >= 400 && error.status < 500 && error.status !== 429);
+/** So long without one answer, then the step ends (automate.mjs may go on with it later). Waiting repeats nothing. */
+export const OUTAGE_MS = 120_000;
 /** After an action the same screen is looked at this many more times (pollMs apart) before the robot acts on it again. */
 export const SAME_SCREEN_LOOKS = 5;
 /** An empty or loading screen is waited for this long, then it goes to a person (`blank_screen`). */
@@ -201,12 +206,20 @@ export async function runStep(device, step, input = {}, {
   if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
   const read = async () => {
+    let downSince = null;
     for (let attempt = 1; ; attempt += 1) {
       try {
         const screen = await device.readScreen();
+        answered = true;
         return { name: classify(screen.nodes), nodes: screen.nodes, app: screen.app };
       } catch (error) {
-        if (attempt >= GATEWAY_TRIES || !GATEWAY_FAILURES.has(error?.reason)) throw error;
+        if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
+        // Reading repeats nothing: a connection that is down is waited for, a phone that answers "unreadable" gets its tries.
+        if (isDown(error)) {
+          downSince ??= Date.now();
+          if (Date.now() - downSince >= OUTAGE_MS) throw error;
+          attempt -= 1;
+        } else if (attempt >= GATEWAY_TRIES) throw error;
         await device.wait(pollMs);
       }
     }
@@ -220,6 +233,9 @@ export async function runStep(device, step, input = {}, {
   let here = null;
   let acted = null;
   let failures = 0;
+  // Was a screen read since the last failed action? If not, the connection is down and the same failure goes on.
+  let answered = true;
+  let failingSince = 0;
   /**
    * One harmless action (a tap that opens, skips or closes something). A refusal or a lost answer is not the end: the
    * robot looks again, goes on when the screen moved, and acts again only on the same screen; three in a row is enough.
@@ -231,8 +247,9 @@ export async function runStep(device, step, input = {}, {
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
     try { await run(); failures = 0; } catch (error) {
       if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
-      failures += 1;
-      if (failures >= GATEWAY_TRIES) throw error;
+      if (answered) { failures += 1; failingSince = Date.now(); }
+      answered = false;
+      if (failures >= GATEWAY_TRIES || Date.now() - failingSince >= OUTAGE_MS) throw error;
       // Refused means it did not happen: one look is enough.
       if (error.reason !== 'unknown_outcome') acted.looks = 1;
       throw new Again(error.reason);
@@ -244,7 +261,8 @@ export async function runStep(device, step, input = {}, {
    */
   const stillHere = async (name) => {
     const now = await read();
-    if (whatsappGone(now) || (now.name !== 'unknown' && now.name !== name)) throw new Again('screen_changed');
+    // An empty screen is not this screen either: a press on it is lost, and it would have been the only one.
+    if (now.name !== name) throw new Again('screen_changed');
   };
   const tap = async (nodes, ...choices) => {
     const control = choices.find((selector) => hasControl(nodes, selector));
@@ -293,7 +311,8 @@ export async function runStep(device, step, input = {}, {
   };
   const poll = async () => {
     polls += 1;
-    if (polls > pollLimit) throw new Help('no_answer_from_whatsapp', null);
+    // The answer to a request or secret was lost: looked at twice as long, because the screen often shows what happened.
+    if (polls > (state.lost ? pollLimit * 2 : pollLimit)) throw new Help('no_answer_from_whatsapp', null);
     await device.wait(pollMs);
   };
   const dismiss = async (screen) => {
@@ -867,6 +886,6 @@ export async function runStep(device, step, input = {}, {
     if (screenHelper?.stepFailed) { try { await screenHelper.stepFailed(); } catch { /* memory only */ } }
     if (error instanceof Help) return { status: 'needs_help', reason: error.reason, screen: error.screen ?? trace.at(-1) ?? null, ...(state.lost ? { unknownOutcome: true } : {}), typed: state.typed, trace };
     // A device or gateway failure. An action with an unknown outcome is never repeated.
-    return { status: 'needs_help', reason: error?.reason ?? 'device_error', screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
+    return { status: 'needs_help', reason: error?.reason ?? 'device_error', ...(isDown(error) || error?.reason === 'unknown_outcome' ? { down: true } : {}), screen: trace.at(-1) ?? null, unknownOutcome: error?.unknownOutcome === true, typed: state.typed, trace };
   }
 }

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GATEWAY_TRIES, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep, whatsappGone } from '../lineService/runner.mjs';
+import { GATEWAY_TRIES, OUTAGE_MS, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep, whatsappGone } from '../lineService/runner.mjs';
 import { advance, receive } from '../lineService/index.mjs';
 import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
 import { signedHeaders } from '../lib/security.mjs';
@@ -120,18 +120,99 @@ test('R5: each phone action of the whole journey, refused or with its answer los
   assert.ok(faults >= 100, `${faults} faults`);
 });
 
-test('R5: a failed screen read is tried three times; an action is given up after three failures in a row, with the phone\'s own reason', async () => {
+test('R5: an unreadable screen is tried three times; an action is given up after three failures in a row, with the phone\'s own reason', async () => {
   for (const reason of ['screen_unreadable', 'network', 'timeout', 'agent_failed', 'not_ready', 'invalid_json']) {
     assert.equal((await play('enter_number', 'launcher', { reads: { 3: reason, 4: reason } })).result.status, 'done', reason);
   }
-  const three = await play('enter_number', 'launcher', { reads: { 3: 'network', 4: 'network', 5: 'network' } });
-  assert.deepEqual([three.result.status, three.result.reason], ['needs_help', 'network']);
+  const three = await play('enter_number', 'launcher', { reads: { 3: 'screen_unreadable', 4: 'screen_unreadable', 5: 'screen_unreadable' } });
+  assert.deepEqual([three.result.status, three.result.reason], ['needs_help', 'screen_unreadable']);
   // A refused key or the end of the run's time is never tried again.
   for (const reason of ['unauthorized', 'time_budget']) assert.equal((await play('enter_number', 'launcher', { reads: { 3: reason } })).result.reason, reason);
   const dead = createFakeDevice({ screens: { welcome: s('welcome.fresh', { [`tap:${W}eula_accept`]: { error: 'action_failed' } }) } }, { start: 'welcome' });
   const result = await runStep(dead, 'enter_number', { phoneE164: NUMBER }, fast);
   assert.deepEqual([result.status, result.reason], ['needs_help', 'action_failed']);
   assert.equal(dead.actions.filter((entry) => entry.startsWith('tap')).length, GATEWAY_TRIES);
+});
+
+/** A phone nobody can reach for `ms`, from its operation `at` on: every request fails and nothing happens. Time is the test's. */
+async function unreachable(t, step, start, { at, ms, reason = 'network', status = null, options = {} }) {
+  t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const phone = faulty(createFakeDevice({ screens: SCREENS }, { start }));
+  let operation = 0; let until = null;
+  const out = { ...phone, wait: async (pause) => { t.mock.timers.tick(Math.max(pause, 3_000)); } };
+  for (const name of [...ACTIONS, 'readScreen']) out[name] = async (...args) => {
+    operation += 1;
+    t.mock.timers.tick(3_000);
+    if (operation === at) until = Date.now() + ms;
+    if (until !== null && Date.now() < until) throw Object.assign(gatewayError(name === 'readScreen' ? reason : 'unknown_outcome'), { status });
+    return phone[name](...args);
+  };
+  const result = await runStep(out, step, { phoneE164: NUMBER, code: '123456', businessName: 'Test', getPairingCode: async () => 'ABCD-1234' }, { ...fast, pollLimit: 20, ...options });
+  return { result, log: phone.log, operations: operation, seconds: (Date.now() - 1_000_000) / 1_000 };
+}
+
+test('20 Dec: the way to the phone is down for 15 to 100 s at any operation: the robot waits, goes on, and repeats no request or secret', async (t) => {
+  let held = 0;
+  for (const [step, start] of STEPS) {
+    const clean = await unreachable(t, step, start, { at: 0, ms: 0 });
+    for (const seconds of [15, 100]) for (let at = 1; at <= clean.operations; at += 1) {
+      const { result, log } = await unreachable(t, step, start, { at, ms: seconds * 1_000 });
+      const label = `${step}, operation ${at}, ${seconds} s`;
+      for (const entry of new Set(log.filter(ONCE))) assert.equal(log.filter((item) => item === entry).length, 1, `${label}: ${entry} once`);
+      if (result.status === 'done') held += 1;
+      // Only where the one request or secret itself met the outage nobody knows whether it happened.
+      else assert.deepEqual([result.unknownOutcome, ['stuck', 'no_answer_from_whatsapp'].includes(result.reason)], [true, true], `${label}: ${result.reason}`);
+    }
+  }
+  assert.ok(held >= 130, `${held} went on`);
+});
+
+test('20 Dec: a connection that stays down ends the step after two minutes, marked so a later run goes on; a refusal is no outage', async (t) => {
+  for (const [step, start, at] of [['enter_number', 'launcher', 1], ['enter_number', 'launcher', 4], ['set_profile', 'access', 3]]) {
+    const { result, seconds } = await unreachable(t, step, start, { at, ms: 3_600_000 });
+    assert.deepEqual([result.status, result.down], ['needs_help', true], step);
+    assert.ok(seconds >= OUTAGE_MS / 1_000 && seconds <= OUTAGE_MS / 1_000 + 40, `${seconds} s`);
+  }
+  const refused = await unreachable(t, 'set_profile', 'access', { at: 1, ms: 3_600_000, reason: 'agent_failed', status: 403 });
+  assert.equal(refused.result.down, undefined); assert.ok(refused.seconds < 60);
+});
+
+test('20 Dec: the screen goes empty right before the one press or the code: nothing is pressed or typed on it, and the order goes on', async () => {
+  for (const [step, start, once] of [['enter_number', 'launcher', `sheet:tap:${W}continue_button`], ['type_code', 'code', 'code:type:']]) {
+    const clean = await play(step, start);
+    const base = createFakeDevice({ screens: SCREENS }, { start });
+    const phone = faulty(base);
+    let empty = 0; let done = false;
+    const before = clean.phone.log[clean.phone.log.findIndex((entry) => entry.startsWith(once)) - 1];
+    const tap = phone.tap; const read = phone.readScreen; const type = phone.type;
+    phone.tap = async (...args) => { if (empty > 0) throw gatewayError('action_failed'); await tap(...args); if (!done && phone.log.at(-1) === before) { done = true; empty = 3; } };
+    phone.type = async (...args) => { if (empty > 0) throw gatewayError('action_failed'); await type(...args); };
+    phone.readScreen = async () => { if (empty > 0) { empty -= 1; return { nodes: [], app: 'com.whatsapp.w4b' }; } return read(); };
+    const result = await runStep(phone, step, { phoneE164: NUMBER, code: '123456' }, fast);
+    assert.equal(done, true, step);
+    assert.equal(result.status, 'done', `${step}: ${result.reason}`);
+    assert.equal(phone.log.filter((entry) => entry.startsWith(once)).length, 1);
+  }
+});
+
+test('20 Dec: the answer to the request was lost and the screen moves late: looked at twice as long before a person is called', async () => {
+  for (const [looks, status] of [[20, 'done'], [40, 'needs_help']]) {
+    const phone = faulty(createFakeDevice({ screens: SCREENS }, { start: 'offer' }), { at: 2, kind: 'lost', late: looks });
+    const result = await runStep(phone, 'enter_number', { phoneE164: NUMBER, smsRequested: 'sheet' }, { ...fast, pollLimit: 10 });
+    assert.equal(phone.log.filter((entry) => entry === `offer:tap:${W}primary_button`).length, 1);
+    assert.equal(result.status, status, `${looks} looks: ${result.reason}`);
+  }
+});
+
+test('as recorded on the real phone, 20 Dec 15:57: Android\'s question outlives a stopped WhatsApp, then only the home screen is left: the robot opens WhatsApp again', async () => {
+  const launcher = { nodes: uiNodes(JSON.parse(readFileSync(new URL('../lineService/fixtures/launcher-after-question.json', import.meta.url), 'utf8')).answer) };
+  const screens = { ...SCREENS, permission: { ...SCREENS.permission, on: { [`tap:${DENY}`]: 'home_screen' } }, home_screen: { ...launcher, on: { 'open:com.whatsapp.w4b': 'entry' } } };
+  const base = createFakeDevice({ screens }, { start: 'permission' });
+  const device = { ...base, readScreen: async () => ({ ...(await base.readScreen()), app: base.screen === 'home_screen' ? 'com.android.launcher3' : base.screen === 'permission' ? 'com.android.permissioncontroller' : 'com.whatsapp.w4b' }) };
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER }, fast);
+  assert.deepEqual([result.status, result.outcome], ['done', 'code_requested'], result.reason);
+  assert.equal(base.actions.filter((entry) => entry === 'open:com.whatsapp.w4b').length, 2);
+  assert.equal(base.actions.filter((entry) => /primary_button/.test(entry)).length, 1);
 });
 
 test('R5: "Try another way" with its answer lost is tried again, and still leads to one voice call', async () => {
@@ -465,7 +546,7 @@ test('R5: a callback the company did not answer is sent again with the same even
   }
   const dead = callbackTo([503]);
   await assert.rejects(dead.run, (error) => error.status === 503);
-  assert.deepEqual([dead.bodies.length, dead.pauses], [3, [1_000, 3_000]]);
+  assert.deepEqual([dead.bodies.length, dead.pauses], [7, [1_000, 3_000, 6_000, 10_000, 15_000, 20_000]]);
   const refused = callbackTo([409]);
   await assert.rejects(refused.run, (error) => error.status === 409);
   assert.equal(refused.bodies.length, 1);

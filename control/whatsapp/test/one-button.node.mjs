@@ -88,6 +88,14 @@ test('fix 3: ADB is opened for the order\'s own phone only, logged, and closed; 
   assert.deepEqual(logs, [{ step: 'type_code', action: 'open', result: 'opened' }, { step: 'type_code', action: 'close', result: 'closed' }]);
 });
 
+test('20 Dec: an outage while ADB is switched off is waited out; DuoPlus\'s own refusal is final', async () => {
+  for (const [fails, error, want, tries] of [[3, new TypeError('fetch failed'), 'closed', 4], [99, new TypeError('fetch failed'), 'close_failed', 6], [99, Object.assign(new Error('busy'), { code: 503 }), 'close_failed', 6], [99, Object.assign(new Error('no'), { code: 403 }), 'close_failed', 1], [99, new Error('DuoPlus HTTP request failed (404)'), 'close_failed', 1]]) {
+    let calls = 0;
+    const adb = phoneAdb({ duoplus: { openAdb: async () => {}, closeAdb: async () => { calls += 1; if (calls <= fails) throw error; } }, phoneId: 'P1', order: { id: 'o1' }, sleep: async () => {} });
+    assert.deepEqual([await adb.close(), calls], [want, tries]);
+  }
+});
+
 test('fix 3: a refused open is tried again before a position tap; a refused close is logged, never thrown', async () => {
   const logs = [];
   const refusal = Object.assign(new Error('DuoPlus reported 1 failed item(s)'), { failReasons: 'P1: The cloud phone is being configured' });

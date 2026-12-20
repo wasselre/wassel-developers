@@ -371,7 +371,10 @@ const codeAndSheet = () => createFakeDevice({ screens: {
 
 test('R9: the customer types the code while the voice-call run works: that run stops at once, the code is typed once, nobody is called', async () => {
   let beforeCall = 0;
-  for (let at = 1; at <= 6; at += 1) {
+  // Every operation of the voice run, the last one too (take-out pass 20 Dec: up to the 6th only, the gap between the
+  // run's last check and its end was never met, and the check after the voice step survived its removal).
+  let runs = 0;
+  for (let at = 1; ; at += 1) {
     await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('UPDATE public.wa_phones SET line_order_id = NULL');
     await q('DELETE FROM public.wa_line_service_events'); await q('DELETE FROM public.wa_line_service_orders');
     const order = await newOrder({ state: 'waiting_for_code' });
@@ -396,7 +399,8 @@ test('R9: the customer types the code while the voice-call run works: that run s
       };
     }
     const [voice] = await runNoCode({ db, automation: robot(async () => watched, { callFallback: true }), advanceOrder: side.advanceOrder });
-    assert.ok(codeRun, `operation ${at} happened`);
+    if (!codeRun) { assert.ok(at > 6, `operation ${at} happened`); break; }
+    runs += 1;
     const typed = await codeRun;
     assert.equal(voice.status, 'superseded', `operation ${at}: ${JSON.stringify(voice)}`);
     assert.equal(typed.status, 'pin_needed', `operation ${at}: ${JSON.stringify(typed)}`);
@@ -406,6 +410,7 @@ test('R9: the customer types the code while the voice-call run works: that run s
     if (!phone.actions.includes(`tap:${W}continue_button`)) beforeCall += 1;
   }
   assert.ok(beforeCall >= 4, `${beforeCall} runs stopped before the call was asked for`);
+  assert.ok(runs > 6, `${runs} operations`);
 });
 
 test('R9: the voice-call run fails just when the code came: no person is called for it', async () => {
@@ -422,6 +427,13 @@ test('R9: the voice-call run fails just when the code came: no person is called 
   const refused = async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [other.id]); throw Object.assign(new Error('409'), { status: 409 }); };
   const [late] = await runNoCode({ db, automation: robot(async () => codeAndSheet(), { callFallback: true }), advanceOrder: refused });
   assert.deepEqual([late.order, late.status], [other.id, 'superseded']);
+  // The same, but the company's answer is lost (it counts as unreachable): the order moved on, so no later run is
+  // planned for it (take-out pass 20 Dec: removing that check survived; the hand-over's own check came too late).
+  const lost = await newOrder({ state: 'waiting_for_code', number: '+966551110027' });
+  await longAgo();
+  const unreachable = async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [lost.id]); throw Object.assign(new Error('503'), { status: 503, companyDown: true }); };
+  const [gone] = await runNoCode({ db, automation: robot(async () => codeAndSheet(), { callFallback: true }), advanceOrder: unreachable });
+  assert.deepEqual([gone.order, gone.status, (await rowOf(lost.id)).automation.resume], [lost.id, 'superseded', undefined]);
   // Out of time just when the code came: nothing is left for a later run to pick up beside the code's own run.
   const third = await newOrder({ state: 'waiting_for_code', number: '+966551110025' });
   await longAgo();

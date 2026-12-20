@@ -182,6 +182,21 @@ test('guard: a changed number screen still works: the helper types the number an
   assert.deepEqual(await play('WhatsApp will send an SMS to verify your number'), ['unexpected_screen:tap_not_allowed', ['500000001'], 0]);
 });
 
+test('guard: a number the helper typed counts as typed: a Continue after it on a page nobody knows is the one request, never a plain press', async () => {
+  // Take-out pass of 20 Dec: forgetting that the helper typed the number survived every test. Then the next unknown
+  // page counts as "before the number" and its Continue is pressed with no number check (review 17, I2).
+  const field = { resourceId: `${W}new_phone_field`, className: 'android.widget.EditText' };
+  const device = createFakeDevice({ screens: {
+    odd: { nodes: [say('Your phone number'), field, button('Next')], on: { [`tap:${W}odd_button`]: 'mystery' } },
+    mystery: { nodes: [say('Something new'), button('Continue', 'go_button')], on: { [`tap:${W}go_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone') },
+  } }, { start: 'odd' });
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, beforeRequest: async () => async () => {} },
+    { ...fast, screenHelper: createScreenHelper({ client: ai({ action: 'type', target: 0, value: 'phone_number' }, 'Next', 'Continue') }) });
+  assert.deepEqual([device.typed, device.actions.includes(`tap:${W}odd_button`)], [['500000001'], true]);
+  assert.deepEqual([result.status, result.reason, device.actions.includes(`tap:${W}go_button`)], ['needs_help', 'number_not_confirmed', false]);
+});
+
 test('guard (review 17, I1): the AI may type only into a text box; a button named as the place to type is never pressed', async () => {
   // Typing taps its field first: a button there would be a press nothing else checks.
   const LABEL = { phone_number: 'Phone number', country_code: 'Country code', code: 'OTP', pin: 'PIN', business_name: 'Business name', pairing_code: 'رمز الربط' };

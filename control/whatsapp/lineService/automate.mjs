@@ -349,7 +349,7 @@ export async function automateSecret(context, action, secret) {
   const step = action === 'code' ? 'type_code' : 'type_pin';
   const before = secret === null ? { typedBefore: true, codeScreen: order.automation?.typed?.screen ?? null } : {};
   if (secret !== null && typeof context.mark === 'function') await context.mark(order, { typed: null, resume: null });
-  const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), ...(action === 'code' ? secondInput(context) : {}), ...before });
+  const { help, result } = await stepOrHelp(context, step, { ...(action === 'code' ? { code: secret } : { pin: secret }), ...secretInput(context), onLimit: requestInput(context).onLimit, ...(action === 'code' ? secondInput(context) : {}), ...before });
   if (help) return help;
   if (['registered', 'pin_needed', 'second_code'].includes(result.outcome)) await resetResends(context);
   switch (result.outcome) {

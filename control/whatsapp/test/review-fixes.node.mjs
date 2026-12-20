@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runStep, showsLongNumber } from '../lineService/runner.mjs';
-import { automateNumber } from '../lineService/automate.mjs';
+import { automateNumber, automateSecret } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { candidates, createScreenHelper, isDangerous, masked, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
@@ -285,6 +285,17 @@ test('fix 3: a later run of the same order goes on from where the number was con
   assert.equal(wait.end, 'whatsapp_left_on_a_limit');
 });
 
+test('fix 3: the helper: "done" on a code screen this order asked for nothing on, and typing the number again', async () => {
+  const old = { nodes: [say('Check your phone'), say('Your code was sent')] };
+  const done = await enter({ ...way(), old }, 'old', { input: { numberConfirmed: true }, options: { screenHelper: picks([{ action: 'goal_reached' }]) } });
+  assert.equal(done.end, 'unexpected_screen:goal_not_code_screen');
+  for (const value of ['phone_number', 'country_code']) {
+    const form = { nodes: [say('Where do we reach you?'), box('')], on: { type: 'offer' } };
+    const again = await enter({ ...way(), form }, 'form', { input: { numberConfirmed: true, clearApp: null }, options: { screenHelper: picks([{ action: 'type', selector: { resourceId: `${W}odd_box` }, value }]) } });
+    assert.deepEqual([again.end === 'code_requested', again.kept, again.confirmed], [false, [], [[false, 'form']]], `${value}: ${again.end}`);
+  }
+});
+
 test('fix 3: typing a number again takes the confirmation back, and it is kept for this number and this phone only', async () => {
   const again = await enter(way({ number: '+966 50 000 0009' }), 'entry', { input: { numberConfirmed: true } });
   assert.deepEqual([again.end, again.kept, again.confirmed], ['number_mismatch', [], [[false, 'entry']]]);
@@ -299,4 +310,87 @@ test('fix 3: typing a number again takes the confirmation back, and it is kept f
   const note = { at: 'x', number: NUMBER, phone: 'p1' };
   assert.deepEqual(await play(note), ['waiting_for_code', NUMBER]);
   for (const other of [null, { ...note, number: '+966500000002' }, { ...note, phone: 'p2' }]) assert.equal((await play(other))[0], 'needs_help');
+});
+
+// ---- 4. WhatsApp says "wait": the robot stops, whatever the step and the wording, and the time is kept on the order.
+
+const limited = async (step, nodes, { input = {}, options = {} } = {}) => {
+  const kept = [];
+  const start = { enter_number: s('phone-entry.fresh', { ['tap:' + W + 'registration_submit']: 'wait' }), type_code: s('code-entry.other-phone', { 'type:[code]': 'wait' }) }[step] ?? { nodes };
+  const device = createFakeDevice({ screens: { start, wait: { nodes, on: { 'tap:android:id/button1': 'sheet' } }, sheet: s('verify-method') } }, { start: 'start' });
+  const type = device.type; device.type = async (text, how) => { await type(text, how); if (step !== 'enter_number') device.jump('wait'); };
+  let asked = 0;
+  const helper = picks([{ action: 'hand_over', reason: 'asked' }], () => { asked += 1; });
+  const result = await runStep(device, step, { phoneE164: NUMBER, code: '123456', pin: '123456', onLimit: async (wait) => { kept.push(wait); }, ...input }, { ...fast, screenHelper: helper, ...options });
+  return { reason: result.reason ?? result.outcome, kept, asked, device };
+};
+const PIN_PAGE = [say('Two-step verification'), say('Enter your PIN'), box('', 'verify_pin_input')];
+
+test('fix 4: a limit nobody recorded stops the order in every step and is kept, with its time when it names one', async () => {
+  const limit = [say('You have tried too many times'), say('Try again in 5 hours'), button('OK')];
+  assert.deepEqual((({ reason, kept }) => [reason, kept])(await limited('enter_number', limit)), ['sms_limited_wait_5h_0m', [{ hours: 5, minutes: 0 }]]);
+  assert.deepEqual((({ reason, kept }) => [reason, kept])(await limited('type_code', limit)), ['sms_limited_wait_5h_0m', [{ hours: 5, minutes: 0 }]]);
+  assert.deepEqual((({ reason, kept }) => [reason, kept])(await limited('enter_number', [say('You have tried too many times')])), ['sms_limited', [null]]);
+  // Left on the phone before this order did anything: an earlier order's, nothing is kept for this number.
+  const kept = [];
+  const device = createFakeDevice({ screens: { wait: { nodes: limit } } }, { start: 'wait' });
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, onLimit: async (wait) => { kept.push(wait); } }, fast);
+  assert.deepEqual([result.reason, kept, tapsOf(device)], ['whatsapp_left_on_a_limit', [], []]);
+});
+
+test('fix 4: an unknown screen that tells us to wait, with a time, is a limit: the helper is not asked and nothing is pressed', async () => {
+  const pages = [
+    ['You can request a new code after a while', 'Please wait 22 hours, 42 minutes'], ['Wait', '3 hours'], ['Request a code again in 45 minutes'], ['Retry after 2 hours'], ['Come back later: again in about 6 hours'],
+    ['This number is temporarily locked. 12 hours left'], ['Too many guesses', '7 hours'], ['You asked for codes too often', '12 hours'], ['Come back in 12 hours'], ['5 hours left before you can try again'], ['Wait 2 days'],
+    ['انتظر 22 ساعة'], ['يرجى الانتظار ٢٢ ساعة'], ['حاول مرة أخرى بعد 45 دقيقة'], ['محاولات كثيرة', '7 ساعات'],
+  ];
+  for (const words of pages) for (const step of ['enter_number', 'type_code']) {
+    const run = await limited(step, [...words.map((text) => say(text)), button('Continue')]);
+    assert.deepEqual([run.asked, run.kept.length, /^sms_limited_wait_\d+h_\d+m$/.test(run.reason)], [0, 1, true], `${step} ${words.join(' / ')}: ${run.reason}`);
+    assert.equal(run.device.actions.includes(`tap:${W}odd_button`), false);
+  }
+  // Without any button it is not "still loading" either.
+  assert.equal((await limited('type_code', [say('Please wait 22 hours')])).reason, 'sms_limited_wait_22h_0m');
+  for (const step of ['type_pin', 'resend_code']) {
+    const device = createFakeDevice({ screens: { pin: { nodes: PIN_PAGE }, wait: { nodes: [say('Wait 3 hours'), button('OK')] } } }, { start: step === 'type_pin' ? 'pin' : 'wait' });
+    const type = device.type; device.type = async (text, how) => { await type(text, how); device.jump('wait'); };
+    assert.equal((await runStep(device, step, { pin: '123456' }, { ...fast, screenHelper: picks([{ action: 'hand_over', reason: 'asked' }]) })).reason, 'sms_limited_wait_3h_0m', step);
+  }
+});
+
+test('fix 4: a time that is no waiting time changes nothing, and neither does one in the profile', async () => {
+  for (const words of [['Your code is valid for 10 minutes', 'Please enter it again'], ['This code expires in 10 minutes'], ['Please wait, this can take 5 minutes'], ['Please wait.', 'Setting up. 2 minutes'], ['You have 10 minutes before the code expires'], ['Your code is valid for 10 minutes. Please try again']]) {
+    const run = await limited('type_code', [...words.map((text) => say(text)), button('Continue')]);
+    assert.deepEqual([run.reason, run.kept], ['unexpected_screen:asked', []], words.join(' / '));
+  }
+  const open = createFakeDevice({ screens: { hours: { nodes: [say('Wait 2 hours between two posts'), button('Not now')], on: { ['tap:' + W + 'odd_button']: 'home' } }, home: s('home.run6') } }, { start: 'hours' });
+  assert.equal((await runStep(open, 'set_profile', { businessName: 'Test' }, { ...fast, screenHelper: picks(['Not now']) })).outcome, 'profile_set');
+});
+
+test('fix 4: "wrong code" or "expired" that also says wait is a limit: no new code is asked for and no other try counted', async () => {
+  for (const words of ['Wrong code. Wait 5 hours', 'The code you entered is incorrect. Wait 5 hours', 'Your code has expired. Please wait 5 hours']) {
+    assert.equal((await limited('type_code', [say(words, 'android:id/message'), button('OK', 'android:id/button1')])).reason, 'sms_limited_wait_5h_0m', words);
+  }
+  assert.equal((await limited('type_code', [say('Wrong code', 'android:id/message'), button('OK', 'android:id/button1')])).reason, 'wrong_code');
+  const device = createFakeDevice({ screens: { pin: { nodes: PIN_PAGE }, wrong: { nodes: [say('Wrong PIN. Wait 5 hours'), button('OK', 'android:id/button1')] } } }, { start: 'pin' });
+  const type = device.type; device.type = async (text, how) => { await type(text, how); device.jump('wrong'); };
+  assert.equal((await runStep(device, 'type_pin', { pin: '123456' }, fast)).reason, 'sms_limited_wait_5h_0m');
+});
+
+test('fix 4: "Try another way" of a wait is pressed only where a code is asked for, never while one is typed', async () => {
+  const typed = await limited('type_code', nodesOf('wait-limit'), { options: { callFallback: true } });
+  assert.deepEqual([typed.reason, typed.kept, typed.device.actions.includes('tap:android:id/button1')], ['sms_limited_wait_22h_42m', [{ hours: 22, minutes: 42 }], false]);
+  const asking = await limited('enter_number', nodesOf('wait-limit'), { options: { callFallback: true } });
+  assert.equal(asking.device.actions.includes('tap:android:id/button1'), true);
+});
+
+test('fix 4: a limit met while the code or PIN is typed is kept on the order too', async () => {
+  for (const action of ['code', 'pin']) {
+    const order = { id: 'o1', phone: 'p1', phone_e164: NUMBER, queue: 'automation', state: 'code_checking', automation: {} };
+    const device = createFakeDevice({ screens: { code: s('code-entry.other-phone'), pin: { nodes: PIN_PAGE }, wait: s('wait-limit') } }, { start: action });
+    const type = device.type; device.type = async (text, how) => { await type(text, how); device.jump('wait'); };
+    await automateSecret({ order, device, runOptions: fast, advanceOrder: async () => ({}), saveHelp: async () => {}, mark: async (o, patch) => { o.automation = { ...o.automation, ...patch }; } }, action, '123456');
+    assert.equal(typeof order.automation.limited_at, 'string', action);
+    assert.ok(Date.parse(order.automation.wait_until) > Date.now() + 22 * 3_600_000, action);
+  }
 });

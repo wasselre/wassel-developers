@@ -9,7 +9,7 @@
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
-import { asksWhatsApp, fingerprint, tapRule, waitTime } from './screenHelper.mjs';
+import { asksWhatsApp, fingerprint, normalise, tapRule, waitTime } from './screenHelper.mjs';
 import { failureNote } from './failure.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
@@ -94,6 +94,22 @@ export function refusesCode(nodes) {
   const buttons = nodes.filter((node) => node.clickable !== false);
   const ok = buttons.length === 1 && buttons[0].resourceId === CONTROLS.dialogOk.resourceId && /^(ok|okay|got it|حسنًا|حسنا|موافق)$/i.test(String(buttons[0].text ?? '').trim());
   return ok && !asksWhatsApp(nodes, buttons[0]) && nodes.some((node) => CODE_REFUSED.test(String(node.text ?? '')));
+}
+
+/** The steps in which WhatsApp can tell this number to wait. In the profile a time means something else ("24 hours open"). */
+const MAY_WAIT = new Set(['enter_number', 'type_code', 'type_pin', 'resend_code']);
+const TIME = String.raw`\p{Nd}{1,2}\s?(?:days?|hours?|hrs?|minutes?|mins?|ايام|يوم|ساعات|ساعه|دقائق|دقيقه)`;
+// "Please wait, this can take 5 minutes" is no limit; nor does one sentence belong to the next.
+const gap = (length) => String.raw`(?:(?!\btak(?:e|es|ing)\b|يستغرق|تستغرق)[^.!?؟]){0,${length}}?`;
+const NAMES_A_WAIT = new RegExp([
+  `(?:\\bwait\\b|انتظ)${gap(40)}${TIME}`,
+  `(?:too (?:many|often)|\\blocked\\b|كثيره)[^]{0,40}?${TIME}`,
+  `(?:\\bagain|\\bretry|\\blater|come back|اخري|المحاوله)\\s+(?:in|after|بعد)\\s${gap(15)}${TIME}`,
+  `${TIME}${gap(30)}(?:before|until|قبل|حتي)${gap(20)}(?:\\btry|\\brequest|again|محاول|حاول|طلب)`,
+].join('|'), 'iu');
+/** Does the page tell us to wait a time it names ("Wait 3 hours", "Too many guesses / 7 hours")? Its texts count together. */
+export function namesAWait(nodes) {
+  return NAMES_A_WAIT.test(normalise(nodes.map((node) => node.text || node.contentDesc || '').filter(Boolean).join(' ')));
 }
 
 /** Is WhatsApp gone from the screen: 'not_responding' or 'crashed' (Android's pop-ups), 'closed' (another app is in front), or null? */
@@ -524,8 +540,7 @@ export async function runStep(device, step, input = {}, {
   const startedRequest = () => state.methodChosen || state.smsSent || asked.sms !== null || asked.voice;
   const clearLeftOver = async () => {
     if (state.cleared || typeof input.clearApp !== 'function' || !await input.clearApp()) return false;
-    state.cleared = true;
-    await confirmNumber(false);
+    state.cleared = true; // only ever without a confirmed number (startedHere): nothing to take back
     seen.clear();
     state.opened = false;
     return true;
@@ -650,6 +665,9 @@ export async function runStep(device, step, input = {}, {
       const screen = await read();
       // Run 3 and 8 Dec: WhatsApp shows nothing for a while between two screens. Waited for, never acted on.
       const gone = whatsappGone(screen);
+      // A limit in words the table does not know, or on the page that also says the code or PIN was wrong or too old:
+      // an order that goes on here would ask, or let the customer try, against WhatsApp's own wait.
+      if (!gone && MAY_WAIT.has(step) && ['unknown', 'code_wrong', 'code_expired', 'pin_wrong'].includes(screen.name) && namesAWait(screen.nodes)) screen.name = 'too_many_attempts';
       if (screen.name === 'unknown' && !gone && isLoading(screen.nodes)) {
         blank ??= { since: Date.now(), looks: 0 };
         blank.looks += 1;
@@ -713,22 +731,19 @@ export async function runStep(device, step, input = {}, {
       if (screen.name === 'update_required') throw new Help('whatsapp_update_required', screen.name);
       // WhatsApp's SMS limit ("Try again in …", "Couldn't send an SMS"): the order stops at once with one clear
       // reason instead of waiting for a code that will not come. No other method is tried here.
-      // Not recorded, its buttons unknown: always an immediate stop, never a tap.
-      if (screen.name === 'too_many_attempts') {
-        const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
-        if (wait) state.wait = wait;
-        throw new Help(limitedReason(), screen.name);
-      }
       // A limit that was on the phone before this order did anything belongs to an earlier order: never cleared away,
       // never answered with "Try another way" (that would call the earlier order's number).
-      if (step === 'enter_number' && !startedHere() && ['wait_limit', 'sms_failed'].includes(screen.name)) throw new Help('whatsapp_left_on_a_limit', screen.name);
-      if (['wait_limit', 'sms_failed'].includes(screen.name)) {
+      if (step === 'enter_number' && !startedHere() && ['wait_limit', 'sms_failed', 'too_many_attempts'].includes(screen.name)) throw new Help('whatsapp_left_on_a_limit', screen.name);
+      if (['wait_limit', 'sms_failed', 'too_many_attempts'].includes(screen.name)) {
         // WhatsApp's own waiting time ("Please wait 22 hours, 42 minutes") is kept on the reason: sms_limited_wait_22h_42m.
         const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
         if (wait) state.wait = wait;
         // With the company's call fallback on, "Try another way" once opens the method sheet, where Voice call is
         // chosen (chooseSms: SMS refused → voice). Otherwise, and on a second time, the order stops as sms_limited.
         await saveLimit();
+        // Not recorded, its buttons unknown: always an immediate stop, never a tap. Nor while a code or PIN is typed: there
+        // "Try another way" would ask for a call nobody waits for.
+        if (screen.name === 'too_many_attempts' || !['enter_number', 'resend_code'].includes(step)) throw new Help(limitedReason(), screen.name);
         if (!callFallback || state.smsFailedOnce || asked.voice || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help(limitedReason(), screen.name);
         state.methodChosen = false;
         state.smsSent = false; // the voice method's own confirm screen may be pressed once

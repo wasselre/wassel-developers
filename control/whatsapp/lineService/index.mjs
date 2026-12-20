@@ -426,6 +426,8 @@ export async function runAlone({ db, order, id = null, waitMs = 0, sleep = pause
     // What the run before this one left on the order counts for this one.
     if (taken) { order.automation = taken.automation; break; }
     const held = (await db.query(`SELECT NOT (${RUN_FREE}) AS held FROM public.wa_line_service_orders WHERE id = $1`, [order.id])).rows[0]?.held;
+    // Freed between the two looks (review 17, M1): try to take it again, never work without it.
+    if (held === false) { if (Date.now() - started > waitMs + RUN_POLL_MS) return BUSY; continue; }
     if (held !== true) break;
     if (Date.now() + RUN_POLL_MS - started > waitMs) return BUSY;
     await sleep(RUN_POLL_MS);

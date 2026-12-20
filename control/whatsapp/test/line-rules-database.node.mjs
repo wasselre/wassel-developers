@@ -331,6 +331,26 @@ test('R9: a second run waits for the first, or is told it is busy; a killed run\
   assert.equal((await holdOf(order.id)).id, 'other-run', 'another run\'s hold is never given back');
 });
 
+test('review 17, M1: a run whose predecessor ends between its two looks still takes the hold before it works', async () => {
+  const order = await newOrder({});
+  await hold(order.id, 30);
+  // The run before ends just after this run's UPDATE found the order held, before its SELECT looks again.
+  let freed = false;
+  const racing = { ...db, query: async (text, params) => {
+    const answer = await db.query(text, params);
+    if (!freed && /^\s*UPDATE/.test(text) && answer.rows.length === 0) {
+      freed = true;
+      await q("UPDATE public.wa_line_service_orders SET automation = automation - 'run' WHERE id = $1", [order.id]);
+    }
+    return answer;
+  } };
+  let inside = null;
+  const result = await runAlone({ db: racing, order: { ...order }, waitMs: 60_000, sleep: async () => {} }, async () => { inside = await holdOf(order.id); return 'ran'; });
+  assert.deepEqual([result, freed], ['ran', true]);
+  assert.ok(inside?.id, 'the run held the order while it worked');
+  assert.equal(await holdOf(order.id), null);
+});
+
 test('R9: a living run says again every 20 s that it holds the order, and stops saying so at its end', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const renewals = [];

@@ -114,10 +114,32 @@ export async function automateRetry(context, step) {
   return handOver({ ...context, step: step ?? 'retry', result: { reason: 'retry_not_possible' } });
 }
 
+/**
+ * What the number and resend steps must know and keep about WhatsApp's own requests: what this order already asked for
+ * (kept on the order before the tap), and WhatsApp's wait. `mark(order, patch)` writes to the order's automation note.
+ */
+function requestInput(context) {
+  const note = context.order.automation ?? {};
+  const mark = async (patch) => { if (typeof context.mark === 'function') await context.mark(context.order, patch); };
+  const now = () => new Date().toISOString();
+  return {
+    smsRequested: note.sms_requested ?? null,
+    voiceRequested: typeof note.voice_requested_at === 'string',
+    beforeRequest: (kind) => mark(kind === 'voice' ? { voice_requested_at: now() } : { sms_requested: kind, sms_requested_at: now() }),
+    onLimit: (wait) => mark({
+      limited_at: now(),
+      ...(wait ? { wait_until: new Date(Date.now() + (wait.hours * 60 + wait.minutes) * 60_000).toISOString() } : {}),
+    }),
+  };
+}
+
 /** From a ready phone to WhatsApp waiting for the client's SMS code. */
 export async function automateNumber(context) {
   const { order, advanceOrder } = context;
-  const { help, result } = await stepOrHelp(context, 'enter_number', { phoneE164: order.phone_e164 });
+  const { help, result } = await stepOrHelp(context, 'enter_number', {
+    phoneE164: order.phone_e164, ...requestInput(context),
+    ...(typeof context.clearLeftOver === 'function' ? { clearApp: () => context.clearLeftOver(context.order, context.device) } : {}),
+  });
   if (help) return help;
   if (result.outcome === 'banned') {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });
@@ -135,7 +157,7 @@ export async function automateNumber(context) {
 export async function automateNoCode(context) {
   const { order, advanceOrder } = context;
   if (context.callFallback !== true) return { status: 'waiting_for_code', skipped: 'call_fallback_off' };
-  const resend = await stepOrHelp(context, 'resend_code', {}, { preferCall: true });
+  const resend = await stepOrHelp(context, 'resend_code', requestInput(context), { preferCall: true });
   if (resend.help) return resend.help;
   await advanceOrder(order, 'waiting_for_code', { reason: 'voice_call' });
   return { status: 'waiting_for_code', voiceCall: true };
@@ -235,7 +257,7 @@ export async function automateSecret(context, action, secret) {
       if (resends >= MAX_RESENDS) return handOver({ ...context, step, result: { reason: 'code_expired_again', screen: 'code_entry' } });
       if (typeof context.saveResends === 'function') await context.saveResends(order, resends + 1);
       await advanceOrder(order, 'code_expired', { reason: 'code_expired' });
-      const resend = await stepOrHelp(context, 'resend_code', {});
+      const resend = await stepOrHelp(context, 'resend_code', requestInput(context));
       if (resend.help) return resend.help;
       await advanceOrder(order, 'waiting_for_code', {});
       return { status: 'waiting_for_code', resent: true };

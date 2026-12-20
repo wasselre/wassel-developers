@@ -128,7 +128,7 @@ test('fix 4: SMS refused for now is sms_limited; with the company\'s call fallba
   const used = () => phone({ sheet: { nodes: nodesOf('verify-method.sms-used'), on: { 'tap:Voice call': 'sheet', [`tap:${W}continue_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'sheet');
   const off = used();
   const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567' }, fast);
-  assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited']);
+  assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited_wait_24h_0m']);
   assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
   const on = used();
   const called = await runStep(on, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
@@ -138,7 +138,7 @@ test('fix 4: SMS refused for now is sms_limited; with the company\'s call fallba
 
 test('fix 4: "Couldn\'t send an SMS" stops at once as sms_limited, never "Try another way"', async () => {
   const failed = phone({ failed: { nodes: nodesOf('sms-failed'), on: {} } }, 'failed');
-  const result = await runStep(failed, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  const result = await runStep(failed, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, fast);
   assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited']);
 });
 
@@ -167,9 +167,12 @@ test('16 Dec: a phone still on another number\'s code screen is not taken as thi
   const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
   const other = await runStep(left(), 'enter_number', { phoneE164: '+966551234567' }, fast);
   assert.deepEqual([other.status, other.reason], ['needs_help', 'whatsapp_holds_other_number']);
-  // The same number the screen shows (a re-order of that number) still counts as the code requested.
+  // Run 2: the same number, but this order never asked for the code. Not a code request (it was taken as one).
   const same = await runStep(left(), 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
-  assert.deepEqual([same.status, same.outcome], ['done', 'code_requested']);
+  assert.deepEqual([same.status, same.reason], ['needs_help', 'whatsapp_old_code_screen']);
+  // Only when this order asked for the SMS in an earlier run is that screen its own.
+  const own = await runStep(left(), 'enter_number', { phoneE164: '+966' + shown.slice(-9), smsRequested: 'send' }, fast);
+  assert.deepEqual([own.status, own.outcome], ['done', 'code_requested']);
 });
 
 // Recorded 16 Dec 2026 (run 3, read-only get_ui_state, number masked): the screen BEFORE the SMS is sent.
@@ -236,11 +239,11 @@ test('run 3 (16 Dec): SMS failed + call fallback: "Try another way" once, then V
   }, 'failed');
   const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
   const on = script();
-  const called = await runStep(on, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, { ...fast, callFallback: true });
+  const called = await runStep(on, 'enter_number', { phoneE164: '+966' + shown.slice(-9), smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
   assert.deepEqual(on.actions.filter((a) => a.startsWith('tap:')), ['tap:android:id/button1', 'tap:Voice call', `tap:${W}continue_button`]);
   const off = script();
-  const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  const stopped = await runStep(off, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, fast);
   assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited']);
   assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
 });
@@ -250,7 +253,7 @@ test('run 3 (16 Dec): SMS failed + call fallback: "Try another way" once, then V
 test('run 4: "You recently connected — Please wait 22 hours, 42 minutes" stops as sms_limited with the waiting time', async () => {
   assert.equal(classify(nodesOf('wait-limit')), 'wait_limit');
   const device = phone({ wait: { nodes: nodesOf('wait-limit'), on: {} } }, 'wait');
-  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, fast);
   assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
   assert.equal(device.actions.filter((a) => a.startsWith('tap:')).length, 0, 'nothing tapped without the call fallback');
 });
@@ -263,13 +266,13 @@ test('run 4: with the call fallback, the wait dialog\'s "Try another way" → Vo
     code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
   }, 'wait');
   const ok = script(nodesOf('verify-method.sms-used'));
-  const called = await runStep(ok, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, { ...fast, callFallback: true });
+  const called = await runStep(ok, 'enter_number', { phoneE164: '+966' + shown.slice(-9), smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
   assert.deepEqual(ok.actions.filter((a) => a.startsWith('tap:')), ['tap:android:id/button1', 'tap:Voice call', `tap:${W}continue_button`]);
   // A sheet without a usable Voice call: stop with the waiting time, nothing else chosen.
   const noVoice = nodesOf('verify-method.sms-used').filter((n) => !/Voice call|Get code at/.test(n.text));
   const none = script(noVoice);
-  const stopped = await runStep(none, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  const stopped = await runStep(none, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
 });
 
@@ -289,17 +292,17 @@ test('review (run 4): after "Try another way" SMS is never asked for again; too_
     wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'sheet' } },
     sheet: { nodes: smsOnly, on: {} },
   }, 'wait');
-  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  const result = await runStep(device, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.deepEqual([result.status, result.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
   assert.equal(device.actions.includes('tap:Receive SMS'), false);
   // WhatsApp goes back to the send screen instead of the sheet: no new SMS either.
   const back = phone({ wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'offer' } }, offer: { nodes: nodesOf('sms-send-offer'), on: {} } }, 'wait');
-  const again = await runStep(back, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  const again = await runStep(back, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.deepEqual([again.status, again.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
   assert.equal(back.actions.includes(`tap:${W}primary_button`), false);
   // An unrecorded "too many attempts" screen: an immediate stop, even with the fallback.
   const many = phone({ s: { nodes: [{ text: 'You have guessed too many times. Try again in 1 hour.', resourceId: 'android:id/message', clickable: false }, { text: 'OK', resourceId: 'android:id/button1' }], on: {} } }, 's');
-  const stop = await runStep(many, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  const stop = await runStep(many, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, callFallback: true });
   assert.equal(stop.status, 'needs_help');
   assert.match(stop.reason, /^sms_limited/);
   assert.equal(many.actions.filter((a) => a.startsWith('tap:')).length, 0);
@@ -309,4 +312,71 @@ test('review (run 4): a split number before a time unit stays masked; days count
   for (const text of ['48 29 13 min', '+966 50 123 45 67 days', 'code 12 34 56 hours', '٤٨ ٢٩ ١٣ دقيقة']) assert.equal(/\p{Nd}/u.test(masked(text)), false, text);
   assert.deepEqual(waitTime('Please wait 1 day, 3 hours before trying again'), { hours: 27, minutes: 0 });
   assert.deepEqual(waitTime('wait 678 hours'), null);
+});
+
+// ---------------------------------------------------------------- 20 Dec 2026: left-over screens (R1)
+
+const codeShows = '+966' + nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '').slice(-9);
+
+test('R1: a sign-up left by an earlier order is cleared once, then the number is typed and the SMS asked for', async () => {
+  for (const left of ['code-entry.other-phone', 'sms-send-offer', 'verify-method', 'missed-call-offer', 'confirm-number']) {
+    const device = phone({
+      left: { nodes: nodesOf(left), on: {} },
+      launcher: { nodes: [{ text: 'WA Business' }], on: { 'open:com.whatsapp.w4b': 'welcome' } },
+      welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
+      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+      sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'code' } },
+      code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+    }, 'left');
+    let cleared = 0;
+    const asked = [];
+    const result = await runStep(device, 'enter_number', {
+      phoneE164: codeShows, beforeRequest: async (kind) => { asked.push(kind); },
+      clearApp: async () => { cleared += 1; device.jump('launcher'); return true; },
+    }, fast);
+    assert.deepEqual([result.status, result.outcome, cleared], ['done', 'code_requested', 1], left);
+    assert.deepEqual(asked, ['sheet'], left);
+    assert.equal(device.typed.at(-1), codeShows.slice(4), left);
+  }
+});
+
+test('R1: a registered account, or a limit left on the phone, is never cleared and never tapped', async () => {
+  const cases = { 'home.run6': 'phone_holds_an_account', 'tools-tab': 'phone_holds_an_account', 'wait-limit': 'whatsapp_left_on_a_limit', 'sms-failed': 'whatsapp_left_on_a_limit', 'login-blocked': 'whatsapp_login_blocked' };
+  for (const [left, reason] of Object.entries(cases)) {
+    const device = phone({ left: { nodes: nodesOf(left), on: {} } }, 'left');
+    const result = await runStep(device, 'enter_number', { phoneE164: codeShows, clearApp: async () => { throw new Error('must not clear'); } }, { ...fast, callFallback: true });
+    assert.deepEqual([result.status, result.reason], ['needs_help', reason], left);
+    assert.equal(device.actions.some((a) => a.startsWith('tap')), false, left);
+  }
+});
+
+test('R1: nothing is cleared, asked or tapped again once this order asked WhatsApp', async () => {
+  const never = { clearApp: async () => { throw new Error('must not clear'); }, beforeRequest: async () => { throw new Error('must not ask'); } };
+  for (const left of ['sms-send-offer', 'verify-method']) {
+    for (const input of [{ smsRequested: 'send' }, { voiceRequested: true, smsRequested: 'send' }]) {
+      const device = phone({ left: { nodes: nodesOf(left), on: {} } }, 'left');
+      const result = await runStep(device, 'enter_number', { phoneE164: codeShows, ...input, ...never }, { ...fast, callFallback: true });
+      assert.deepEqual([result.status, result.reason], ['needs_help', 'no_answer_from_whatsapp'], left);
+      assert.equal(device.actions.some((a) => a.startsWith('tap')), false, left);
+    }
+  }
+});
+
+test('voice call: kept on the order before the tap, asked for once, never again after a resume', async () => {
+  const script = () => phone({
+    wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'sheet' } },
+    sheet: { nodes: nodesOf('verify-method.sms-used'), on: { [`tap:${W}continue_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+  }, 'wait');
+  const device = script();
+  const order = [];
+  const first = await runStep(device, 'enter_number', {
+    phoneE164: codeShows, smsRequested: 'send', onLimit: async (wait) => { order.push(wait); }, beforeRequest: async (kind) => { order.push([kind, device.actions.includes(`tap:${W}continue_button`)]); },
+  }, { ...fast, callFallback: true });
+  assert.deepEqual([first.status, first.outcome], ['done', 'code_requested']);
+  assert.deepEqual(order, [{ hours: 22, minutes: 42 }, ['voice', false]]);
+  const again = script();
+  const second = await runStep(again, 'enter_number', { phoneE164: codeShows, smsRequested: 'send', voiceRequested: true }, { ...fast, callFallback: true });
+  assert.deepEqual([second.status, second.reason], ['needs_help', 'sms_limited_wait_22h_42m']);
+  assert.equal(again.actions.some((a) => a.startsWith('tap')), false);
 });

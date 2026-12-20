@@ -143,10 +143,11 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     if (screen === 'confirm') out = out.replace(/"\+[^"]+"/, `"${full}"`);
     if (screen === 'offer') out = out.replace(/by SMS to \+[^"]+/, `by SMS to ${full.slice(0, 10)}...`);
     if (screen === 'sheet' || screen === 'sheet_used') {
-      if (s.voice === 'missing') out = out.replace(/ {2}- "Voice call"[^\n]*\n/, '').replace(/ {2}- "Get code at[^\n]*\n?/, '');
-      if (s.voice === 'wait') out = out.replace(/"Get code at[^"]*"/, '"Try again in 24 hours"');
+      if (s.voice === 'missing') out = out.replace(/ {2}- "Voice call"[^\n]*\n[^\n]*\n?/, '');
+      if (s.voice === 'wait') out = out.replace(/("Voice call"[^\n]*\n\s*- )"[^"]*"/, '$1"Try again in 24 hours"');
     }
     if (screen === 'wait_limit' && s.otherWay === false) out = out.replace(/ {2}- "Try another way"[^\n]*\n/, '');
+    if (screen === 'code') out = `${out.trimEnd()}\n  - [Wrong number?] (View) [clickable]\n`;
     if (screen === 'code' && s.sameDeviceCode !== false) out = out.replace(/ {2}- "Use your other phone[^\n]*\n/, '');
     return out;
   };
@@ -208,6 +209,8 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
       }
       return;
     }
+    // Where "Wrong number?" leads was never seen: back to the number screen is a guess.
+    if (control.desc === 'Wrong number?') { entered.national = ''; go('phone_entry'); return; }
     if (screen === 'offer') {
       if (control.id === `${W}primary_button`) continueSend('sms');
       if (control.id === `${W}secondary_button`) go('sheet');

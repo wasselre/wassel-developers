@@ -23,6 +23,11 @@ export const AFTER_REGISTRATION = Object.freeze([
   'find_you', 'description', 'profile_preview', 'email', 'catalogue', 'backup_setup', 'home', 'tools_tab',
 ]);
 
+/** Screens of a sign-up that was begun and not finished: before this order typed its number, they are an earlier order's. */
+const UNFINISHED = new Set(['confirm_number', 'missed_call_offer', 'verify_method', 'sms_send_offer', 'code_entry', 'code_wrong', 'code_expired', 'pin_entry', 'pin_wrong']);
+/** Screens on which WhatsApp sends something to the number: the screen helper's model never acts on them. */
+const REQUEST_SCREENS = new Set(['verify_method', 'sms_send_offer', 'code_entry', 'code_expired', 'sms_failed', 'wait_limit', 'too_many_attempts', 'pin_entry', 'pairing_entry']);
+
 class Help extends Error {
   constructor(reason, screen) { super(reason); this.reason = reason; this.screen = screen; }
 }
@@ -126,6 +131,14 @@ export async function runStep(device, step, input = {}, {
   let unknown = 0;
   let actions = 0;
   let polls = 0;
+  // What this order already asked WhatsApp for in an earlier run (index.mjs keeps it on the order): never asked again.
+  const earlier = { sms: input.smsRequested ?? null, voice: input.voiceRequested === true };
+  const asked = { ...earlier };
+  /** Kept on the order BEFORE the tap that makes WhatsApp send something, so a run that dies right after it is known. */
+  const beforeRequest = async (kind) => {
+    if (typeof input.beforeRequest === 'function') await input.beforeRequest(kind);
+    if (kind === 'voice') asked.voice = true; else asked.sms = kind;
+  };
   const state = { typed: false, submitted: false, opened: false, methodChosen: false, category: false, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set() };
 
   const read = async () => {
@@ -165,6 +178,7 @@ export async function runStep(device, step, input = {}, {
    * right now, a person takes over instead of trying another method.
    */
   /** sms_limited, with WhatsApp's waiting time when it named one (e.g. sms_limited_wait_22h_42m). */
+  const saveLimit = async () => { if (typeof input.onLimit === 'function') await input.onLimit(state.wait ?? null); };
   const limitedReason = () => (state.wait ? `sms_limited_wait_${state.wait.hours}h_${state.wait.minutes}m` : 'sms_limited');
   const chooseSms = async (screen) => {
     if (state.methodChosen) {
@@ -175,10 +189,11 @@ export async function runStep(device, step, input = {}, {
     // After "Try another way" (WhatsApp refused SMS): Voice call or nothing. SMS is never asked for again here, whatever
     // the sheet says about it (one method switch, review 16 Dec 2026).
     if (state.preferVoice) {
-      const voice = callFallback ? voiceRow(screen.nodes) : null;
+      const voice = callFallback && !asked.voice ? voiceRow(screen.nodes) : null;
       if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(limitedReason(), screen.name);
       actions += 1;
       await device.tap({ text: voice.text });
+      await beforeRequest('voice');
       await tap(screen.nodes, CONTROLS.methodContinue);
       state.methodChosen = true;
       state.lastMethod = 'voice';
@@ -186,17 +201,21 @@ export async function runStep(device, step, input = {}, {
     }
     let row = smsRow(screen.nodes);
     // No SMS came (the `nocode` timer, company's call fallback on): the one new request is a voice call when offered.
-    if ((preferCall || state.preferVoice) && callFallback && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
+    if (preferCall && callFallback && !asked.voice && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
     else if (!row || !smsOffered(screen.nodes)) {
       // WhatsApp will not send an SMS now ("Try again in …"). Only when the company switched it on
       // (line_service_settings.verification.call_fallback, off by default) the code comes by one voice call instead;
       // still one method, chosen once. Otherwise the order stops with a clear reason.
-      const voice = callFallback ? voiceRow(screen.nodes) : null;
-      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row || state.preferVoice ? limitedReason() : 'verification_method_unavailable', screen.name);
+      state.wait ??= waitTime(screen.nodes[screen.nodes.indexOf(row) + 1]?.text ?? '');
+      await saveLimit();
+      const voice = callFallback && !asked.voice ? voiceRow(screen.nodes) : null;
+      if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(row ? limitedReason() : 'verification_method_unavailable', screen.name);
       row = voice;
     }
     actions += 1;
     await device.tap({ text: row.text });
+    // With SMS, Continue either sends at once or opens "We'll send you a code" (then that Continue sends it).
+    await beforeRequest(VOICE_ROW.test(row.text) ? 'voice' : 'sheet');
     await tap(screen.nodes, CONTROLS.methodContinue);
     state.methodChosen = true;
     state.lastMethod = VOICE_ROW.test(row.text) ? 'voice' : 'sms';
@@ -209,6 +228,20 @@ export async function runStep(device, step, input = {}, {
    * "goal reached" (number step only). Returns true when it acted, false when the helper is off; throws Help when
    * the model hands over. Used on unknown screens, and on a known screen whose expected control is missing.
    */
+  /**
+   * Run 2 (16 Dec 2026): WhatsApp opened on a code screen left by an earlier order, and it was taken for this order's.
+   * Before this order typed its number, an unfinished sign-up is an earlier one's: WhatsApp is put back to its first
+   * start, once, when index.mjs `clearLeftOver` allows it. Never past a wait or limit, never a registered account.
+   */
+  const startedHere = () => state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
+  const clearLeftOver = async () => {
+    if (state.cleared || typeof input.clearApp !== 'function' || !await input.clearApp()) return false;
+    state.cleared = true;
+    seen.clear();
+    actions += 1;
+    await device.openApp(WA_BUSINESS);
+    return true;
+  };
   // Set once the step starts (inside the try below); read by helperAct when the model asks to type a held value.
   let phone = null;
   let code = null;
@@ -318,13 +351,17 @@ export async function runStep(device, step, input = {}, {
         if (wait) state.wait = wait;
         throw new Help(limitedReason(), screen.name);
       }
+      // A limit that was on the phone before this order did anything belongs to an earlier order: never cleared away,
+      // never answered with "Try another way" (that would call the earlier order's number).
+      if (step === 'enter_number' && !startedHere() && ['wait_limit', 'sms_failed'].includes(screen.name)) throw new Help('whatsapp_left_on_a_limit', screen.name);
       if (['wait_limit', 'sms_failed'].includes(screen.name)) {
         // WhatsApp's own waiting time ("Please wait 22 hours, 42 minutes") is kept on the reason: sms_limited_wait_22h_42m.
         const wait = waitTime(screen.nodes.map((node) => node.text).join(' '));
         if (wait) state.wait = wait;
         // With the company's call fallback on, "Try another way" once opens the method sheet, where Voice call is
         // chosen (chooseSms: SMS refused → voice). Otherwise, and on a second time, the order stops as sms_limited.
-        if (!callFallback || state.smsFailedOnce || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help(limitedReason(), screen.name);
+        await saveLimit();
+        if (!callFallback || state.smsFailedOnce || asked.voice || !hasControl(screen.nodes, CONTROLS.smsTryAnotherWay)) throw new Help(limitedReason(), screen.name);
         state.smsFailedOnce = true;
         state.methodChosen = false;
         state.smsSent = false; // the voice method's own confirm screen may be pressed once
@@ -335,29 +372,37 @@ export async function runStep(device, step, input = {}, {
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {
+        if (AFTER_REGISTRATION.includes(screen.name)) throw new Help('phone_holds_an_account', screen.name);
+        if (!startedHere() && UNFINISHED.has(screen.name) && await clearLeftOver()) continue;
         if (screen.name === 'code_entry') {
           // 16 Dec 2026: a phone left on "Verifying your number" for an earlier order opens straight on the code screen.
-          // Before this order's number was typed, the code screen counts only when it shows this order's number;
-          // another number means WhatsApp on the phone is not fresh, and nothing is typed.
-          if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+          // Before this order's number was typed, the code screen counts only when it shows this order's number AND this
+          // order asked for the code (run 2 took an old code screen of the same number for a new SMS).
+          if (!state.submitted && !state.methodChosen) {
+            if (!codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
+            if (!startedHere()) throw new Help('whatsapp_old_code_screen', screen.name);
+          }
           return { status: 'done', outcome: 'code_requested', trace };
         }
         if (screen.name === 'sms_send_offer') {
           // Continue sends the SMS (once) and the code screen follows. Before this order's number was typed, the screen
           // must show this order's number (a phone left from an earlier order is never sent another client's SMS).
           // Still shown after Continue: polled (WhatsApp may take a few seconds), then no_answer_from_whatsapp.
-          if (state.smsSent) { await poll(); continue; }
+          if (state.smsSent || (earlier.sms === 'send' && !state.preferVoice) || earlier.voice) { await poll(); continue; }
           // After "Try another way" only the voice call's own confirm may be pressed, never a new SMS.
           if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
           if (!state.submitted && !state.methodChosen && !codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
           // The screen is known by its ids in any language: its sentence must also show this order's number (it may be
           // cut off, so the digits shown must start this number) before Continue is pressed.
           if (!offerShowsNumber(screen.nodes, phone)) throw new Help('unexpected_screen:offer_without_this_number', screen.name);
+          if (state.lastMethod !== 'voice') await beforeRequest('send');
           await tap(screen.nodes, CONTROLS.sendSms);
           state.smsSent = true;
           state.methodChosen = true;
           continue;
         }
+        // Asked for already in an earlier run of this order, and the sheet is still up: whether it worked is unknown.
+        if (screen.name === 'verify_method' && earlier.sms && !state.preferVoice) { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
         if (screen.name === 'phone_entry') {
@@ -561,7 +606,7 @@ export async function runStep(device, step, input = {}, {
         // A screen the table knows, but WhatsApp changed it: the control the robot expects is missing, the robot is
         // going round in circles on it, or this step has no rule for it. The screen helper looks once more before a
         // person is called (it has its own limit per step).
-        const fallback = error instanceof Help && ['control_missing', 'stuck', 'unexpected_screen'].includes(error.reason);
+        const fallback = error instanceof Help && !REQUEST_SCREENS.has(screen.name) && ['control_missing', 'stuck', 'unexpected_screen'].includes(error.reason);
         // Once per screen fingerprint: the stuck check stays on, so a known screen cannot keep the helper going round.
         const print = fallback && screenHelper && screen.name !== 'unknown' ? fingerprint(screen.nodes, heldValues()) : null;
         if (print && !state.fallbacks.has(print)) {

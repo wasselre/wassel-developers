@@ -41,6 +41,8 @@ export function createFakeDevice(script, { start } = {}) {
     actions,
     typed,
     get screen() { return current; },
+    /** Put the phone on another screen from outside (WhatsApp cleared, closed, ...). */
+    jump(screen) { current = screen; waitsHere = 0; },
     async readScreen() {
       const screen = script.screens[current];
       if (!screen) throw new Error(`The script has no screen ${current}`);

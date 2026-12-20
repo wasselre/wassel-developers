@@ -9,6 +9,9 @@ export const SCREENCAP_COMMAND = 'screencap -p | base64 | tr -d "\\n"';
 /** The one fixed command for the window state: which window has the focus, and whether the keyboard shows. */
 export const WINDOW_COMMAND = "dumpsys window | grep mCurrentFocus; dumpsys input_method | grep mInputShown; dumpsys window | grep 'mType=ime' | grep -o 'mInsetsHint=Insets{[^}]*}' | head -1";
 
+/** The one fixed command that puts WhatsApp Business back to its first start; never built from input. */
+export const CLEAR_COMMAND = `pm clear ${WA_BUSINESS}`;
+
 function decode(value) {
   return value.replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 }
@@ -234,6 +237,20 @@ export function createDuoPlusDevice({ agent, phoneId, duoplus = null, os = null,
         return await safeScreenshot(png, before?.content, held, after?.content, String(windows?.content ?? ''));
       } catch {
         return null;
+      }
+    },
+    /**
+     * Put WhatsApp Business back to its first start (an unfinished sign-up left by an earlier order). Only the runner
+     * asks for it, through index.mjs `clearLeftOver`, which decides whether it is allowed. Answers whether Android
+     * said "Success"; anything else is false and nothing is assumed.
+     */
+    async clearApp() {
+      if (typeof duoplus?.command !== 'function' || typeof phoneId !== 'string' || !phoneId) return false;
+      try {
+        const answer = await duoplus.command({ image_id: phoneId, command: CLEAR_COMMAND }, { apply: true });
+        return /^\s*Success\s*$/.test(String(answer?.content ?? ''));
+      } catch {
+        return false;
       }
     },
     /** Types into the focused field. The text (a code, PIN or pairing code) is never logged. */

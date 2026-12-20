@@ -185,6 +185,7 @@ export const CONTROLS = {
   pairingFirstBox: { contentDesc: 'Enter 8-character code, 1 of 8' }, // RECORDED
   saveDeviceName: { resourceId: id('save_device_name_btn') }, // RECORDED: the name is optional
   resendSms: { text: 'Resend SMS' },
+  wrongNumber: { contentDesc: 'Wrong number?' }, // RECORDED 16 Dec 2026 on the send screen; seen in a picture of the code screen. Not used (replay/README.md)
 };
 
 /** A part or selector matches a node when every field it names matches (resource id exact, texts as substrings). */

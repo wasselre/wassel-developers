@@ -3,7 +3,7 @@ import { assistedChecklist, ORDER_STATES, targetStateForStep } from './checklist
 import { assertObject, companyCallbackUrl, redact, signedJsonRequest, verifyWasselSignature } from '../lib/security.mjs';
 import { automateNoCode, automateNumber, automateRetry, automateSecret, handOver } from './automate.mjs';
 import { reservePhone } from '../stock.mjs';
-import { PROXY_STEP, proxyExit, setPhoneProxy } from './proxy.mjs';
+import { PROXY_STEP, phoneIsFresh, proxyExit, setPhoneProxy } from './proxy.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS = new Set(['create', 'code', 'pin', 'cancel']);
@@ -336,6 +336,69 @@ export function saveWrongPinsIn(db) {
   };
 }
 
+/** Keep something on the order's automation note (what was asked of WhatsApp, WhatsApp's wait, ...). */
+export function markIn(db) {
+  return async (order, patch) => {
+    if (db?.query) {
+      await db.query(
+        `UPDATE public.wa_line_service_orders SET automation = coalesce(automation, '{}'::jsonb) || $2::text::jsonb WHERE id = $1`,
+        [order.id, JSON.stringify(patch)],
+      );
+    }
+    order.automation = { ...(order.automation ?? {}), ...patch };
+  };
+}
+
+/** How long a limit without a waiting time ("Couldn't send an SMS") keeps WhatsApp from being cleared. */
+export const LIMIT_WITHOUT_TIME_HOURS = 24;
+
+/**
+ * Put WhatsApp back to its first start, only to remove an unfinished sign-up of an EARLIER order at the start of a
+ * fresh one. Refused when this order already asked WhatsApp for anything, when the phone is not this order's fresh
+ * phone (proxy.mjs phoneIsFresh), or when this number's or this phone's last orders met a wait or limit that still
+ * runs: clearing is never a way past WhatsApp's limits. Logged on the order. Answers whether it was cleared.
+ */
+export function clearLeftOverIn(db) {
+  return async (order, device) => {
+    if (!db?.query || typeof device?.clearApp !== 'function' || !order?.phone) return false;
+    const { rows } = await db.query(
+      `SELECT p.*, coalesce(o.automation, '{}'::jsonb) AS note, EXISTS (
+          SELECT 1 FROM public.wa_line_service_orders x
+           WHERE (x.phone = o.phone OR x.phone_e164 = o.phone_e164)
+             AND ((x.automation ->> 'wait_until')::timestamptz > now()
+               OR (x.automation ->> 'limited_at')::timestamptz > now() - make_interval(hours => $2::integer)
+               OR x.automation #>> '{help,reason}' = 'whatsapp_login_blocked' AND x.updated_at > now() - make_interval(hours => $2::integer))
+        ) AS limited
+         FROM public.wa_line_service_orders o JOIN public.wa_phones p ON p.id = o.phone
+        WHERE o.id = $1 AND o.state IN ('ordered', 'phone_ready', 'needs_help')`,
+      [order.id, LIMIT_WITHOUT_TIME_HOURS],
+    );
+    const phone = rows[0];
+    if (!phone || phone.limited || phone.note.sms_requested_at || phone.note.voice_requested_at) return false;
+    if (!await phoneIsFresh(db, order, phone)) return false;
+    const cleared = await device.clearApp();
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'whatsapp_cleared', $3, $4::text::jsonb)`,
+      [order.id, `cleared:${randomUUID()}`, order.state ?? null, JSON.stringify({ why: 'unfinished sign-up of an earlier order', cleared })],
+    );
+    return cleared;
+  };
+}
+
+/** WhatsApp's wait for this number that still runs, from any order of it: `sms_limited_wait_5h_3m`, or null. */
+export async function numberWait(db, order) {
+  if (!db?.query || !order?.phone_e164) return null;
+  const { rows } = await db.query(
+    `SELECT ceil(extract(epoch FROM max((automation ->> 'wait_until')::timestamptz) - now()) / 60)::integer AS minutes
+       FROM public.wa_line_service_orders
+      WHERE phone_e164 = $1 AND (automation ->> 'wait_until')::timestamptz > now()`,
+    [order.phone_e164],
+  );
+  const minutes = Number(rows[0]?.minutes ?? 0);
+  return minutes > 0 ? `sms_limited_wait_${Math.floor(minutes / 60)}h_${minutes % 60}m` : null;
+}
+
 function automationContext({ db, order, automation, advanceOrder, device }) {
   return {
     order,
@@ -350,6 +413,8 @@ function automationContext({ db, order, automation, advanceOrder, device }) {
     wrongPins: Number(order.automation?.wrong_pins ?? 0) || 0,
     saveResends: automation.saveResends ?? saveResendsIn(db),
     markLive: automation.markLive ?? markLiveIn(db),
+    mark: automation.mark ?? markIn(db),
+    clearLeftOver: automation.clearLeftOver ?? clearLeftOverIn(db),
     companyState: automation.companyState,
     logExit: automation.logExit,
     liveChecks: automation.liveChecks,
@@ -431,7 +496,11 @@ export function phoneAdb({ duoplus, phoneId, order, log = async () => {}, sleep 
 /** The device with ADB made sure of right before each position tap. */
 function withAdbTaps(device, adb) {
   if (typeof device?.tapAt !== 'function') return device;
-  return { ...device, async tapAt(selector) { await adb.ensure(); return device.tapAt(selector); } };
+  return {
+    ...device,
+    async tapAt(selector) { await adb.ensure(); return device.tapAt(selector); },
+    ...(typeof device.clearApp === 'function' ? { async clearApp() { return await adb.ensure() && device.clearApp(); } } : {}),
+  };
 }
 
 async function withDevice({ db, order, automation, advanceOrder }, step, run) {
@@ -490,6 +559,10 @@ const START_STEPS = new Set(['reserve_phone', PROXY_STEP, 'power_on']);
 export async function startLineAutomation({ db, order, automation, advanceOrder, duoplus, power = {} }) {
   if (order.queue !== 'automation' || !automation || typeof automation.deviceFor !== 'function') return { status: 'assisted' };
   const base = automationContext({ db, order, automation, advanceOrder, device: null });
+  // WhatsApp told this number to wait, and the wait still runs: no phone is touched and nothing is asked again. A new
+  // order is not a way around it.
+  const wait = await numberWait(db, order);
+  if (wait) return handOver({ ...base, step: 'enter_number', result: { reason: wait } });
   let phone;
   try {
     phone = await phoneForOrder(db, order);
@@ -968,6 +1041,8 @@ export async function runNoCode({ db, automation, advanceOrder, minutes = NO_COD
          WHERE queue = 'automation' AND state = 'waiting_for_code' AND phone IS NOT NULL
            AND updated_at < now() - make_interval(mins => $1)
            AND NOT (coalesce(automation, '{}'::jsonb) ? 'no_code_at')
+           -- One voice call per order: after WhatsApp's wait screen the code already came by voice.
+           AND NOT (coalesce(automation, '{}'::jsonb) ? 'voice_requested_at')
            AND ($3::text[] IS NULL OR company = ANY($3::text[]))
          ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
       RETURNING o.*`,
@@ -992,6 +1067,12 @@ export async function runRetries({ db, automation, advanceOrder, limit = 5 }) {
     const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
     if (START_STEPS.has(step)) {
       results.push({ order: order.id, ...(await startLineAutomation({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })) });
+      continue;
+    }
+    // A wait of this number that still runs is not retried either.
+    const wait = step === 'enter_number' ? await numberWait(db, order) : null;
+    if (wait) {
+      results.push({ order: order.id, ...(await handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: wait } })) });
       continue;
     }
     const retryReason = order.automation?.retry?.reason ?? null;

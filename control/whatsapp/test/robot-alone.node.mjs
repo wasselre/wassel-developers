@@ -105,7 +105,7 @@ test('one verification method only: the robot never switches to another method (
   // SMS is not offered right now ("Try again in 24 hours"): wait for a person, no other method.
   const used = phone({ sheet: { nodes: nodesOf('verify-method.sms-used'), on: {} } }, 'sheet');
   const second = await runStep(used, 'enter_number', { phoneE164: '+966551234567' }, fast);
-  assert.deepEqual([second.status, second.reason], ['needs_help', 'sms_limited']);
+  assert.deepEqual([second.status, second.reason], ['needs_help', 'sms_limited_wait_24h_0m']);
   assert.equal(used.actions.filter((action) => action.startsWith('tap:')).length, 0);
   // The sheet coming back after SMS was chosen: the robot waits, then hands over; it picks nothing else.
   const back = phone({ sheet: { nodes: nodesOf('verify-method'), on: {} } }, 'sheet');

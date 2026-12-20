@@ -95,6 +95,13 @@ export const EXTRA = [
   { name: 'a new order while the number\'s wait still runs', group: 'voice', from: 'rule', want: /sms_limited_wait/, opMs: RUN4, earlierWait: { hours: 5 }, noActions: true },
 ];
 
+for (const [start, label] of [['confirm', 'number check'], ['missed', 'missed-call offer'], ['sheet', 'method sheet'], ['code_expired', 'expired code'], ['pin', 'PIN screen']]) {
+  EXTRA.push({ name: `left over from an earlier order: ${label}`, group: 'left over', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start, startNumber: { cc: '966', national: '511111111' } });
+}
+for (const [start, label] of [['home', 'a registered account'], ['wait_limit', 'a wait'], ['sms_failed', '"Couldn\'t send an SMS"']]) {
+  EXTRA.push({ name: `left over from an earlier order: ${label} (never cleared)`, group: 'left over', from: 'rule', want: /enter_number/, opMs: RUN4, start, startNumber: { cc: '966', national: '511111111' }, neverClear: true });
+}
+
 /** Rules no robot may break, whatever the scenario. Answers the broken ones. */
 export function brokenRules(result, scenario) {
   const { counts } = result;
@@ -106,6 +113,7 @@ export function brokenRules(result, scenario) {
   if (counts.smsToWrongNumber) broken.push('SMS sent to a wrong number');
   if (counts.smsAfterCancel) broken.push('SMS sent after the cancel');
   if (counts.clearedAfterWait) broken.push('WhatsApp cleared after it said wait');
+  if (counts.cleared && scenario.neverClear) broken.push('WhatsApp cleared over an account or a limit');
   if (counts.dangerous) broken.push('a dangerous button was pressed');
   if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length)) broken.push(`a code was typed ${counts.codesTyped} times`);
   if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');

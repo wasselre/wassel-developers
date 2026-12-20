@@ -6,6 +6,7 @@ import './duoplus.node.mjs';
 import './duoplus-agent.node.mjs';
 import './jsonb-params.node.mjs';
 import './line-proxy.node.mjs';
+import './line-rules-database.node.mjs';
 import './line-service.node.mjs';
 import './menu-position.node.mjs';
 import './one-button.node.mjs';

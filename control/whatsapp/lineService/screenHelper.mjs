@@ -266,9 +266,11 @@ export function masked(text, held = []) {
 export function waitTime(text) {
   const value = normalise(text);
   const unit = (words) => new RegExp(`(?<![\\p{Nd}])(\\p{Nd}{1,2})\\s?(${words})`, 'iu').exec(value)?.[1];
-  const days = unit('days?|ايام|يوم');
-  const hours = unit('hours?|hrs?|ساعات|ساعه');
-  const minutes = unit('minutes?|mins?|دقائق|دقيقه');
+  // The Arabic dual names two without a digit ("ساعتين", two hours); "24h" is hours (review 17, I4).
+  const dual = (words) => (new RegExp(`(?:${words})`, 'u').test(value) ? '2' : undefined);
+  const days = unit('days?|ايام|يوم') ?? dual('يومين|يومان');
+  const hours = unit('hours?|hrs?|h(?![\\p{L}])|ساعات|ساعه') ?? dual('ساعتين|ساعتان');
+  const minutes = unit('minutes?|mins?|دقائق|دقيقه') ?? dual('دقيقتين|دقيقتان');
   const toInt = (d) => {
     if (d === undefined) return null;
     const n = Number(String(d).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)));

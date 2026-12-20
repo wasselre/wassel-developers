@@ -363,6 +363,32 @@ test('fix 4: an unknown screen that tells us to wait, with a time, is a limit: t
   }
 });
 
+test('review 17, I4: a wait in other words (a clock time, "tomorrow", "too many attempts" far from its time) is a limit and is kept', async () => {
+  const pages = [
+    [['Too many attempts', 'Try again at 10:42 PM'], 'sms_limited', null],
+    [['Too many attempts', 'Try again after 22:42'], 'sms_limited', null],
+    [['Try again tomorrow'], 'sms_limited', null],
+    [['Too many attempts', 'Please try again tomorrow'], 'sms_limited', null],
+    [['Too many attempts. You can request a new code after 3 hours'], 'sms_limited_wait_3h_0m', { hours: 3, minutes: 0 }],
+    [['Please try again in 24h'], 'sms_limited_wait_24h_0m', { hours: 24, minutes: 0 }],
+    [['حاول مرة أخرى غدًا'], 'sms_limited', null],
+    [['محاولات كثيرة جدًا', 'حاول مرة أخرى الساعة 10:42 م'], 'sms_limited', null],
+    [['يرجى الانتظار ساعتين قبل المحاولة مرة أخرى'], 'sms_limited_wait_2h_0m', { hours: 2, minutes: 0 }],
+  ];
+  for (const [words, reason, wait] of pages) for (const step of ['enter_number', 'type_code']) {
+    const run = await limited(step, [...words.map((text) => say(text)), button('OK')]);
+    assert.deepEqual([run.reason, run.kept, run.asked], [reason, [wait], 0], `${step} ${words.join(' / ')}`);
+    assert.equal(run.device.actions.includes(`tap:${W}odd_button`), false, `${step} ${words.join(' / ')}: OK not pressed`);
+  }
+});
+
+test('review 17, M5: "wait up to 10 minutes for the SMS" is a normal page, no limit', async () => {
+  for (const words of [['Wait up to 10 minutes for the SMS to arrive'], ['Waiting for the SMS. Wait up to 10 minutes'], ['انتظر حتى 10 دقائق لوصول الرسالة']]) {
+    const run = await limited('type_code', [...words.map((text) => say(text)), button('Continue')]);
+    assert.deepEqual([run.reason, run.kept], ['unexpected_screen:asked', []], words.join(' / '));
+  }
+});
+
 test('fix 4: a time that is no waiting time changes nothing, and neither does one in the profile', async () => {
   for (const words of [['Your code is valid for 10 minutes', 'Please enter it again'], ['Enter the code again', 'Valid 10 minutes'], ['This code expires in 10 minutes'], ['Please wait, this can take 5 minutes'], ['Please wait.', 'Setting up. 2 minutes'], ['You have 10 minutes before the code expires'], ['Your code is valid for 10 minutes. Please try again']]) {
     const run = await limited('type_code', [...words.map((text) => say(text)), button('Continue')]);

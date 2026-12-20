@@ -101,14 +101,21 @@ export function refusesCode(nodes) {
 
 /** The steps in which WhatsApp can tell this number to wait. In the profile a time means something else ("24 hours open"). */
 const MAY_WAIT = new Set(['enter_number', 'type_code', 'type_pin', 'resend_code']);
-const TIME = String.raw`\p{Nd}{1,2}\s?(?:days?|hours?|hrs?|minutes?|mins?|ايام|يوم|ساعات|ساعه|دقائق|دقيقه)`;
-// "Please wait, this can take 5 minutes" is no limit; nor does one sentence belong to the next.
-const gap = (length) => String.raw`(?:(?!\btak(?:e|es|ing)\b|يستغرق|تستغرق)[^.!?؟]){0,${length}}?`;
+// "24h" and the Arabic dual ("ساعتين", two hours) are times too (review 17, I4).
+const TIME = String.raw`(?:\p{Nd}{1,2}\s?(?:days?|hours?|hrs?|h(?!\p{L})|minutes?|mins?|ايام|يوم|ساعات|ساعه|دقائق|دقيقه)|يومين|يومان|ساعتين|ساعتان|دقيقتين|دقيقتان)`;
+// A clock time ("at 10:42 PM", "الساعة 10:42") or "tomorrow" after "try again" is a wait without a length (review 17, I4).
+const CLOCK = String.raw`\p{Nd}{1,2}[:٫]\p{Nd}{2}`;
+const AGAIN = String.raw`(?:\bagain\b|\bretry\b|\blater\b|come back|اخري|المحاوله|حاول)`;
+// "Please wait, this can take 5 minutes" is no limit; nor does one sentence belong to the next; nor does "wait up to
+// 10 minutes for the SMS" (review 17, M5), which is how long a code may take.
+const gap = (length, more = '') => String.raw`(?:(?!\btak(?:e|es|ing)\b|يستغرق|تستغرق${more})[^.!?؟]){0,${length}}?`;
 const NAMES_A_WAIT = new RegExp([
-  `(?:\\bwait\\b|انتظ)${gap(40)}${TIME}`,
-  `(?:too (?:many|often)|\\blocked\\b|كثيره)[^]{0,40}?${TIME}`,
+  `(?:\\bwait\\b|انتظ)${gap(40, String.raw`|\bup to\b|حتي`)}${TIME}`,
+  `(?:too (?:many|often)|\\blocked\\b|كثيره)[^]{0,80}?${TIME}`,
   `(?:\\bagain|\\bretry|\\blater|come back|اخري|المحاوله)\\s+(?:in|after|بعد)\\s${gap(15)}${TIME}`,
   `${TIME}${gap(30)}(?:before|until|قبل|حتي)${gap(20)}(?:\\btry|\\brequest|again|محاول|حاول|طلب)`,
+  `${AGAIN}[^.!?؟]{0,25}?(?:\\bat\\b|\\bafter\\b|\\buntil\\b|بعد|الساعه|حتي|في)\\s?${CLOCK}`,
+  `${AGAIN}[^.!?؟]{0,25}?(?:\\btomorrow\\b|غدا)`,
 ].join('|'), 'iu');
 /** Does the page tell us to wait a time it names ("Wait 3 hours", "Too many guesses / 7 hours")? Its texts count together. */
 export function namesAWait(nodes) {

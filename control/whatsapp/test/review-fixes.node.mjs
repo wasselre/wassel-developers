@@ -434,3 +434,17 @@ test('fix 6: the number check in the profile and while linking is answered for t
   }
   assert.deepEqual(held, [true, true]);
 });
+
+// ---- 7. "Property" is a kind of business only where WhatsApp asks for one.
+
+test('fix 7: our trade is pressed only on a page that asks for the kind of business, never on an ad, a chat row or any other page', () => {
+  const rule = (words, label = 'Property', id = 'row_b') => ruleFor([...[words].flat().map((text) => say(text)), button('Shop', 'row_a'), button(label, id)], label, P);
+  for (const words of ['What kind of business do you run?', 'Choose a type of business', 'Business category', 'Business type', 'Select your category of business', 'What type of company is it?', 'ما نوع النشاط؟', 'اختر نوع نشاطك', 'فئة النشاط التجاري']) {
+    for (const label of ['Property', 'Real estate', 'عقارات']) assert.equal(rule(words, label), 'act', words + ': ' + label);
+  }
+  for (const words of ['Something new', 'Choose what to share', 'Boost your business', 'Filters', 'Pick a chat', ['Business type', 'Advertise on Facebook'], ['What kind of business do you run?', 'Promote your page'], ['نوع النشاط', 'أنشئ إعلانًا'], ['Business type', 'SAR 20 will be charged'], ['Business type', 'We will send you a code']]) notPressed([...[words].flat().map((text) => say(text)), button('Property', 'row_b')], 'Property', P);
+  for (const id of ['conversations_row_contact_name', 'contact_row', 'chat_row', 'message_text']) {
+    const nodes = [say('Business type'), button('Property', id)];
+    assert.equal(tapRule({ nodes, selector: selectorOf(nodes[1]), ...P }), 'refuse', id);
+  }
+});

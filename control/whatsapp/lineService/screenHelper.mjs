@@ -144,6 +144,9 @@ const CODE_PAGE = /(?<!(country|area|qr) )\bcodes?\b|\bdigits\b|verif|\botp\b|ر
 
 /** A company of ours, when WhatsApp asks in words nobody knows what kind of business it is. Only in the profile step. */
 const OUR_TRADE = /^(property|real estate|عقار|عقارات)$/i;
+/** The page must ask that; the same word can be an advert, a filter or a chat's name. */
+const ASKS_TRADE = /\b(type|kind|category) of (your )?(business|company)\b|\bbusiness (type|category)\b|(نوع|فئه) (ال)?نشاط/i;
+const tradePage = (list) => list.some((node) => ASKS_TRADE.test(wordsOf(node))) && !list.some((node) => DANGER_LABEL.test(wordsOf(node)));
 
 /**
  * A button the robot's own table presses (recorded by its id or exact words). On a known screen the helper may press it.
@@ -194,7 +197,7 @@ export function tapRule({ step, nodes, selector, known = false, asked = false, n
   if (wayOut || own) return 'act';
   if (!registered || pageDanger(list)) return 'refuse';
   if (beside) return BOX_NEXT.test(label) ? 'act' : 'refuse';
-  if (!known && step === 'set_profile' && OUR_TRADE.test(label)) return 'act';
+  if (!known && step === 'set_profile' && OUR_TRADE.test(label)) return tradePage(list) && !isPrivateRow(selector) ? 'act' : 'refuse';
   return GO_ON.test(label) ? 'act' : 'refuse';
 }
 

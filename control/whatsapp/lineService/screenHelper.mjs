@@ -12,7 +12,9 @@
 //     labelled row WhatsApp reports as not clickable (the ⋮ menu, the verification sheet), as the runner already does;
 //   - the model may ask the robot to type a value the robot holds for this step (number, code, PIN, business name,
 //     pairing code) into a field on the screen; the model never sees the value, and each value is typed once per step;
-//   - a fixed danger list (English and Arabic) is never tapped, whatever the model says;
+//   - a fixed danger list (English and Arabic) is never tapped, whatever the model says, nor the "Yes" of a question
+//     about such a thing;
+//   - what makes WhatsApp send a code or call (asksWhatsApp) is tapped at most once per order, by the runner's rules;
 //   - the model never sees a code, a PIN, a phone number or the company's name: every value the robot holds is masked
 //     literally, and any word with a digit (Latin or Arabic-Indic) is masked; nothing that masking changes is stored;
 //   - at most MAX_DECISIONS decisions per step (learned or model), and at most ORDER_MODEL_CALLS model calls per order;
@@ -43,21 +45,98 @@ const DANGER = [
   /delete/i, /log ?out/i, /sign ?out/i, /change (phone )?number/i, /unlink/i, /remove (account|device)/i,
   /\bpay\b|payment|purchase|\bbuy\b|subscribe|upgrade|premium|verified|meta verified/i,
   /report/i, /\bblock\b/i, /contact us|help center|support/i, /uninstall|reset|erase|wipe|clear (data|chat)/i,
-  /transfer|move (to|from) (another|other) phone/i, /call me|missed call|voice call/i,
+  /transfer|move (to|from) (another|other) phone/i, /(?<![a-z])call(s|ing)?(?![a-z])/i,
+  /(wrong|different|another|other|new|edit|switch) (phone )?number/i, /(switch|add|another) account/i,
   /allow.*(contacts|call|phone|location|camera|microphone)/i, /^allow$/i,
   /share|invite|send to/i, /new (chat|group|broadcast|community)/i, /archive|mute|disappearing/i,
   // Android's permission "allow" buttons, by id and by their other labels.
   /permission_allow|while using the app|only this time/i,
   // The same in Arabic, written in normalised form (see normalise(): no tashkeel or tatweel, ا for أ/إ/آ, ه for ة,
   // ي for ى); labels are normalised before they are matched.
-  /حذف|تسجيل الخروج|خروج|الغاء الربط|فصل الجهاز|تغيير الرقم|ازاله/,
+  /حذف|تسجيل الخروج|خروج|الغاء الربط|فصل الجهاز|(تغيير|تعديل|تبديل) (ال)?رقم|رقم (خاطئ|خطا|اخر|مختلف|جديد)|ازاله|اضافه حساب|تبديل الحساب/,
   /دفع|ادفع|شراء|اشتر|اشتراك|ترقيه|مميز|موثق|توثيق/,
   /ابلاغ|بلاغ|حظر/, /تواصل معنا|اتصل بنا|مركز المساعده|الدعم/, /اعاده تعيين|مسح البيانات|الغاء التثبيت/,
-  /اتصل|مكالمه|اتصال|نقل/, /السماح|سماح|اسمح|اثناء استخدام التطبيق|هذه المره فقط/, /مشاركه|شارك|دعوه|ادع|ارسال الي/,
+  /اتصل|مكالمه|اتصال|نقل/, /(?<!عدم )(?<!ال)سماح|(?<!عدم )السماح|اسمح|اثناء استخدام التطبيق|هذه المره فقط/, /مشاركه|شارك|دعوه|ادع|ارسال الي/,
   /ارشفه|ارشف|كتم|رسائل مؤقته|دردشه جديده|مجموعه جديده/,
 ];
 // Money words that are dangerous only as visible labels: a resource id such as `boost_close` is a Close button.
-const DANGER_LABEL = /advertis|\bboost\b|promot|\borders?\b|اعلان|ترويج|الطلبات/i;
+const DANGER_LABEL = /\b(update|download|install)\b|(?<!\p{L})(تحديث|تنزيل|تثبيت)(?!\p{L})|advertis|\bboost\b|promot|\borders?\b|اعلان|ترويج|الطلبات/iu;
+
+/** Buttons that leave a screen without agreeing to it. Matched on the whole label (normalised) or, without one, on the id. */
+const WAY_OUT = /^(not now|skip|cancel|later|maybe later|no|no,? thanks|close|dismiss|back|navigate up|الغاء|ليس الان|تخطي|لاحقا|لا|لا,? شكرا|لا، شكرا|اغلاق|رجوع)$/i;
+const WAY_OUT_ID = /(close|cancel|skip|dismiss|not_now|decline|back|navigate_up)/i;
+// A question about one of the dangers ("Delete this account?"): its "Yes" or "OK" carries none of the words itself.
+const DANGER_QUESTION = /delete|erase|wipe|log ?out|sign ?out|unlink|uninstall|reset|\bpay\b|purchase|\bbuy\b|subscribe|change (your )?(phone )?number|حذف|مسح|خروج|الغاء (الربط|التثبيت)|دفع|شراء|اشتراك|تغيير (ال)?رقم/i;
+// Words on a button that makes WhatsApp send a code or call, and words of a screen on which any button may do so.
+const REQUEST_LABEL = /(?<![a-z])(re-?send|send|sms|text me)(?![a-z])|(get|request|new|another) (a )?(new )?code|didn.?t (receive|get)|ارسال|ارسل|رساله نصيه|(رمز|كود) (جديد|اخر)|(طلب|اطلب) (ال)?(رمز|كود)|لم (تستلم|تتلق|يصل|تصل)/i;
+const REQUEST_SCREEN = /(?<![a-z])sms(?![a-z])|text message|verification code|[#6]-digit|(send|sent|resend|receive|get|request)[^.]{0,20} code|verify(ing)? (your|another|by|with|automatically)|(missed|voice|phone) call|(your|the) call (list|log|history)|(text|message) (you|a code)(?![a-z])|رساله نصيه|(رمز|كود) (التحقق|التاكيد)|(ارسال|ارسل|سنرسل|نرسل)[^.]{0,20}(رمز|كود)|(التحقق|تاكيد) (من )?رقم|مكالمه/i;
+
+const CALL_WORDS = /(?<![a-z])calls?(?![a-z])|مكالم|اتصال/i;
+
+const labelOf = (node) => normalise(node?.text || node?.contentDesc || '');
+const isWayOut = (node) => (labelOf(node) ? WAY_OUT.test(labelOf(node)) : WAY_OUT_ID.test(String(node?.resourceId ?? '').replace(/^.*:id\//, '')));
+
+/** The screen asks to confirm something dangerous: only its ways out may be tapped. */
+export function asksDanger(nodes) {
+  return (Array.isArray(nodes) ? nodes : []).some((node) => node?.clickable === false && DANGER_QUESTION.test(labelOf(node))
+    && (DIALOG_PART.test(String(node.resourceId ?? '')) || /[?؟]$/.test(labelOf(node)) || /are you sure|هل /i.test(labelOf(node))));
+}
+
+/**
+ * May a tap on the control with this selector make WhatsApp send a code or call? By its own words, or because the screen
+ * speaks of it and the button is not a clear way out ("Continue" on "We'll send you a code", 16 Dec 2026, run 3).
+ */
+export function asksWhatsApp(nodes, selector) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const control = { text: selector?.text ?? '', contentDesc: selector?.contentDesc ?? '', resourceId: selector?.resourceId ?? '' };
+  if (REQUEST_LABEL.test(`${labelOf(control)} | ${control.resourceId.replace(/^.*:id\//, '').replace(/_/g, ' ')}`)) return true;
+  return !isWayOut(control) && list.some((node) => REQUEST_SCREEN.test(labelOf(node)));
+}
+
+/** Which nodes may the phone hit with this selector? DuoPlus taps by the id alone when there is one, else by a part of the text. */
+function hitBy(nodes, selector) {
+  const part = (value, wanted) => String(value ?? '').toLowerCase().includes(String(wanted).toLowerCase());
+  return (Array.isArray(nodes) ? nodes : []).filter((node) => (selector.resourceId ? node.resourceId === selector.resourceId
+    : selector.text ? part(node.text, selector.text) : part(node.contentDesc, selector.contentDesc)));
+}
+
+/** "No" is no way out while a code is waited for ("Did the code arrive?"). */
+const NO = /^(no|no,? thanks|لا|لا[,،]? شكرا)$/i;
+/** Opens the choice of methods and sends nothing (recorded 6 and 16 Dec 2026). */
+const OTHER_WAY = /^(verify|try) another way$|^(التحقق|تحقق|جرب) بطريقه اخري$/i;
+/**
+ * After the number is registered: go on with the profile or the linking. Never while WhatsApp may still send a code: there
+ * even "OK" and "Continue" can be the button that sends it (experiment of 20 Dec 2026, replay/ai-cases.mjs).
+ */
+const GO_ON = /^(ok|okay|got it|حسنا|موافق|فهمت|next|continue|done|save|finish|try again|retry|wait|other|other business|link a device|link with (a )?phone number( instead)?|use (a )?phone number|don.?t allow|التالي|متابعه|استمرار|تم|حفظ|انهاء|حاول مره اخري|انتظار|اخري|ربط جهاز|الربط برقم الهاتف( بدلا من ذلك)?|عدم السماح)$/i;
+
+/**
+ * What the robot does with a tap the helper chose (the AI or a learned rule): 'act', 'request' (this order's first one,
+ * through the runner's request rules) or 'refuse' (a person). Decided here from the screen alone, never from the AI's reason.
+ * Once WhatsApp was asked for a code or call (`asked`), on a screen nobody knows, only a short list of readable, unique and
+ * harmless labels is pressed: a button without a label, a tap by position and any other wording go to a person.
+ */
+export function tapRule({ step, nodes, selector, known = false, asked = false, numberTyped = false }) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const request = asksWhatsApp(list, selector);
+  if (asked || step !== 'enter_number') {
+    if (request) return 'refuse';
+    if (known) return 'act';
+    const label = normalise(selector?.text || selector?.contentDesc || '');
+    if (!label || selector.byPosition || hitBy(list, selector).length !== 1) return 'refuse';
+    const registered = step === 'set_profile' || step === 'link_device';
+    return registered ? (WAY_OUT.test(label) || GO_ON.test(label) ? 'act' : 'refuse') : (WAY_OUT.test(label) && !NO.test(label) ? 'act' : 'refuse');
+  }
+  // Nothing asked yet. The number is in the box: its Next leads to the number check, not yet to a code.
+  if (numberTyped && list.some((node) => /EditText/.test(node.className ?? ''))) return 'act';
+  if (OTHER_WAY.test(normalise(selector?.text))) return 'act';
+  // A call is never this order's request: it needs call permissions, or rings the customer.
+  if (request && list.some((node) => CALL_WORDS.test(labelOf(node)))) return 'refuse';
+  const nameless = !selector?.text && !selector?.contentDesc;
+  if (!request && !(nameless && numberTyped && !known)) return 'act';
+  // This order's first request, and only once its number was typed (before that the screen may be another order's).
+  return numberTyped && !selector.byPosition && hitBy(list, selector).length === 1 ? 'request' : 'refuse';
+}
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -185,7 +264,8 @@ const POSITION_LABEL_MAX = 40;
  * their position, as it does for the ⋮ menu's "Linked devices" row.
  */
 export function candidates(nodes, held = []) {
-  const list = Array.isArray(nodes) ? nodes.filter((node) => node && !isDangerous(node) && !isPrivateRow(node)) : [];
+  const question = asksDanger(nodes);
+  const list = Array.isArray(nodes) ? nodes.filter((node) => node && !isDangerous(node) && !isPrivateRow(node) && (!question || isWayOut(node))) : [];
   const clickable = list.filter((node) => node.clickable !== false && (node.text || node.contentDesc || node.resourceId));
   const taken = new Set(clickable.map((node) => node.text).filter(Boolean));
   const byPosition = list

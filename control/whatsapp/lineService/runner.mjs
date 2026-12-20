@@ -9,7 +9,7 @@
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
-import { fingerprint, waitTime } from './screenHelper.mjs';
+import { fingerprint, tapRule, waitTime } from './screenHelper.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
 const MAX_SAME_SCREEN = 3;
@@ -365,6 +365,8 @@ export async function runStep(device, step, input = {}, {
    * start, once, when index.mjs `clearLeftOver` allows it. Never past a wait or limit, never a registered account.
    */
   const startedHere = () => state.numberTyped || state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
+  /** Was WhatsApp asked for a code or call, by this run or an earlier one of this order? */
+  const startedRequest = () => state.methodChosen || state.smsSent || asked.sms !== null || asked.voice;
   const clearLeftOver = async () => {
     if (state.cleared || typeof input.clearApp !== 'function' || !await input.clearApp()) return false;
     state.cleared = true;
@@ -387,6 +389,16 @@ export async function runStep(device, step, input = {}, {
           // The masked screenshot, taken only if the model is asked (screenshot.mjs); none when it cannot be masked.
           image: typeof device.screenshot === 'function' ? () => device.screenshot(heldValues()) : null,
         });
+        // Between the helper's answer and the phone: our own rule, whatever the AI or a learned rule says.
+        const rule = decision.action === 'tap'
+          ? tapRule({ step, nodes: screen.nodes, selector: decision.selector, known: screen.name !== 'unknown', asked: startedRequest(), numberTyped: state.numberTyped === true }) : null;
+        if (rule === 'refuse') throw new Help('unexpected_screen:tap_not_allowed', screen.name);
+        if (rule === 'request') {
+          await request(screen.nodes, 'send', decision.selector);
+          Object.assign(state, { smsSent: true, methodChosen: true, submitted: true, lastMethod: 'sms' });
+          await device.wait(settleMs);
+          return true;
+        }
         if (decision.action === 'tap') {
           if (decision.selector?.byPosition) {
             if (typeof device.tapAt !== 'function') throw new Help('unexpected_screen:position_tap_unavailable', 'unknown');
@@ -401,7 +413,8 @@ export async function runStep(device, step, input = {}, {
           // "Done" is checked, not trusted: only a real code screen (the code box, or WhatsApp's words for a code already
           // sent) without a Continue/Next counts. Otherwise the robot looks again (each look counts toward the helper's
           // limit) and, after two refusals, a person decides.
-          if (hasNextButton(screen.nodes) || !looksLikeCodeScreen(screen.nodes)) {
+          // Nor does a code screen that was there before this order typed its number (run 2).
+          if (hasNextButton(screen.nodes) || !looksLikeCodeScreen(screen.nodes) || !startedHere()) {
             state.goalRefused = (state.goalRefused ?? 0) + 1;
             if (state.goalRefused > 2) throw new Help(hasNextButton(screen.nodes) ? 'unexpected_screen:goal_with_next_button' : 'unexpected_screen:goal_not_code_screen', screen.name === 'unknown' ? 'unknown' : screen.name);
             await device.wait(settleMs);
@@ -434,6 +447,7 @@ export async function runStep(device, step, input = {}, {
               throw error;
             }
           }
+          if (decision.value === 'phone_number') state.numberTyped = true;
           // Typing changes only the field: nothing to wait for.
           acted = null;
           if (decision.value === 'code') state.codeScreen = 'sms';

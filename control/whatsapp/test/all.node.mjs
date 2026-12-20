@@ -1,3 +1,4 @@
+import './ai-guard.node.mjs';
 import './automation.node.mjs';
 import './caps-database.node.mjs';
 import './dataimpulse.node.mjs';

@@ -227,7 +227,7 @@ test('run 3 (16 Dec): the screen helper may not call "code requested" on a scree
   assert.deepEqual([result.status, result.reason], ['needs_help', 'unexpected_screen:goal_with_next_button']);
   // Without a Continue/Next the helper's "code requested" is still believed.
   const quiet = phone({ odd: { nodes: [unknownWithContinue[0], { text: 'Your code was sent', resourceId: '', contentDesc: '', className: 'TextView', clickable: false, bounds: '' }], on: {} } }, 'odd');
-  const ok = await runStep(quiet, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: helper });
+  const ok = await runStep(quiet, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, screenHelper: helper });
   assert.deepEqual([ok.status, ok.outcome], ['done', 'code_requested']);
 });
 

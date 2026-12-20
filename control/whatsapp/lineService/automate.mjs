@@ -103,6 +103,12 @@ async function stepOrHelp(context, step, input, extra = null) {
   if (result.status === 'needs_help') {
     const moved = wanted ? await wanted.stillWanted() : null;
     if (moved) return { help: { status: moved } };
+    // The gateway may have linked although the phone did not show it (the pairing code is then refused as "already
+    // linked"): the company's own "live" is the proof, so no person is called.
+    if (step === 'link_device' && typeof context.companyState === 'function' && await context.companyState(context.order).catch(() => null) === 'live') {
+      if (typeof context.markLive === 'function') await context.markLive(context.order);
+      return { help: { status: 'live' } };
+    }
     const again = canResume(step, result) && typeof context.saveResume === 'function' ? await context.saveResume(context.order, step, result.reason) : null;
     if (again) return { help: again };
     return { help: await handOver({ ...context, step, result }) };

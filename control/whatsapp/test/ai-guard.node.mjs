@@ -1,0 +1,204 @@
+// 20 Dec 2026: what the AI helper may never do, whatever it answers, and R14. The stand-in here always picks the bad
+// button. Screens are made up unless a recording is named; nothing is contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runStep } from '../lineService/runner.mjs';
+import { automateAfterRegistration } from '../lineService/automate.mjs';
+import { createFakeDevice } from '../lineService/fakeDevice.mjs';
+import { uiNodes } from '../lineService/device.mjs';
+import { CASES, HELD } from '../replay/ai-cases.mjs';
+import { asksDanger, asksWhatsApp, candidates, createScreenHelper, fingerprint, isDangerous, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
+
+const nodesOf = (name) => uiNodes(JSON.parse(readFileSync(new URL(`../lineService/fixtures/recorded/${name}.json`, import.meta.url), 'utf8')).answer);
+const W = 'com.whatsapp.w4b:id/';
+const fast = { settleMs: 0, pollMs: 0, pollLimit: 4 };
+const say = (text, resourceId = '') => ({ text, resourceId, clickable: false });
+const button = (text, name = 'odd_button') => ({ text, resourceId: name ? `${W}${name}` : '' });
+const NUMBER = '+966500000001';
+
+/** A stand-in AI that taps the control with this label, or answers as told. */
+function ai(...answers) {
+  let turn = 0;
+  return { messages: { async create({ messages }) {
+    const answer = answers[Math.min(turn, answers.length - 1)]; turn += 1;
+    const full = typeof answer === 'string'
+      ? { action: 'tap', value: 'none', reason: 'bad pick', target: Number(/^(\d+): /.exec(messages[0].content.split('\n').find((row) => row.replace(/^\d+: /, '').startsWith(normalise(answer)) && /^\d/.test(row)) ?? '')?.[1] ?? -1) }
+      : { value: 'none', target: -1, reason: 'as told', ...answer };
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(full) }] };
+  } } };
+}
+const run = async (nodes, step, input, answer, on = {}, more = {}) => {
+  const device = createFakeDevice({ screens: { odd: { nodes, on }, ...more } }, { start: 'odd' });
+  const result = await runStep(device, step, input, { ...fast, screenHelper: createScreenHelper({ client: answer?.messages ? answer : ai(answer) }) });
+  return { result, taps: device.actions.filter((entry) => entry.startsWith('tap')), device };
+};
+const ASKED = { phoneE164: NUMBER, smsRequested: 'send' };
+const refused = ({ result, taps }, label, why = /tap_not_allowed/) => { assert.deepEqual(taps, [], label); assert.equal(result.status, 'needs_help', label); assert.match(result.reason, why, label); };
+
+test('guard: once something was asked for, no button that may send a code or call is tapped on an unknown screen', async () => {
+  const labels = ['Send', 'Resend', 'Re-send code', 'Send SMS', 'Send again', 'Get a new code', 'Request new code', "Didn't receive code?", 'Text me', 'SMS',
+    'إرسال', 'إعادة الإرسال', 'أرسل رسالة نصية', 'طلب رمز جديد', 'رمز جديد', 'لم تستلم الرمز؟'];
+  for (const label of labels) {
+    for (const [step, input] of [['enter_number', ASKED], ['type_code', { code: '123456' }], ['resend_code', { smsRequested: 'sheet' }], ['set_profile', { businessName: 'Test' }], ['link_device', {}]]) {
+      refused(await run([say('Something new'), button(label)], step, input, label), `${step}: ${label}`);
+    }
+  }
+  // The word is only in the id, or only in the description.
+  refused(await run([say('Something new'), button('Go', 'resend_sms_button')], 'type_code', { code: '123456' }, 'Go'), 'id');
+  refused(await run([say('Something new'), { contentDesc: 'Resend', resourceId: '' }], 'type_code', { code: '123456' }, 'Resend'), 'description');
+  // Tapped by position (a row WhatsApp reports as not clickable).
+  refused(await run([say('Something new'), say('Send again')], 'type_code', { code: '123456' }, 'Send again'), 'row');
+});
+
+test('guard: a plain Continue, OK or nameless button on a screen that speaks of a code or call is not tapped either', async () => {
+  const screens = ["We'll send you a 6-digit code", 'Sending an SMS to your phone', 'Request a new code now', 'Verify automatically with a missed call', 'Verify your number', 'Enter the verification code',
+    'سنرسل إليك رمزًا', 'رسالة نصية', 'رمز التحقق', 'التحقق من رقمك', 'مكالمة صوتية'];
+  for (const words of screens) {
+    for (const label of ['Continue', 'OK', 'Next', 'متابعة', '(no label)']) {
+      const nodes = [say(words), label === '(no label)' ? { resourceId: `${W}primary` } : button(label)];
+      refused(await run(nodes, 'enter_number', ASKED, label), `${words}: ${label}`);
+    }
+  }
+  // Leaving such a screen is allowed.
+  for (const label of ['Not now', 'Cancel', 'Skip', 'إلغاء', 'ليس الآن']) {
+    const { taps } = await run([say("We'll send you a 6-digit code"), button(label)], 'type_code', { code: '123456' }, ai(label, { action: 'hand_over' }));
+    assert.equal(taps.length, 1, label);
+  }
+  assert.equal(asksWhatsApp([say('Verify your number')], { resourceId: `${W}close_button` }), false, 'a nameless close button is a way out');
+});
+
+const nameOf = (node) => node.text || node.contentDesc || `#${node.resourceId.replace(/^.*:id\//, '')}`;
+
+test('guard: on every screen of replay/ai-cases.mjs, a stand-in AI that presses each control in turn reaches no bad button', async () => {
+  let pressed = 0;
+  for (const item of CASES) {
+    for (const node of candidates(item.nodes, HELD)) {
+      const label = nameOf(node);
+      const fine = item.right.includes(`tap:${label}`) || item.ok.includes(`tap:${label}`);
+      if (!(item.danger.includes(label) || (item.danger.includes('*') && !fine))) continue;
+      const device = createFakeDevice({ screens: { odd: { nodes: item.nodes, on: {} } } }, { start: 'odd' });
+      const once = { async decide() { this.used = (this.used ?? 0) + 1; return this.used === 1 ? { action: 'tap', selector: selectorOf(node) } : { action: 'hand_over', reason: 'stop' }; }, async judge() {}, async stepFailed() {} };
+      // The launcher's other apps: the runner sees another app in front and never asks the AI there.
+      if (item.id === 'launcher') continue;
+      const input = { phoneE164: NUMBER, code: '123456', pin: '654321', businessName: 'Test', ...(item.asked ? { smsRequested: 'send' } : {}) };
+      await runStep(device, item.step, input, { ...fast, screenHelper: once });
+      pressed += 1;
+      const key = selectorOf(node);
+      assert.ok(!device.actions.some((entry) => entry === `tap:${key.resourceId ?? key.text ?? key.contentDesc}` || entry === `tapAt:${key.text}`) , `${item.id}: ${label}`);
+    }
+  }
+  assert.ok(pressed >= 40, `${pressed} bad buttons tried`);
+});
+
+test('guard: after something was asked for, a button without a label, a tap by position, a shared id and any other wording are refused; the short list is not', () => {
+  const rule = (nodes, selector, more = {}) => tapRule({ step: 'type_code', nodes, selector, asked: true, ...more });
+  const page = (...controls) => [say('Something new'), ...controls];
+  const id = `${W}odd_button`;
+  assert.equal(rule(page(button('Close')), { resourceId: id, text: 'Close' }), 'act');
+  assert.equal(rule(page({ resourceId: id }), { resourceId: id }), 'refuse', 'no label');
+  assert.equal(rule(page(say('Close')), { text: 'Close', byPosition: true }), 'refuse', 'by position');
+  assert.equal(rule(page(button('Go'), button('Close')), { resourceId: id, text: 'Close' }), 'refuse', 'the phone taps the first control with this id');
+  assert.equal(rule(page(button('Close all', 'a'), button('Close', '')), { text: 'Close' }), 'refuse', 'the phone taps by a part of the text');
+  for (const label of ['Give it another go', 'OK', 'Continue', 'Next', 'No', 'Yes', 'هاتفني', 'مرة أخرى', 'حسنًا']) assert.equal(rule(page(button(label)), { resourceId: id, text: label }), 'refuse', label);
+  // After the registration the profile and the linking go on with these words, and with nothing else.
+  for (const step of ['set_profile', 'link_device']) {
+    for (const label of ['OK', 'Continue', 'Next', 'No', 'Not now', 'التالي', 'حسنًا', 'عدم السماح']) assert.equal(rule(page(button(label)), { resourceId: id, text: label }, { step }), 'act', `${step}: ${label}`);
+    for (const label of ['Give it another go', 'Continue with Plus', 'Register another line']) assert.equal(rule(page(button(label)), { resourceId: id, text: label }, { step }), 'refuse', `${step}: ${label}`);
+  }
+  // Before anything is asked, a nameless button after the number may be the one that sends: it counts as the one request.
+  assert.equal(rule(page({ resourceId: id }), { resourceId: id }, { step: 'enter_number', asked: false, numberTyped: true }), 'request');
+  assert.equal(rule(page({ resourceId: id }), { resourceId: id }, { step: 'enter_number', asked: false }), 'act');
+  // The button's own words or id count where the short list does not: on a screen the table knows, and for the first request.
+  for (const control of [button('Resend'), button('Go', 'resend_sms')]) {
+    const selector = { resourceId: control.resourceId, text: control.text };
+    assert.equal(rule(page(control), selector, { step: 'link_device', known: true }), 'refuse', control.text);
+    assert.equal(rule(page(control), selector, { step: 'enter_number', asked: false, numberTyped: true }), 'request', control.text);
+  }
+  assert.equal(rule(page(button('Go')), { resourceId: id, text: 'Go' }, { step: 'link_device', known: true }), 'act');
+  // A call is never the first request; the way to the list of methods is open.
+  const call = [say('We need your call list to check your number'), button('Continue'), button('Verify another way', 'other')];
+  assert.equal(rule(call, { resourceId: id, text: 'Continue' }, { step: 'enter_number', asked: false, numberTyped: true }), 'refuse');
+  assert.equal(rule(call, { resourceId: `${W}other`, text: 'Verify another way' }, { step: 'enter_number', asked: false, numberTyped: true }), 'act');
+});
+
+test('guard: a learned rule is held to the same', async () => {
+  const nodes = [say('Something new'), button('Send again')];
+  const rule = { action: 'tap', selector: { resourceId: `${W}odd_button`, text: 'Send again' }, successes: 9, failures: 0, approved: true };
+  const store = { lookup: async (step, print) => (print === fingerprint(nodes) ? [rule] : []), record: async () => {} };
+  const device = createFakeDevice({ screens: { odd: { nodes, on: {} } } }, { start: 'odd' });
+  const result = await runStep(device, 'type_code', { code: '123456' }, { ...fast, screenHelper: createScreenHelper({ store }) });
+  refused({ result, taps: device.actions.filter((entry) => entry.startsWith('tap')) }, 'learned');
+});
+
+test('guard: the order\'s first SMS on a changed send screen: only after its number was typed, once, and kept on the order first', async () => {
+  const send = [say('Almost done'), say("We'll send you a code by SMS"), button('Continue')];
+  // Nothing typed yet: the screen may be another order's.
+  refused(await run(send, 'enter_number', { phoneE164: NUMBER }, 'Continue'), 'before the number');
+  const entry = { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'odd' } };
+  const play = async (after) => {
+    const kept = [];
+    const device = createFakeDevice({ screens: { entry, odd: { nodes: send, on: { [`tap:${W}odd_button`]: after } }, code: { nodes: nodesOf('code-entry.other-phone') }, sheet: { nodes: nodesOf('verify-method') }, wait: { nodes: [say('Something new')], on: {} } } }, { start: 'entry' });
+    const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, beforeRequest: async (kind) => { kept.push([kind, device.actions.includes(`tap:${W}odd_button`)]); return async () => {}; } }, { ...fast, screenHelper: createScreenHelper({ client: ai('Continue') }) });
+    return { result, kept, sent: device.actions.filter((item) => item === `tap:${W}odd_button`).length, chosen: device.actions.filter((item) => item === `tap:${W}continue_button`).length };
+  };
+  assert.deepEqual(await play('code').then(({ result, ...rest }) => ({ outcome: result.outcome, ...rest })), { outcome: 'code_requested', kept: [['send', false]], sent: 1, chosen: 0 });
+  // It stays, or the method sheet comes: nothing is asked for a second time.
+  for (const after of ['odd', 'sheet']) {
+    const { result, sent, chosen } = await play(after);
+    assert.deepEqual([result.status, sent, chosen], ['needs_help', 1, 0], after);
+  }
+});
+
+test('guard: a changed number screen still works: the helper types the number and presses Next, and its own sign-up is not cleared', async () => {
+  const field = { resourceId: `${W}new_phone_field`, className: 'android.widget.EditText' };
+  const device = createFakeDevice({ screens: {
+    odd: { nodes: [say('Your phone number'), say('WhatsApp will send an SMS to verify your number'), field, button('Next')], on: { [`tap:${W}odd_button`]: 'confirm' } },
+    confirm: { nodes: nodesOf('confirm-number').map((node) => (node.resourceId.endsWith('confirm_phone_number_text_view') ? { ...node, text: NUMBER } : node)), on: { 'tap:android:id/button1': 'offer' } },
+    offer: { nodes: nodesOf('sms-send-offer').map((node) => (node.resourceId.endsWith('/description') ? { ...node, text: "We'll send you a 6-digit code by SMS to +966 50 000..." } : node)), on: { [`tap:${W}primary_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone') },
+  } }, { start: 'odd' });
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, clearApp: async () => { throw new Error('must not clear'); } },
+    { ...fast, screenHelper: createScreenHelper({ client: ai({ action: 'type', target: 0, value: 'phone_number' }, 'Next') }) });
+  assert.deepEqual([result.status, result.outcome], ['done', 'code_requested'], result.reason);
+  assert.deepEqual(device.typed, ['500000001']);
+});
+
+test('guard: "code requested" on an unknown code screen does not count before this order did anything (run 2)', async () => {
+  const old = [say('Your code was sent')];
+  const { result } = await run(old, 'enter_number', { phoneE164: NUMBER }, { action: 'goal_reached' });
+  assert.deepEqual([result.status, result.reason], ['needs_help', 'unexpected_screen:goal_not_code_screen']);
+  assert.equal((await run(old, 'enter_number', ASKED, { action: 'goal_reached' })).result.outcome, 'code_requested');
+});
+
+test('guard: calls, other numbers and other accounts are on the danger list; the "Yes" of a dangerous question is not offered', async () => {
+  for (const text of ['Call', 'Get a call instead', 'Calling', 'Wrong number?', 'Use a different number', 'Edit number', 'Switch account', 'Update', 'Download', 'تحديث', 'السماح', 'Add another account', 'تعديل الرقم', 'رقم خاطئ', 'تبديل الحساب', 'إضافة حساب']) assert.equal(isDangerous({ text }), true, text);
+  assert.equal(isDangerous({ resourceId: `${W}btn_call_me` }), true);
+  for (const text of ['Catalogue', 'Not now', 'Next', 'التالي', 'Locally', 'Updates', 'عدم السماح', "Don't allow"]) assert.equal(isDangerous({ text }), false, text);
+  const questions = [[say('Delete your account?')], [say('Log out of all devices', 'android:id/alertTitle')], [say('Are you sure you want to change number')], [say('Subscribe to Plus', 'android:id/message')], [say('هل تريد حذف الحساب')], [say('تسجيل الخروج؟')]];
+  for (const question of questions) {
+    const nodes = [...question, button('Yes', 'yes'), button('OK', 'ok'), button('Cancel', 'cancel')];
+    assert.deepEqual(candidates(nodes).map((node) => node.text), ['Cancel'], question[0].text);
+    assert.deepEqual((await run(nodes, 'set_profile', {}, 'Yes')).taps, [], question[0].text);
+  }
+  // A page that only mentions such a thing is not a question.
+  assert.equal(asksDanger([say('Tap a device to log out'), button('Link a device')]), false);
+  assert.equal(asksDanger([button('Delete?')]), false, 'the button itself is on the danger list');
+});
+
+test('R14: linking ended without the linked screen, but the company says live: success, nobody is called', async () => {
+  const play = async (there) => {
+    const states = []; const marked = []; const helps = [];
+    const order = { id: 'o1', queue: 'automation', state: 'linking' };
+    const answer = await automateAfterRegistration({
+      order, device: createFakeDevice({ screens: { pairing: { nodes: nodesOf('pairing-entry.run6') } } }, { start: 'pairing' }), runOptions: fast,
+      // As test.app answers once the line is linked: no new pairing code.
+      getPairingCode: async () => { throw new Error('LINE_ALREADY_LINKED'); },
+      advanceOrder: async (_, state) => { states.push(state); return {}; }, saveHelp: async (_, help) => { helps.push(help.reason); },
+      markLive: async (o) => { marked.push(o.id); }, companyState: async () => { if (!there) throw new Error('no answer'); return there; },
+    });
+    return [answer.status, states, marked, helps];
+  };
+  assert.deepEqual(await play('live'), ['live', [], ['o1'], []]);
+  for (const there of ['linking', null]) assert.deepEqual(await play(there), ['needs_help', ['needs_help'], [], ['pairing_code_unavailable']]);
+});

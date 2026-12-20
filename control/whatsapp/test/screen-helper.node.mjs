@@ -102,7 +102,7 @@ test('a rule that is not trusted yet (1 success, or any failure) still asks the 
 
 test('a tap that leaves the robot on the same screen is remembered as a failure', async () => {
   const store = memoryStore();
-  const model = fakeModel({ pick: 'Try it' });
+  const model = fakeModel({ pick: 'Not now' });
   const device = phone({ promo: { nodes: promoNodes, on: {} } }, 'promo');
   const result = await runStep(device, 'set_profile', {}, { ...fast, screenHelper: createScreenHelper({ store, client: model }) });
   assert.equal(result.status, 'needs_help');
@@ -273,7 +273,7 @@ test('a new code screen: the model says the number step reached its goal, then a
     done: { nodes: [{ text: 'Restore backup' }, { text: 'Skip' }, { text: 'Restore' }], on: {} },
   } });
   const numberModel = scriptedModel([{ action: 'goal_reached', target: -1, reason: 'code screen' }]);
-  const first = await runStep(device, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, screenHelper: createScreenHelper({ client: numberModel }) });
+  const first = await runStep(device, 'enter_number', { phoneE164: '+966551234567', smsRequested: 'send' }, { ...fast, screenHelper: createScreenHelper({ client: numberModel }) });
   assert.equal(first.status, 'done');
   assert.equal(first.outcome, 'code_requested');
   const codeModel = scriptedModel([{ action: 'type', target: 0, value: 'code', reason: 'the code field' }]);

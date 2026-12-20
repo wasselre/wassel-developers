@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runStep, showsLongNumber } from '../lineService/runner.mjs';
-import { automateNumber, automateSecret } from '../lineService/automate.mjs';
+import { refusesCode, runStep, showsLongNumber } from '../lineService/runner.mjs';
+import { automateAfterRegistration, automateNumber, automateSecret } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { candidates, createScreenHelper, isDangerous, masked, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
@@ -393,4 +393,44 @@ test('fix 4: a limit met while the code or PIN is typed is kept on the order too
     assert.equal(typeof order.automation.limited_at, 'string', action);
     assert.ok(Date.parse(order.automation.wait_until) > Date.now() + 22 * 3_600_000, action);
   }
+});
+
+// ---- 5. "This code was refused" is only believed from words that say so, and never beside a time, a block or a count.
+
+test('fix 5: a message that does not refuse the code, or says more than that, is not "wrong code"', async () => {
+  const message = (...texts) => [...texts.map((text) => say(text, 'android:id/message')), button('OK', 'android:id/button1')];
+  for (const text of ['The code is correct', 'Your code is valid for 10 minutes', 'The code is right, please hold on', 'That code was valid', 'The code you entered is correct', 'الرمز صحيح']) assert.equal(refusesCode(message(text)), false, text);
+  for (const text of ["That code isn't right", 'That code is not correct', "The code doesn’t match", 'The code did not work', 'The code you entered was invalid', 'This code is wrong', 'The code wasn’t valid', 'Invalid code', 'رمز خاطئ', 'الرمز الذي أدخلته غير صالح']) assert.equal(refusesCode(message(text)), true, text);
+  for (const more of ['Please wait', 'Come back in 2 hours', 'One hour left', 'In 10 minutes it changes', 'Your number is blocked', '2 attempts left', 'One more attempt', '2 tries left', 'It has expired', 'It expires soon', "You can't use it any more", 'It works no more, not anymore', 'Scan the QR instead',
+    'انتظر قليلًا', 'بعد ساعتين', 'بعد 10 دقائق', 'تم حظر رقمك', 'بقيت محاولتان', 'انتهت صلاحيته']) {
+    assert.equal(refusesCode(message("That code didn't work", more)), false, more);
+    assert.equal(refusesCode(message("That code didn't work. " + more)), false, more);
+  }
+  // The order: no wrong code is counted, the customer is not asked again; a person looks.
+  const device = createFakeDevice({ screens: { code: s('code-entry.other-phone', { type: 'said' }), said: { nodes: message("That code didn't work", 'Your number is blocked'), on: {} } } }, { start: 'code' });
+  const result = await runStep(device, 'type_code', { code: '123456' }, fast);
+  assert.deepEqual([result.reason, tapsOf(device).filter((entry) => /button1/.test(entry))], ['unexpected_screen', []]);
+});
+
+// ---- 6. "Is this the correct number?" after the registration: Yes only for exactly this order's number.
+
+test('fix 6: the number check in the profile and while linking is answered for this number only; the number is masked there too', async () => {
+  for (const [step, back] of [['set_profile', 'home'], ['link_device', 'linked']]) {
+    for (const [number, phoneE164, yes] of [['+966 50 000 0001', NUMBER, true], ['+966 50 000 0009', NUMBER, false], ['+971 50 000 0001', NUMBER, false], ['+966 50 000 00...', NUMBER, false], ['', NUMBER, false], ['+966 50 000 0001', undefined, false], ['undefined', undefined, false]]) {
+      const device = createFakeDevice({ screens: { check: shows('confirm-number', number, { 'tap:android:id/button1': back }), home: s('home.run6'), linked: s('linked-devices.run6') } }, { start: 'check' });
+      const result = await runStep(device, step, { phoneE164, businessName: 'Test' }, { ...fast, maxActions: 3 });
+      assert.equal(device.actions.includes('tap:android:id/button1'), yes, `${step} ${number}`);
+      if (!yes) assert.equal(result.reason, 'number_mismatch', `${step} ${number}`);
+    }
+  }
+  // The steps get the number from the order, and the helper's held values name it.
+  const held = [];
+  const order = { id: 'o1', phone: 'p1', phone_e164: NUMBER, queue: 'automation', state: 'registered', automation: {} };
+  const odd = { nodes: [say('Something new'), button('Not now')], on: {} };
+  for (const state of ['registered', 'linking']) {
+    const device = createFakeDevice({ screens: { odd } }, { start: 'odd' });
+    await automateAfterRegistration({ order: { ...order, state }, device, profile: { businessName: 'Test' }, getPairingCode: async () => 'ABCD-1234', advanceOrder: async () => ({}), saveHelp: async () => {},
+      runOptions: { ...fast, screenHelper: { async decide(input) { held.push(input.held.includes(NUMBER)); return { action: 'hand_over', reason: 'stop' }; }, async judge() {}, async stepFailed() {} } } });
+  }
+  assert.deepEqual(held, [true, true]);
 });

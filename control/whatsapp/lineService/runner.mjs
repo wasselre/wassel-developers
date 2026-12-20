@@ -557,6 +557,11 @@ export async function runStep(device, step, input = {}, {
     phone && `+${phone.countryCode}${phone.national}`, phone && `${phone.countryCode}${phone.national}`, phone?.national,
     code, pin, input.businessName, state.pairing, ...orderHeld,
   ].filter(Boolean);
+  /** The number check after the registration: Yes to exactly this order's number, anything else is a person's. */
+  const sayYes = async (screen) => {
+    if (!phone || !confirmShows(screen.nodes, phone)) throw new Help('number_mismatch', screen.name);
+    await tap(screen.nodes, CONTROLS.dialogOk);
+  };
   const helperAct = async (screen) => {
         if (step === 'enter_number' && !state.confirmed && !startedRequest() && showsLongNumber(screen.nodes)) throw new Help('number_not_confirmed', screen.name);
         const decision = await screenHelper.decide({
@@ -647,7 +652,7 @@ export async function runStep(device, step, input = {}, {
     if (step === 'enter_number') {
       phone = splitE164(input.phoneE164);
       if (!phone) throw new Help('unsupported_country_code', null);
-    }
+    } else if (input.phoneE164) phone = splitE164(input.phoneE164);
     code = step === 'type_code' && !typedBefore ? digitsOnly(input.code, 6) : null;
     pin = step === 'type_pin' && !typedBefore ? digitsOnly(input.pin, 6) : null;
 
@@ -939,7 +944,7 @@ export async function runStep(device, step, input = {}, {
         if (visits > (screen.name === 'business_details' ? CATEGORY_TURNS : MAX_SAME_SCREEN)) throw new Help('stuck', screen.name);
         if (screen.name === 'allow_access') { await tap(screen.nodes, CONTROLS.permissionsSkip, CONTROLS.skip); continue; }
         if (screen.name === 'restore_backup') { await tap(screen.nodes, CONTROLS.restoreCancel, CONTROLS.skip); continue; }
-        if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+        if (screen.name === 'confirm_number') { await sayYes(screen); continue; }
         if (screen.name === 'profile') {
           const name = String(input.businessName ?? '').trim().slice(0, 25);
           const field = [CONTROLS.businessNameField, CONTROLS.businessName].find((selector) => hasControl(screen.nodes, selector));
@@ -1010,7 +1015,7 @@ export async function runStep(device, step, input = {}, {
           await tap(screen.nodes, CONTROLS.cameraNotNow, CONTROLS.notNow);
           continue;
         }
-        if (screen.name === 'confirm_number') { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+        if (screen.name === 'confirm_number') { await sayYes(screen); continue; }
         if (screen.name === 'device_name') {
           // The name is optional: Save with the field as it is; when that led nowhere twice, back.
           if (visits <= 2) await tap(screen.nodes, CONTROLS.saveDeviceName);

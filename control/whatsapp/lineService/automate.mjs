@@ -272,11 +272,11 @@ export async function automateAfterRegistration(context) {
   // `linking` has its profile.
   if (order.state !== 'linking') {
     if (order.state !== 'registered') await advanceOrder(order, 'registered', {});
-    const profileStep = await stepOrHelp(context, 'set_profile', { businessName: profile?.businessName });
+    const profileStep = await stepOrHelp(context, 'set_profile', { phoneE164: order.phone_e164, businessName: profile?.businessName });
     if (profileStep.help) return profileStep.help;
     await advanceOrder(order, 'linking', {});
   }
-  const link = await stepOrHelp(context, 'link_device', { getPairingCode: () => getPairingCode(order), ...secretInput(context, 'pairing'), ...secondInput(context) });
+  const link = await stepOrHelp(context, 'link_device', { phoneE164: order.phone_e164, getPairingCode: () => getPairingCode(order), ...secretInput(context, 'pairing'), ...secondInput(context) });
   if (link.help) return link.help;
   if (link.result.outcome === 'banned') {
     await advanceOrder(order, 'number_banned', { reason: 'number_banned' });

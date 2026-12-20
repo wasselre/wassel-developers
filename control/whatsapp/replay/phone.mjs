@@ -84,6 +84,7 @@ const TAPS = {
  *   mangle      the phone drops the last digit of the typed number (this many times)
  *   sms         'code' | 'failed' | 'wait' | 'blocked' | 'none' what Continue on the send screen leads to
  *   voice       'code' | 'missing' (not on the sheet) | 'wait' (its row says try again later) | 'refused'
+ *   sheetAfterCode  the method sheet behind "Didn't receive code?" ('sheet' = it offers an SMS again)
  *   otherWay    false: the wait screen has no "Try another way"
  *   smsDelayMs  how long the SMS takes; `codes`: what each typed code leads to
  *   appDies     { after: screen, to: 'launcher'|'anr' } once
@@ -219,7 +220,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     if (screen === 'sms_failed' || screen === 'wait_limit') { if (control.id === OK) go(s.sheetAfterLimit ?? 'sheet_used'); return; }
     if (screen === 'code') {
       if (control.id === `${W}verify_sms_code_input`) focus = control.id;
-      if (control.id === `${W}fallback_methods_entry_button`) go(smsUsed || codeSent ? 'sheet_used' : 'sheet');
+      if (control.id === `${W}fallback_methods_entry_button`) go(s.sheetAfterCode ?? (smsUsed || codeSent ? 'sheet_used' : 'sheet'));
       return;
     }
     if (screen === 'code_wrong') { if (control.id === OK) go('code'); return; }

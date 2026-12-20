@@ -309,8 +309,10 @@ export async function runStep(device, step, input = {}, {
       return;
     }
     let row = smsRow(screen.nodes);
-    // No SMS came (the `nocode` timer, company's call fallback on): the one new request is a voice call when offered.
+    // No SMS came (the `nocode` timer, company's call fallback on): one voice call when WhatsApp offers it, else the order
+    // stops (Saad, 20 Dec 2026). Never a second SMS, whatever the sheet offers.
     if (preferCall && callFallback && !asked.voice && voiceRow(screen.nodes) && methodOffered(screen.nodes, VOICE_ROW)) row = voiceRow(screen.nodes);
+    else if (preferCall && row && smsOffered(screen.nodes)) throw new Help('voice_call_not_offered', screen.name);
     else if (!row || !smsOffered(screen.nodes)) {
       // WhatsApp will not send an SMS now ("Try again in …"). Only when the company switched it on
       // (line_service_settings.verification.call_fallback, off by default) the code comes by one voice call instead;
@@ -572,11 +574,15 @@ export async function runStep(device, step, input = {}, {
       }
 
       if (step === 'resend_code') {
-        if (screen.name === 'code_entry' && state.submitted) return { status: 'done', outcome: 'code_requested', trace };
+        // A resumed voice-call run whose call was asked for already: only looked at, never asked again.
+        const called = preferCall && earlier.voice;
+        if (screen.name === 'code_entry' && (state.submitted || called)) return { status: 'done', outcome: 'code_requested', trace };
+        if (called && ['verify_method', 'sms_send_offer', 'code_expired'].includes(screen.name)) { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'code_entry' || screen.name === 'code_expired') {
           // The old "Resend SMS" link sends at once; the recorded "Didn't receive code?" opens the method sheet.
-          if (hasControl(screen.nodes, CONTROLS.resendSms)) {
+          if (preferCall && !hasControl(screen.nodes, CONTROLS.codeHelp)) throw new Help('voice_call_not_offered', screen.name);
+          if (!preferCall && hasControl(screen.nodes, CONTROLS.resendSms)) {
             await request(screen.nodes, null, CONTROLS.resendSms);
             state.submitted = true;
           } else {
@@ -592,14 +598,16 @@ export async function runStep(device, step, input = {}, {
           continue;
         }
         if (screen.name === 'sms_send_offer') {
-          // The SMS was never sent (run 3, 16 Dec 2026). With the call fallback the no-code resend goes to the method
-          // sheet ("Verify another way" → Voice call), once; otherwise Continue sends the SMS now.
+          // The no-code run goes to the method sheet ("Verify another way" → Voice call); it never presses Continue, which
+          // sends an SMS. After an expired code Continue sends the new one.
           if (state.voiceConfirm) { state.voiceConfirm = false; await request(screen.nodes, null, CONTROLS.sendSms); continue; }
           if (state.submitted) { await poll(); continue; }
           // After "Try another way" only a voice call's confirm may be pressed here too, never a new SMS.
           if (state.preferVoice && state.lastMethod !== 'voice') throw new Help(limitedReason(), screen.name);
-          if (preferCall && callFallback && hasControl(screen.nodes, CONTROLS.sendOtherWay)) await tap(screen.nodes, CONTROLS.sendOtherWay);
-          else { await request(screen.nodes, null, CONTROLS.sendSms); state.submitted = true; }
+          if (preferCall) {
+            if (!hasControl(screen.nodes, CONTROLS.sendOtherWay)) throw new Help('voice_call_not_offered', screen.name);
+            await tap(screen.nodes, CONTROLS.sendOtherWay);
+          } else { await request(screen.nodes, null, CONTROLS.sendSms); state.submitted = true; }
           continue;
         }
         throw new Help('unexpected_screen', screen.name);

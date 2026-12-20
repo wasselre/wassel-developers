@@ -255,6 +255,48 @@ test('R7: a number check without Edit, or one that never goes away, goes to a pe
   assert.deepEqual([noEdit.actions.includes(YES), asked], [false, []]);
 });
 
+// ---------------------------------------------------------------- no code came: one voice call, or stop (Saad, 20 Dec 2026)
+
+const CONTINUES = (entry) => [`tap:${W}continue_button`, `tap:${W}primary_button`, 'tap:Resend SMS', 'tap:Receive SMS', 'tap:Voice call'].includes(entry);
+const noCode = (device, input = {}) => runStep(device, 'resend_code', { smsRequested: 'send', ...input }, { ...fast, preferCall: true, callFallback: true });
+const withoutVoice = (name) => { const nodes = nodesOf(name); const at = nodes.findIndex((node) => node.text === 'Voice call'); return [...nodes.slice(0, at), ...nodes.slice(at + 2)]; };
+const voiceWaits = (name) => { const nodes = nodesOf(name); const at = nodes.findIndex((node) => node.text === 'Voice call'); return nodes.map((node, index) => (index === at + 1 ? { ...node, text: 'Try again in 2 hours' } : node)); };
+
+test('no code came and no voice call is offered: the run stops; it never asks for a second SMS, whatever WhatsApp offers', async () => {
+  const oldLink = [{ text: 'Enter 6-digit code' }, { text: 'Resend SMS' }];
+  for (const [why, screens, start, reason] of [
+    ['no voice row, SMS offered', { sheet: { nodes: withoutVoice('verify-method') } }, 'sheet', 'voice_call_not_offered'],
+    ['the voice row has to wait, SMS offered', { sheet: { nodes: voiceWaits('verify-method') } }, 'sheet', 'voice_call_not_offered'],
+    ['neither is offered', { sheet: { nodes: withoutVoice('verify-method.sms-used') } }, 'sheet', 'sms_limited_wait_24h_0m'],
+    ['the send screen without another way', { offer: { nodes: nodesOf('sms-send-offer').filter((node) => !node.resourceId.endsWith('secondary_button')) } }, 'offer', 'voice_call_not_offered'],
+    ['the old "Resend SMS" link only', { code: { nodes: oldLink } }, 'code', 'voice_call_not_offered'],
+  ]) {
+    const device = createFakeDevice({ screens }, { start });
+    const result = await noCode(device);
+    assert.deepEqual([result.status, result.reason], ['needs_help', reason], why);
+    assert.deepEqual(device.actions.filter(CONTINUES), [], why);
+  }
+});
+
+test('no code came, the voice call is offered: one call; a resumed run whose call was asked for only looks', async () => {
+  const screens = {
+    offer: s('sms-send-offer', { [`tap:${W}secondary_button`]: 'sheet' }),
+    old: { nodes: [{ text: 'Enter 6-digit code' }, { text: 'Resend SMS' }, ...nodesOf('code-entry.other-phone').filter((node) => node.resourceId.endsWith('fallback_methods_entry_button'))], on: { [`tap:${W}fallback_methods_entry_button`]: 'sheet' } },
+    sheet: s('verify-method', { [`tap:${W}continue_button`]: 'code' }), code: s('code-entry.other-phone'),
+  };
+  for (const start of ['offer', 'old', 'sheet']) {
+    const device = createFakeDevice({ screens }, { start });
+    assert.equal((await noCode(device)).outcome, 'code_requested', start);
+    assert.deepEqual(device.actions.filter(CONTINUES), ['tap:Voice call', `tap:${W}continue_button`], start);
+  }
+  for (const [start, want] of [['code', 'code_requested'], ['sheet', 'no_answer_from_whatsapp'], ['offer', 'no_answer_from_whatsapp']]) {
+    const device = createFakeDevice({ screens }, { start });
+    const result = await noCode(device, { voiceRequested: true });
+    assert.equal(result.outcome ?? result.reason, want, start);
+    assert.deepEqual(device.actions.filter((entry) => entry.startsWith('tap')), [], start);
+  }
+});
+
 // ---------------------------------------------------------------- the company's callback
 
 const order = { id: 'c0000000-0000-4000-8000-000000000001', company_order_id: '11111111-1111-4111-8111-111111111111', company: 'alpha', queue: 'automation', phone_e164: '+966500000001', state: 'phone_ready', callback_origin: 'https://alpha.example.test', callback_key_secret_name: 'line_service/alpha' };

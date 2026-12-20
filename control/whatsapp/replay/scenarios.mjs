@@ -89,6 +89,12 @@ export const EXTRA = [
   { name: 'wait shown, the voice call has its own wait', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', voice: 'wait' },
   { name: 'wait shown, then WhatsApp refuses the voice call too', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', voice: 'refused' },
   { name: 'wait shown without "Try another way"', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', otherWay: false },
+  // Saad, 20 Dec 2026: no SMS came and no voice call is offered = stop, although the sheet offers a new SMS.
+  ...['missing', 'wait'].flatMap((voice) => ['sheet', 'sheet_used'].map((sheetAfterCode) => ({
+    name: `no code for 10 min, voice call ${voice === 'missing' ? 'not on the sheet' : 'has to wait'}, a new SMS ${sheetAfterCode === 'sheet' ? 'is offered' : 'has to wait too'}`,
+    group: 'voice', from: 'rule', want: sheetAfterCode === 'sheet' ? /resend_code:voice_call_not_offered/ : /resend_code:sms_limited_wait_24h_0m/, opMs: RUN4, customerSilent: true, voice, sheetAfterCode, limitMs: 2_400_000,
+  }))),
+  { name: 'no code for 10 min, the voice call is offered: one call', group: 'voice', from: 'rule', want: 'waiting', opMs: RUN4, customerSilent: true, sheetAfterCode: 'sheet', limitMs: 2_400_000, calls: 1 },
   { name: 'no code 10 min after the voice call: no second call', group: 'voice', from: 'rule', want: 'waiting', opMs: RUN4, sms: 'wait', customerSilent: true, limitMs: 2_400_000 },
   { name: 'the worker is killed right after the voice call was asked for', group: 'voice', from: 'rule', want: 'live', opMs: RUN4, workerAgeAtCode: 0, sms: 'wait', voiceOk: true, killOn: { event: 'voice', afterMs: 500 } },
   { name: 'the worker is killed right after the SMS was asked for', group: 'voice', from: 'rule', want: 'live', opMs: RUN4, workerAgeAtCode: 0, killOn: { event: 'sms', afterMs: 500 } },
@@ -143,7 +149,7 @@ export function passed(result, scenario) {
   // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
   // longer than the voice-call timer on purpose.
   if (scenario.noActions && result.actions.length + result.counts.cleared > 0) return false;
-  if (scenario.want === 'waiting') return result.state === 'waiting_for_code';
+  if (scenario.want === 'waiting') return result.state === 'waiting_for_code' && (scenario.calls === undefined || result.counts.voiceTaps === scenario.calls);
   if (scenario.want === 'live') return result.state === 'live' && (result.counts.voiceTaps === 0 || scenario.voiceOk === true);
   // Cancelled: a few actions already on their way are normal; after that the phone is left alone.
   if (scenario.want === 'cancelled') return result.state === 'cancelled' && (result.counts.actionsAfterCancel <= 3 || scenario.cancelLate === true);

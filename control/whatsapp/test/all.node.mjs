@@ -21,6 +21,7 @@ import './robot-alone.node.mjs';
 import './robot-recovery.node.mjs';
 import './replay.node.mjs';
 import './second-press.node.mjs';
+import './review-fixes.node.mjs';
 import './screen-helper.node.mjs';
 import './keepalive.node.mjs';
 import './keepalive-database.node.mjs';

@@ -510,6 +510,7 @@ export function trusted(rule) {
  *        | { action: 'back' } | { action: 'wait' } | { action: 'goal_reached' } | { action: 'hand_over', reason }
  *   A selector with `byPosition: true` is tapped by position (device.tapAt). `held` lists the values the robot holds.
  *   judge(nextNodes)  -> records success (the screen changed) or failure (it did not), for taps only
+ *   forget()          -> the last answer was not carried out
  *   stepFailed()      -> the step ended with a person: this step's recorded successes become failures
  */
 export function createScreenHelper({ store = null, client = null, model = DEFAULT_MODEL, budget = null, log = () => {} } = {}) {
@@ -608,6 +609,9 @@ export function createScreenHelper({ store = null, client = null, model = DEFAUL
       if (changed) succeeded.push(row);
       await remember(row, changed ? 'success' : 'failure');
     },
+
+    /** The last answer was not carried out (the screen had changed): there is nothing to judge or learn from it. */
+    forget() { pending = null; },
 
     /** The step ended with a person: the taps that "moved it forward" in this step led to a dead end. */
     async stepFailed() {

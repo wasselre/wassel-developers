@@ -634,6 +634,8 @@ export async function runStep(device, step, input = {}, {
         }
         // Asked for already in an earlier run of this order, and the sheet is still up: whether it worked is unknown.
         if (screen.name === 'verify_method' && earlier.sms && !state.preferVoice) { await poll(); continue; }
+        // The answer to Continue on this sheet was lost: looked at as long as after any other lost press, not "stuck".
+        if (screen.name === 'verify_method' && state.methodChosen && state.lost) { await poll(); continue; }
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
         if (screen.name === 'phone_entry') {
@@ -670,6 +672,7 @@ export async function runStep(device, step, input = {}, {
         if (called && ['verify_method', 'sms_send_offer', 'code_expired'].includes(screen.name)) { await poll(); continue; }
         if (screen.name === 'code_expired' && (state.submitted || requested)) { await poll(); continue; }
         if (screen.name === 'verify_method' && requested && !state.methodChosen && !state.preferVoice) { await poll(); continue; }
+        if (screen.name === 'verify_method' && state.methodChosen && state.lost) { await poll(); continue; }
         // Continue was pressed already: for the SMS, for the voice call, or by a run that stopped.
         const pressed = state.smsSent || (state.lastMethod === 'voice' && !state.voiceConfirm) || (!preferCall && !state.preferVoice && earlier.sms && earlier.sms !== 'sheet');
         if (screen.name === 'sms_send_offer' && pressed) { await poll(); continue; }

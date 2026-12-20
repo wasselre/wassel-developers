@@ -229,6 +229,23 @@ test('20 Dec: the internet goes between the last look and the one press or secre
   }
 });
 
+test('20 Dec: Continue on the method sheet, its answer lost and the next screen late: the robot keeps looking, presses once, and is not "stuck"', async () => {
+  const clean = await play('enter_number', 'launcher');
+  const at = clean.phone.log.findIndex((entry) => entry === `sheet:tap:${W}continue_button`) + 1;
+  assert.ok(at > 0);
+  for (const [looks, status] of [[15, 'done'], [60, 'needs_help']]) {
+    const phone = faulty(createFakeDevice({ screens: SCREENS }, { start: 'launcher' }), { at, kind: 'lost' });
+    // Only the screen after the sheet is late.
+    const { tap, readScreen } = phone; let late = 0;
+    phone.tap = async (...args) => { try { await tap(...args); } catch (error) { late = looks; throw error; } };
+    phone.readScreen = async () => { if (late > 0) { late -= 1; return { nodes: nodesFor('sheet'), app: 'com.whatsapp.w4b' }; } return readScreen(); };
+    const result = await runStep(phone, 'enter_number', { phoneE164: NUMBER }, { ...fast, pollLimit: 10 });
+    assert.equal(phone.log.filter((entry) => entry === `sheet:tap:${W}continue_button`).length, 1);
+    assert.equal(result.status, status, `${looks} looks: ${result.reason}`);
+    if (status === 'needs_help') assert.equal(result.reason, 'no_answer_from_whatsapp');
+  }
+});
+
 test('20 Dec: a phone that refuses to open WhatsApp is no outage: three tries, then a person', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   let opens = 0;

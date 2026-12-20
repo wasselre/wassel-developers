@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { BUSY, MAX_RESTARTS, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, STALLED_MINUTES, advance, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, runStopped, startLineAutomation } from '../lineService/index.mjs';
 import { automateNumber, handOver } from '../lineService/automate.mjs';
 import { runStep } from '../lineService/runner.mjs';
-import { markIn, stillWantedIn } from '../lineService/index.mjs';
+import { markIn, saveResumeIn, stillWantedIn } from '../lineService/index.mjs';
 import { CLEAR_COMMAND, createDuoPlusDevice, uiNodes } from '../lineService/device.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 
@@ -733,6 +733,44 @@ test('20 Dec: a company that does not answer "still wanted?" is told apart from 
     let silent = 0;
     assert.equal(await stillWantedIn(db, { companyState })(order, { ask: true, silent: () => { silent += 1; } }), null);
     assert.equal(silent, want);
+  }
+});
+
+test('20 Dec: the connection is still down when a later run starts: a run after that goes on, five runs at most, then a person', async () => {
+  const down = new TypeError('fetch failed');
+  for (const [error, extra, want] of [
+    [down, { state: 'linking' }, 5], [Object.assign(new Error('busy'), { code: 503 }), { state: 'registered' }, 5], [new Error('DuoPlus is temporarily unavailable'), { state: 'phone_ready' }, 5],
+    [new Error('DuoPlus HTTP request failed (502)'), { state: 'linking' }, 5], [down, { state: 'code_checking', automation: { typed: { kind: 'code' } } }, 5],
+    [new Error('phone not listed'), { state: 'linking' }, 1], [Object.assign(new Error('no'), { code: 403 }), { state: 'linking' }, 1], [down, { state: 'code_checking' }, 1],
+  ]) {
+    await freshTables();
+    const step = { linking: 'link_device', registered: 'set_profile', phone_ready: 'enter_number', code_checking: 'type_code' }[extra.state];
+    const order = await newOrder({ ...extra, automation: { ...extra.automation, resume: { step, at: inHours(-1), first: new Date().toISOString(), count: 0, state: extra.state } } });
+    const side = company();
+    const automation = robot(async () => { throw error; }, { companyState: async () => extra.state, duoplus: adbClient({}), adbSleep: async () => {} });
+    let runs = 0; let result;
+    do {
+      await q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,at}', to_jsonb((now() - interval '1 minute')::text)) WHERE automation ? 'resume'`);
+      [result] = await runResumes({ db, automation, advanceOrder: side.advanceOrder }); runs += 1;
+    } while (result?.status === 'resuming' && runs < 20);
+    assert.deepEqual([result?.status, runs], ['needs_help', want], `${error.message} at ${extra.state}`);
+    assert.equal(side.callbacks.length, 1);
+    assert.equal((await rowOf(order.id)).queue, 'assisted');
+  }
+});
+
+test('20 Dec: a step and the restart that replaces it share one count while the order stands still; progress starts a new one', async () => {
+  for (const [moves, want] of [[false, 4], [true, 8]]) {
+    await freshTables();
+    const { id } = await newOrder({ state: 'phone_ready' });
+    let kept = 0;
+    for (let turn = 0; turn < 8; turn += 1) {
+      const order = await rowOf(id);
+      // With `moves` the order gets a step further after every second turn.
+      if (moves) order.state = ['phone_ready', 'registered', 'linking', 'checking_number'][turn >> 1];
+      if (await saveResumeIn(db)(order, turn % 2 ? 'restart' : 'enter_number', 'network')) kept += 1;
+    }
+    assert.equal(kept, want);
   }
 });
 

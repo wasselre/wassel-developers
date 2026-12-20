@@ -146,6 +146,7 @@ export async function replay(code, scenario = {}) {
     if (input.action === 'request_pairing_code') {
       if (order.state === 'live') return Response.json({ error: 'already', code: 'LINE_ALREADY_LINKED' }, { status: 409 });
       if (order.linkingAt === null || nowMs() - order.linkingAt < (scenario.gatewayReadyMs ?? 0)) return Response.json({ error: 'starting' }, { status: 409 });
+      note('pairing code given');
       return Response.json({ code: 'ABCD-1234' });
     }
     if (order.events.has(input.event_id)) return Response.json({ ok: true, order: { state: order.state } });

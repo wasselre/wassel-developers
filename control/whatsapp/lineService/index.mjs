@@ -602,13 +602,22 @@ function withAdbTaps(device, adb) {
   };
 }
 
+/** The way to DuoPlus is down (no answer, or a 5xx): nothing was refused, the phone may be fine. */
+const isConnectionDown = (error) => ['TypeError', 'TimeoutError', 'AbortError'].includes(error?.name) || Number(error?.code) >= 500
+  || /temporarily unavailable|HTTP request failed \(5\d\d\)/.test(String(error?.message ?? ''));
+
 async function withDevice({ db, order, automation, advanceOrder, expect = null }, step, run) {
   const base = automationContext({ db, order, automation, advanceOrder, device: null, expect });
   let device;
   try {
     device = await automation.deviceFor(order);
     if (!device) throw new Error('no device');
-  } catch {
+  } catch (error) {
+    // Still down when a later run starts: a run after that goes on. A code that was not typed yet is gone with this run.
+    if (isConnectionDown(error) && (order.state !== 'code_checking' || order.automation?.typed)) {
+      const later = await base.saveResume(order, 'restart', 'phone_unreachable').catch(() => null);
+      if (later) return later;
+    }
     return handOver({ ...base, step, result: { reason: 'phone_unreachable' } });
   }
   // ADB on for this run only, on this order's own phone; closed in `finally`, whatever the run ends with.
@@ -1147,11 +1156,13 @@ export const STEP_RESUME_MINUTES = 15;
 export function saveResumeIn(db) {
   return async (order, step, why) => {
     if (!db?.query) return null;
-    const last = order.automation?.resume?.step === step ? order.automation.resume : null;
+    // 'restart' counts with the step it replaces while the order stands still, so the two cannot take turns for ever.
+    const kept = order.automation?.resume ?? null;
+    const last = kept && (kept.step === step || ([kept.step, step].includes('restart') && kept.state === order.state)) ? kept : null;
     const first = Date.parse(last?.first ?? '') || Date.now();
     const count = (Number(last?.count ?? 0) || 0) + 1;
     if (count > MAX_STEP_RESUMES || Date.now() - first > STEP_RESUME_MINUTES * 60_000) return null;
-    const resume = { step, why, count, first: new Date(first).toISOString(), at: new Date().toISOString() };
+    const resume = { step, why, count, state: order.state ?? null, first: new Date(first).toISOString(), at: new Date().toISOString() };
     await markIn(db)(order, { resume });
     try {
       await db.query(

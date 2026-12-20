@@ -111,6 +111,20 @@ test('R1: the clear command is the one fixed command, and only Android\'s "Succe
   assert.equal(CLEAR_COMMAND, 'pm clear com.whatsapp.w4b');
 });
 
+test('re-check of review 17, I4: a wait WhatsApp gave without a length ("try again tomorrow", "at 10:42 PM") still stops a new order or a retry of that number for 24 hours', async () => {
+  // Before: only wait_until counted, and such a page keeps only limited_at, so a new order of the number asked again at once.
+  const number = '+966551110077';
+  await newOrder({ number, state: 'needs_help', queue: 'assisted', automation: { limited_at: inHours(-2) } });
+  assert.match(await numberWait(db, { phone_e164: number }) ?? 'none', /^sms_limited_wait_2[12]h_\d+m$/);
+  // A wait with its own length wins, also when shorter; a limit older than 24 hours is over.
+  const other = '+966551110078';
+  await newOrder({ number: other, state: 'needs_help', queue: 'assisted', automation: { limited_at: inHours(-2), wait_until: inHours(1) } });
+  assert.match(await numberWait(db, { phone_e164: other }) ?? 'none', /^sms_limited_wait_(0h_[56]\dm|1h_0m)$/);
+  const old = '+966551110079';
+  await newOrder({ number: old, state: 'needs_help', queue: 'assisted', automation: { limited_at: inHours(-25) } });
+  assert.equal(await numberWait(db, { phone_e164: old }), null);
+});
+
 test('R1: WhatsApp\'s wait is kept on the order; a new order or a retry of that number stops before any phone action', async () => {
   const order = await newOrder();
   order.automation = { number_confirmed: { number: order.phone_e164, phone: order.phone } };

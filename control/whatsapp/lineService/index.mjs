@@ -391,10 +391,14 @@ export function clearLeftOverIn(db) {
 export async function numberWait(db, order) {
   if (!db?.query || !order?.phone_e164) return null;
   const { rows } = await db.query(
-    `SELECT ceil(extract(epoch FROM max((automation ->> 'wait_until')::timestamptz) - now()) / 60)::integer AS minutes
-       FROM public.wa_line_service_orders
-      WHERE phone_e164 = $1 AND (automation ->> 'wait_until')::timestamptz > now()`,
-    [order.phone_e164],
+    // Re-check of review 17, I4: a wait WhatsApp gave without a length that we could read ("try again tomorrow", "at
+    // 10:42 PM") keeps only limited_at; it counts as LIMIT_WITHOUT_TIME_HOURS, as for clearing. A wait with a length wins.
+    `SELECT ceil(extract(epoch FROM max(until) - now()) / 60)::integer AS minutes
+       FROM (SELECT coalesce((automation ->> 'wait_until')::timestamptz,
+                             (automation ->> 'limited_at')::timestamptz + make_interval(hours => $2::integer)) AS until
+               FROM public.wa_line_service_orders WHERE phone_e164 = $1) AS waits
+      WHERE until > now()`,
+    [order.phone_e164, LIMIT_WITHOUT_TIME_HOURS],
   );
   const minutes = Number(rows[0]?.minutes ?? 0);
   return minutes > 0 ? `sms_limited_wait_${Math.floor(minutes / 60)}h_${minutes % 60}m` : null;

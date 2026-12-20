@@ -617,14 +617,25 @@ test('ADB sweep (16 Dec): an ADB left open by a killed run is closed on our own 
   await stockPhone('SYN-SWEEP-BUSY');
   const busy = await newOrder();
   await q("UPDATE public.wa_phones SET line_order_id = $1 WHERE duoplus_id = 'SYN-SWEEP-BUSY'", [busy.id]);
-  await q(`INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, detail) VALUES ($1, 'adb:open:t', 'internal', 'adb', '{"action":"open"}')`, [busy.id]);
+  // 20 Dec: what counts is the run's own hold on the order (said again every 20 s while it lives), not when ADB was opened.
+  const holds = (id, seconds) => q(`UPDATE public.wa_line_service_orders SET automation = automation || jsonb_build_object('run', jsonb_build_object('id', 'r1', 'until', (now() + make_interval(secs => $2))::text)) WHERE id = $1`, [id, seconds]);
+  await holds(busy.id, 30);
+  await stockPhone('SYN-SWEEP-DEAD');
+  await stockPhone('SYN-SWEEP-OVER');
+  for (const [name, seconds] of [['SYN-SWEEP-DEAD', -1], ['SYN-SWEEP-OVER', null]]) {
+    const order = await newOrder();
+    await q('UPDATE public.wa_phones SET line_order_id = $1 WHERE duoplus_id = $2', [order.id, name]);
+    if (seconds !== null) await holds(order.id, seconds);
+    await q(`INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, detail) VALUES ($1, $2, 'internal', 'adb', '{"action":"open"}')`, [order.id, `adb:open:${name}`]);
+  }
   const closed = [];
   const duoplus = {
     async list(body) { return { list: [...body.image_id.map((id) => ({ id, adb_status: id.startsWith('SYN-SWEEP') ? 1 : 0 })), { id: 'NOT-OURS', adb_status: 1 }] }; },
     async closeAdb(ids) { closed.push(...ids); return { success: ids, fail: [] }; },
   };
-  assert.deepEqual(await sweepAdb({ db, duoplus }), ['SYN-SWEEP-LEFT']);
-  assert.deepEqual(closed, ['SYN-SWEEP-LEFT']);
+  const left = ['SYN-SWEEP-DEAD', 'SYN-SWEEP-LEFT', 'SYN-SWEEP-OVER'];
+  assert.deepEqual((await sweepAdb({ db, duoplus })).sort(), left);
+  assert.deepEqual(closed.sort(), left);
 });
 
 test('fix 1 (review): a phone still starting when the run ends is not handed to a person; the nocode timer starts it again', async () => {

@@ -738,6 +738,31 @@ test('R3: an order that stands still is found after 8 minutes, one that waits fo
   assert.equal(await found({ state: 'linking', automation: { restarts: MAX_RESTARTS } }), 'needs_help:automation:link_device:robot_stopped');
 });
 
+test('fix 8: a run that holds the order no more stops, also when nobody holds it now; a database that cannot be read does not answer for the company', async () => {
+  await freshTables();
+  const order = await newOrder({ state: 'phone_ready' });
+  const wanted = stillWantedIn(db, { companyState: async () => 'phone_ready' });
+  await hold(order.id, 30);
+  assert.equal(await wanted({ ...order, robot_run: 'other-run' }), null, 'its own hold');
+  assert.equal(await wanted({ ...order, robot_run: 'mine' }), 'superseded', 'another run holds it');
+  await q("UPDATE public.wa_line_service_orders SET automation = automation - 'run' WHERE id = $1", [order.id]);
+  for (const how of [{}, { ask: true }]) assert.equal(await wanted({ ...order, robot_run: 'mine' }, how), 'superseded', 'the hold was taken away');
+  assert.equal(await wanted(order), null, 'work outside a run (a person\'s step) holds nothing');
+
+  const broken = { query: async () => { throw new Error('connection lost'); } };
+  const asked = []; const told = []; let silent = 0;
+  const how = { ask: true, silent: () => { silent += 1; }, states: (found) => { told.push(found); } };
+  const ask = (state) => stillWantedIn(broken, { companyState: async () => { asked.push(1); if (state instanceof Error) throw state; return state; } })(order, how);
+  assert.equal(await ask('cancelled'), 'cancelled', 'the company\'s cancel counts without our own row');
+  assert.equal(await ask('phone_ready'), null);
+  assert.deepEqual([asked.length, silent, told], [2, 0, [{ control: null, company: 'cancelled' }, { control: null, company: 'phone_ready' }]]);
+  assert.equal(await ask(new TypeError('fetch failed')), null);
+  assert.equal(silent, 1, 'nobody answered');
+  assert.equal(await stillWantedIn(broken)(order, how), null);
+  assert.equal(silent, 2, 'nobody could be asked');
+  assert.equal(await stillWantedIn(broken, { companyState: async () => { throw new Error('not asked'); } })(order), null);
+});
+
 test('20 Dec: a company that does not answer "still wanted?" is told apart from one that says go on', async () => {
   await freshTables();
   const order = await newOrder({ state: 'phone_ready' });

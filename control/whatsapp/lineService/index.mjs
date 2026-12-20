@@ -474,18 +474,22 @@ async function closeAsCompany(db, order, state) {
  * Why a run must stop now, or null. 'superseded': the order left the state this run works in (`expect`), e.g. the
  * customer typed the code, or another run holds the order by now. 'cancelled': the order is cancelled (or its number
  * banned). The company's cancel can reach Control late (16 Dec 2026: 20 minutes), so with `ask` the company is asked too,
- * and Control's row follows its answer. A company that does not answer does not stop the run. `states` is told where the
+ * and Control's row follows its answer. A company that does not answer does not stop the run (`silent` is told), and
+ * neither does our own database: then the company alone answers. `states` is told where the
  * order stands at both, only when the company answered.
  */
 export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
   return async (order, { ask = false, silent = null, states = null } = {}) => {
     if (!db?.query || !order?.id) return null;
     let now = null;
-    try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { return null; }
+    let known = true;
+    try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { known = false; }
     if (CLOSED.has(now?.state)) return 'cancelled';
     if (expect && now?.state && now.state !== expect) return 'superseded';
-    if (order.robot_run && now?.run && now.run !== order.robot_run) return 'superseded';
-    if (!ask || typeof companyState !== 'function') return null;
+    // The hold is another run's, or was taken away: this run works on an order that is not its own any more.
+    if (known && order.robot_run && now?.run !== order.robot_run) return 'superseded';
+    if (!ask) return null;
+    if (typeof companyState !== 'function') { if (!known) silent?.(); return null; }
     const there = await companyState(order).catch(() => { silent?.(); return null; });
     if (there) states?.({ control: now?.state ?? null, company: there });
     if (!CLOSED.has(there)) return null;
@@ -1088,15 +1092,13 @@ export async function requestGatewayPairingCode(order, options = {}) {
   return { ok: true, eventId, code: result.code };
 }
 
-/** Longer than any robot run (worker limit 400 s): an ADB still open after this was left by a run that was killed. */
-export const ADB_STALE_MINUTES = 10;
-
 /**
  * The safety net behind `withDevice`'s `finally` (a run killed by the worker limit never reaches it): Wassel's own
- * phones that DuoPlus lists with ADB on, and whose last robot ADB step is not an open from the last 10 minutes, get
- * closeAdb. Never touches a phone that is not in wa_phones. Answers the phones closed (ids only); never throws.
+ * phones that DuoPlus lists with ADB on, and whose order no living run holds (RUN_LEASE_SECONDS), get closeAdb at the next
+ * probe, so a killed run leaves ADB open for about two minutes (ten minutes after the last opening until 20 Dec 2026).
+ * Never touches a phone that is not in wa_phones. Answers the phones closed (ids only); never throws.
  */
-export async function sweepAdb({ db, duoplus, staleMinutes = ADB_STALE_MINUTES, log = adbLoggerIn(db) }) {
+export async function sweepAdb({ db, duoplus, log = adbLoggerIn(db) }) {
   if (!db?.query || typeof duoplus?.list !== 'function' || typeof duoplus?.closeAdb !== 'function') return [];
   const ours = (await db.query('SELECT id, duoplus_id, line_order_id FROM public.wa_phones WHERE duoplus_id IS NOT NULL')).rows;
   if (ours.length === 0) return [];
@@ -1109,14 +1111,9 @@ export async function sweepAdb({ db, duoplus, staleMinutes = ADB_STALE_MINUTES, 
   for (const phone of ours) {
     const item = listed.find((entry) => entry?.id === phone.duoplus_id);
     if (Number(item?.adb_status) !== 1) continue;
-    // A robot run that opened ADB in the last minutes is still working: leave it.
-    const recent = phone.line_order_id ? (await db.query(
-      `SELECT detail ->> 'action' AS action FROM public.wa_line_service_events
-        WHERE order_id = $1 AND kind = 'adb' AND at > now() - make_interval(mins => $2)
-        ORDER BY at DESC LIMIT 1`,
-      [phone.line_order_id, staleMinutes],
-    )).rows[0] : null;
-    if (recent?.action === 'open') continue;
+    // A run that works on this phone's order says so every 20 s: its ADB is left alone.
+    const working = phone.line_order_id ? (await db.query(`SELECT NOT (${RUN_FREE}) AS held FROM public.wa_line_service_orders WHERE id = $1`, [phone.line_order_id])).rows[0]?.held === true : false;
+    if (working) continue;
     try {
       await duoplus.closeAdb([phone.duoplus_id], { apply: true });
       closed.push(phone.duoplus_id);

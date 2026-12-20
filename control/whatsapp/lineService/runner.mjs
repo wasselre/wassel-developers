@@ -26,6 +26,9 @@ export const AFTER_REGISTRATION = Object.freeze([
   'find_you', 'description', 'profile_preview', 'email', 'catalogue', 'backup_setup', 'home', 'tools_tab',
 ]);
 
+/** An account's own pages: at the number step they mean another account is on the phone (review 17, M3). */
+const ACCOUNT_PAGES = new Set([...AFTER_REGISTRATION, 'linked_devices', 'link_scanner', 'menu', 'settings', 'camera_permission', 'device_name', 'logging_in']);
+
 /** Screens of a sign-up that was begun and not finished: before this order typed its number, they are an earlier order's. */
 const UNFINISHED = new Set(['confirm_number', 'missed_call_offer', 'verify_method', 'sms_send_offer', 'code_entry', 'code_wrong', 'code_expired', 'pin_entry', 'pin_wrong']);
 /** Screens on which WhatsApp sends something to the number, or which lead there: the screen helper's model never acts on them. */
@@ -773,7 +776,7 @@ export async function runStep(device, step, input = {}, {
       if (await dismiss(screen)) continue;
 
       if (step === 'enter_number') {
-        if (AFTER_REGISTRATION.includes(screen.name)) throw new Help('phone_holds_an_account', screen.name);
+        if (ACCOUNT_PAGES.has(screen.name)) throw new Help('phone_holds_an_account', screen.name);
         // A number check with exactly this order's number is answered below, whoever left it there: it asks for nothing yet.
         const ours = screen.name === 'confirm_number' && confirmShows(screen.nodes, phone);
         if (!startedHere() && !ours && UNFINISHED.has(screen.name) && await clearLeftOver()) continue;

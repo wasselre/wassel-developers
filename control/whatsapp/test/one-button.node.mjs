@@ -359,6 +359,15 @@ test('R1: a registered account, or a limit left on the phone, is never cleared a
   }
 });
 
+test('review 17, M3: an account\'s own pages (linked devices, its scanner, menu, settings, camera question, device name, logging in) at the number step are an account on the phone', async () => {
+  for (const left of ['linked-devices', 'linked-devices.run6', 'link-scanner', 'menu', 'settings', 'camera-permission', 'device-name', 'logging-in']) {
+    const device = phone({ left: { nodes: nodesOf(left), on: {} } }, 'left');
+    const result = await runStep(device, 'enter_number', { phoneE164: codeShows, clearApp: async () => { throw new Error('must not clear'); } }, { ...fast, callFallback: true });
+    assert.deepEqual([result.status, result.reason], ['needs_help', 'phone_holds_an_account'], left);
+    assert.equal(device.actions.some((a) => a.startsWith('tap')), false, left);
+  }
+});
+
 test('R1: nothing is cleared, asked or tapped again once this order asked WhatsApp', async () => {
   const never = { clearApp: async () => { throw new Error('must not clear'); }, beforeRequest: async () => { throw new Error('must not ask'); } };
   for (const left of ['sms-send-offer', 'verify-method']) {

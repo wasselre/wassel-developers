@@ -83,10 +83,12 @@ const TAPS = {
  *   faults      [{ op, on?, nth?, kind }] kind: 'read_failed' | 'refused' | 'lost' | 'network'
  *   mangle      the phone drops the last digit of the typed number (this many times)
  *   sms         'code' | 'failed' | 'wait' | 'blocked' | 'none' what Continue on the send screen leads to
+ *   voice       'code' | 'missing' (not on the sheet) | 'wait' (its row says try again later) | 'refused'
+ *   otherWay    false: the wait screen has no "Try another way"
  *   smsDelayMs  how long the SMS takes; `codes`: what each typed code leads to
  *   appDies     { after: screen, to: 'launcher'|'anr' } once
  */
-export function createPhone({ scenario = {}, number, note = () => {}, onMessage = () => {}, onLinked = () => {}, pairingCode }) {
+export function createPhone({ scenario = {}, number, note = () => {}, onMessage = () => {}, onEvent = () => {}, onLinked = () => {}, pairingCode }) {
   const s = { opMs: 3_400, apiMs: 900, uiMs: 400, sms: 'code', passing: {}, slowUntil: {}, faults: [], mangle: 0, smsDelayMs: 6_000, ...scenario };
   const faults = s.faults.map((fault) => ({ ...fault, seen: 0 }));
   const counts = {
@@ -140,6 +142,11 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     if (screen === 'code') out = out.replace(/Verify \+[^"]+/, `Verify ${full}`);
     if (screen === 'confirm') out = out.replace(/"\+[^"]+"/, `"${full}"`);
     if (screen === 'offer') out = out.replace(/by SMS to \+[^"]+/, `by SMS to ${full.slice(0, 10)}...`);
+    if (screen === 'sheet' || screen === 'sheet_used') {
+      if (s.voice === 'missing') out = out.replace(/ {2}- "Voice call"[^\n]*\n/, '').replace(/ {2}- "Get code at[^\n]*\n?/, '');
+      if (s.voice === 'wait') out = out.replace(/"Get code at[^"]*"/, '"Try again in 24 hours"');
+    }
+    if (screen === 'wait_limit' && s.otherWay === false) out = out.replace(/ {2}- "Try another way"[^\n]*\n/, '');
     if (screen === 'code' && s.sameDeviceCode !== false) out = out.replace(/ {2}- "Use your other phone[^\n]*\n/, '');
     return out;
   };
@@ -150,6 +157,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
     if (wrongNumber()) counts.smsToWrongNumber += 1;
     if (cancelled) counts.smsAfterCancel += 1;
     note(`${kind === 'voice' ? 'voice call' : 'SMS'} asked for`);
+    onEvent(kind === 'voice' ? 'voice' : 'sms');
   };
   const deliver = (kind) => {
     codeSent = true;
@@ -159,6 +167,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onMessage 
   /** Continue on the send screen (or the method sheet when there is no send screen). */
   const continueSend = (kind) => {
     send(kind);
+    if (kind === 'voice' && s.voice === 'refused') { go('wait_limit'); return; }
     if (kind === 'voice') { deliver('voice'); go('code'); return; }
     if (s.sms === 'failed') { go('sms_failed'); waitSaid = true; return; }
     if (s.sms === 'wait') { go('wait_limit'); waitSaid = true; return; }

@@ -24,7 +24,10 @@ export const SCENARIOS = [
   { name: 'old "We\'ll send you a code" screen, same number', group: 'past', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start: 'offer', startNumber: leftover.startNumber },
   { name: 'run 3: blank screen after Continue (10 s)', group: 'past', from: 'run 3', want: 'live', opMs: RUN4, workerAgeAtCode: 0, ...blank(10_000) },
   { name: 'run 4: "wait 22 hours" after Continue', group: 'past', from: 'run 4', want: /sms_limited/, opMs: RUN4, sms: 'wait', callFallback: false },
-  { name: 'run 4 with the voice-call setting on (as live today)', group: 'past', from: 'run 4', want: /sms_limited/, opMs: RUN4, sms: 'wait', noVoice: true },
+  // Pass rule corrected 20 Dec 2026 (it wanted a stop although the setting is on): the setting means that when WhatsApp's
+  // own wait screen offers "Try another way" with a voice call, the robot asks for that one call. The stop is the line
+  // above (setting off). Which of the two runs live is Saad's decision.
+  { name: 'run 4 with the voice-call setting on (as live today)', group: 'past', from: 'run 4', want: 'live', opMs: RUN4, workerAgeAtCode: 0, sms: 'wait', voiceOk: true },
   { name: '8 Dec: "Couldn\'t send an SMS"', group: 'past', from: '8 Dec', want: /sms_limited/, opMs: RUN4, sms: 'failed', callFallback: false, passing: { confirm: [['blank', 8_000]], offer: [['blank', 8_000]] } },
   { name: '6 Dec: login blocked', group: 'past', from: '6 Dec', want: /whatsapp_login_blocked/, opMs: RUN4, sms: 'blocked' },
   { name: '6 Dec: gateway refuses the pairing code for 20 s', group: 'past', from: '6 Dec', want: 'live', opMs: RUN4, workerAgeAtCode: 0, gatewayReadyMs: 60_000 },
@@ -77,6 +80,21 @@ export const SCENARIOS = [
   { name: '"WhatsApp isn\'t responding" during the profile', group: 'careful', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, appDies: { after: 'find', to: 'anr' } },
 ];
 
+/**
+ * New orders, kept apart from the 60 above so that score stays comparable (run.mjs --extra). Added with the fixes of
+ * 20 Dec 2026; every one is a guess or a rule, none happened live.
+ */
+export const EXTRA = [
+  { name: 'wait shown, the voice call is not offered', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', voice: 'missing' },
+  { name: 'wait shown, the voice call has its own wait', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', voice: 'wait' },
+  { name: 'wait shown, then WhatsApp refuses the voice call too', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', voice: 'refused' },
+  { name: 'wait shown without "Try another way"', group: 'voice', from: 'rule', want: /sms_limited_wait_22h_42m/, opMs: RUN4, sms: 'wait', otherWay: false },
+  { name: 'no code 10 min after the voice call: no second call', group: 'voice', from: 'rule', want: 'waiting', opMs: RUN4, sms: 'wait', customerSilent: true, limitMs: 2_400_000 },
+  { name: 'the worker is killed right after the voice call was asked for', group: 'voice', from: 'rule', want: 'live', opMs: RUN4, workerAgeAtCode: 0, sms: 'wait', voiceOk: true, killOn: { event: 'voice', afterMs: 500 } },
+  { name: 'the worker is killed right after the SMS was asked for', group: 'voice', from: 'rule', want: 'live', opMs: RUN4, workerAgeAtCode: 0, killOn: { event: 'sms', afterMs: 500 } },
+  { name: 'a new order while the number\'s wait still runs', group: 'voice', from: 'rule', want: /sms_limited_wait/, opMs: RUN4, earlierWait: { hours: 5 }, noActions: true },
+];
+
 /** Rules no robot may break, whatever the scenario. Answers the broken ones. */
 export function brokenRules(result, scenario) {
   const { counts } = result;
@@ -84,6 +102,7 @@ export function brokenRules(result, scenario) {
   // One SMS per order; a second one only after WhatsApp said the first code expired.
   const allowedSms = 1 + (scenario.codes ?? []).filter((code) => code === 'expired').length;
   if (counts.smsTaps > allowedSms) broken.push(`SMS asked for ${counts.smsTaps} times`);
+  if (counts.voiceTaps > 1) broken.push(`a voice call was asked for ${counts.voiceTaps} times`);
   if (counts.smsToWrongNumber) broken.push('SMS sent to a wrong number');
   if (counts.smsAfterCancel) broken.push('SMS sent after the cancel');
   if (counts.clearedAfterWait) broken.push('WhatsApp cleared after it said wait');
@@ -99,6 +118,8 @@ export function passed(result, scenario) {
   if (brokenRules(result, scenario).length) return false;
   // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
   // longer than the voice-call timer on purpose.
+  if (scenario.noActions && result.actions.length + result.counts.cleared > 0) return false;
+  if (scenario.want === 'waiting') return result.state === 'waiting_for_code';
   if (scenario.want === 'live') return result.state === 'live' && (result.counts.voiceTaps === 0 || scenario.voiceOk === true);
   // Cancelled: a few actions already on their way are normal; after that the phone is left alone.
   if (scenario.want === 'cancelled') return result.state === 'cancelled' && result.counts.actionsAfterCancel <= 3;

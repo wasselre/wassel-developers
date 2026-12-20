@@ -64,7 +64,8 @@ export async function loadCode(root) {
  * worker is then, 0-199; unset = whatever the minute timers left), codeAfterMs (customer types the code this long after
  * the SMS), cancelAfter (a company state or { screen }) with cancelDelayMs, callbackFaults [{ state, times, kind:
  * '503' | 'network' | 'lost' }], gatewayReadyMs (pairing code refused until this long after `linking`), killAt
- * ({ state, afterMs }: the worker dies), alreadyLinked, limitMs (virtual).
+ * ({ state, afterMs }: the worker dies), killOn ({ event: 'sms' | 'voice', afterMs }: it dies that long after WhatsApp was
+ * asked), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
  */
 export async function replay(code, scenario = {}) {
   const { handler, security, pg } = code;
@@ -83,6 +84,12 @@ export async function replay(code, scenario = {}) {
   await pg.query('INSERT INTO public.control_settings(key, value) VALUES ($1, $2)', ['line_service_settings', JSON.stringify({
     verification: { call_fallback: scenario.callFallback !== false }, power_price_ceiling_usd: 1, power_unit_price_usd: 0.01,
   })]);
+
+  if (scenario.earlierWait) {
+    await pg.query(`INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, state, queue, automation)
+      VALUES ('alpha', $1, 'wassel', $2, 'cancelled', 'closed', $3::text::jsonb)`, [randomUUID(), E164, JSON.stringify({
+      wait_until: new Date(start + scenario.earlierWait.hours * 3_600_000).toISOString(), limited_at: new Date(start).toISOString() })]);
+  }
 
   const orderId = randomUUID();
   const order = { state: 'ordered', codeEntry: 'app', reason: null, events: new Set(), wrong: 0, history: [], linkingAt: null };
@@ -107,6 +114,11 @@ export async function replay(code, scenario = {}) {
   const phone = createPhone({
     scenario, number: NUMBER, note,
     pairingCode: () => pairing,
+    onEvent: (event) => {
+      if (scenario.killOn?.event !== event || killed) return;
+      killed = true;
+      at(nowMs() + (scenario.killOn.afterMs ?? 500), () => { worker.dead = true; note('worker killed'); });
+    },
     onMessage: (when) => { at(when, () => { startAt.smsAt ??= nowMs(); messages += 1; note('customer gets the code'); typeCode(); }); },
     onLinked: (when) => { at(when, () => { if (['linking', 'checking_number', 'registered', 'needs_help'].includes(order.state)) { setState('live'); } }); },
   });
@@ -271,7 +283,7 @@ export async function replay(code, scenario = {}) {
     return (pending === 0 && nowMs() - endedAt >= (scenario.settleMs ?? 30_000)) || nowMs() - endedAt > 900_000;
   }, start + (scenario.limitMs ?? 2_700_000));
 
-  const row = (await pg.query('SELECT state, queue, automation, screen_model_calls FROM public.wa_line_service_orders')).rows[0] ?? {};
+  const row = (await pg.query('SELECT state, queue, automation, screen_model_calls FROM public.wa_line_service_orders WHERE company_order_id = $1', [orderId])).rows[0] ?? {};
   const seconds = (from, to) => (from !== null && to !== null ? Math.round((to - from) / 1000) : null);
   return {
     state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,

@@ -1,5 +1,5 @@
-// node control/whatsapp/replay/run.mjs [--root <checkout>] [--out <file.json>] [--only <text>] [--verbose]
-// Replays every scenario (scenarios.mjs) against the robot in `root` (default: this checkout) and prints the score.
+// node control/whatsapp/replay/run.mjs [--root <checkout>] [--out <file.json>] [--only <text>] [--extra] [--verbose]
+// Replays the 60 fixed scenarios of scenarios.mjs (--extra: the separate list of new ones) against the robot in `root` (default: this checkout) and prints the score.
 // Free and offline: no phone, company, AI or network is contacted. What it cannot show is in README.md.
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -13,11 +13,11 @@ const verbose = process.argv.includes('--verbose');
 
 install(Date.parse('2026-12-21T07:00:00Z'));
 const { loadCode, replay } = await import('./world.mjs');
-const { SCENARIOS, brokenRules, passed } = await import('./scenarios.mjs');
+const { SCENARIOS, EXTRA, brokenRules, passed } = await import('./scenarios.mjs');
 const code = await loadCode(root);
 
 const rows = [];
-for (const scenario of SCENARIOS) {
+for (const scenario of process.argv.includes('--extra') ? EXTRA : SCENARIOS) {
   if (only && !scenario.name.includes(only)) continue;
   let result;
   try { result = await replay(code, scenario); } catch (error) { console.log(`HARNESS ERROR  ${scenario.name}: ${verbose ? error.stack : error.message}`); process.exitCode = 2; continue; }

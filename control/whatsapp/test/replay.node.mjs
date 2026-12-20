@@ -18,12 +18,13 @@ const play = (...args) => new Promise((resolve) => {
 // code is never kept, so a person asks for it again.
 const KNOWN = 'every server dies at 200 s, 199 s old at the code';
 
-test('replay: the 60 fixed orders, the newer list, the four live runs, and every start screen of run 5', { concurrency: true }, async (t) => {
-  await Promise.all([
+test('replay: the 60 fixed orders, the newer list, the four live runs, and every start screen of run 5', async (t) => {
+  // One after another: whole orders are heavy work for the computer.
+  for (const [name, all, args, known = []] of [
     ['60 fixed orders', 60, []], ['newer orders', 93, ['--extra'], [KNOWN]], ['live runs 1 to 4', 8, ['--list', 'runs']], ['start screens', 64, ['--list', 'starts']],
-  ].map(([name, all, args, known = []]) => t.test(name, async () => {
+  ]) await t.test(name, async () => {
     const result = await play(...args);
     assert.deepEqual(result.failed.filter((row) => !known.some((one) => row.includes(one))), [], result.err);
     assert.deepEqual([result.code, result.all, result.passed, result.broken], [0, all, all - known.length, 0], result.err);
-  })));
+  });
 });

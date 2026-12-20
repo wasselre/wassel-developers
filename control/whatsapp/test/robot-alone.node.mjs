@@ -111,7 +111,8 @@ test('one verification method only: the robot never switches to another method (
   // The sheet coming back after SMS was chosen: the robot waits, then hands over; it picks nothing else.
   const back = phone({ sheet: { nodes: nodesOf('verify-method'), on: {} } }, 'sheet');
   const third = await runStep(back, 'enter_number', { phoneE164: '+966551234567' }, fast);
-  assert.deepEqual([third.status, third.reason], ['needs_help', 'stuck']);
+  // Until 20 Dec 2026 'stuck' after about 45 s; now the sheet is looked at as long as the send screen. Still pressed once, then a person.
+  assert.deepEqual([third.status, third.reason], ['needs_help', 'no_answer_from_whatsapp']);
   assert.equal(back.actions.filter((action) => action === 'tap:Receive SMS').length, 1);
 });
 

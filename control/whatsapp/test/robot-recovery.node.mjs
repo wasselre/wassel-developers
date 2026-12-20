@@ -246,6 +246,18 @@ test('20 Dec: Continue on the method sheet, its answer lost and the next screen 
   }
 });
 
+test('20 Dec: Continue on the method sheet was answered and the sheet stays: looked at for 20 looks, not "stuck" after a few; pressed once', async () => {
+  for (const [step, start, press] of [['enter_number', 'launcher', 'sheet'], ['resend_code', 'sheet', 'sheet']]) for (const [looks, status] of [[18, 'done'], [60, 'needs_help']]) {
+    const phone = faulty(createFakeDevice({ screens: SCREENS }, { start }));
+    const { tap, readScreen } = phone; let late = 0;
+    phone.tap = async (...args) => { const before = phone.screen; await tap(...args); if (before === press && phone.screen !== press) late = looks; };
+    phone.readScreen = async () => { if (late > 0) { late -= 1; return { nodes: nodesFor(press), app: 'com.whatsapp.w4b' }; } return readScreen(); };
+    const result = await runStep(phone, step, { phoneE164: NUMBER }, { ...fast, pollLimit: 20 });
+    assert.equal(phone.log.filter((entry) => entry === `sheet:tap:${W}continue_button`).length, 1, step);
+    assert.deepEqual([result.status, result.reason ?? null], [status, status === 'done' ? null : 'no_answer_from_whatsapp'], `${step}, ${looks} looks`);
+  }
+});
+
 test('20 Dec: a phone that refuses to open WhatsApp is no outage: three tries, then a person', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   let opens = 0;

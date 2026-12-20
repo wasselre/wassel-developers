@@ -46,7 +46,8 @@ export function gateway(rates = [0.02, 0.04, 0.1], count = 200, seed = 1) {
 
 /**
  * The presses and typings that are never repeated, under random 502s. `arrived`: the share of 502s whose action was done
- * after all; `late`: the screen then stays this long (ms) before WhatsApp shows the next one.
+ * after all; `late`: after such a press the screen stays this long (ms) before WhatsApp shows the next one. (Until 20 Dec
+ * 2026 every screen came late, also after an answered press: from 90 s on nearly all orders ended before anything was lost.)
  */
 const LATE = [45, 90, 120, 180].flatMap((s) => [[`all arrived, next screen ${s} s late`, 1, s * 1_000, true], [`all arrived, next screen ${s} s late, the sheet sends at once`, 1, s * 1_000, false]]);
 export function ways(rates = [0.016, 0.02, 0.04, 0.1], count = 400, seed = 1) {
@@ -54,7 +55,7 @@ export function ways(rates = [0.016, 0.02, 0.04, 0.1], count = 400, seed = 1) {
   for (const [label, arrived, late, offer] of [['never arrived', 0, 0, true], ['half arrived', 0.5, 0, true], ...LATE]) {
     for (const rate of rates) for (let index = 0; index < count; index += 1) {
       const roll = dice(seed + index); const other = dice((seed + index) ^ 0x2545f491);
-      out.push({ name: `502 at ${rate * 100}%, ${label}, seed ${seed + index}`, group: `${label} | ${rate * 100}%`, from: 'ways', want: 'any', times: MEASURED.middle, workerAgeAtCode: index % 200, offer, ...(late ? { lateAfter: { sheet: late, offer: late, code: late, pairing: late } } : {}), gateway: () => (roll() < rate ? (other() < arrived ? 'arrived' : true) : false) });
+      out.push({ name: `502 at ${rate * 100}%, ${label}, seed ${seed + index}`, group: `${label} | ${rate * 100}%`, from: 'ways', want: 'any', times: MEASURED.middle, workerAgeAtCode: index % 200, offer, ...(late ? { lateLost: late } : {}), gateway: () => (roll() < rate ? (other() < arrived ? 'arrived' : true) : false) });
     }
   }
   return out;

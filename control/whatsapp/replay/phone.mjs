@@ -80,6 +80,7 @@ const TAPS = {
  *   passing     { from: [[screen, ms], ...] } screens shown in passing before the target of a tap on `from`
  *   uiMs        how long the old screen stays after every tap (default 400 ms)
  *   lateAfter   { screen: ms } after the press or typing on it, this screen stays so long before the next one shows
+ *   lateLost    ms: the same after a press or typing whose answer was lost, and only then
  *   slowUntil   { screen: ms } that screen appears this late after the action that opens it
  *   faults      [{ op, on?, nth?, kind }] kind: 'read_failed' | 'refused' | 'lost' | 'network'
  *   mangle      the phone drops the last digit of the typed number (this many times)
@@ -157,13 +158,14 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     return now.screen;
   };
   const target = () => timeline.at(-1).screen;
+  let answerLost = false; // of the press or typing that is being done now
   let surprised = false;
   const go = (wanted, via = []) => {
     const from = target();
     const screen = s.surprise && !surprised && wanted === s.surprise.before ? 'surprise' : wanted;
     if (screen === 'surprise') { surprised = true; note(`surprise: ${s.surprise.case.id}`); }
     const parts = [{ screen: shown(), from: 0 }];
-    let time = nowMs() + (s.lateAfter?.[from] ?? s.uiMs);
+    let time = nowMs() + ((answerLost && s.lateLost) || (s.lateAfter?.[from] ?? s.uiMs));
     for (const [passing, ms] of [...via, ...(s.passing[from] ?? [])]) { parts.push({ screen: passing, from: time }); time += ms; }
     parts.push({ screen, from: time + (s.slowUntil[screen] ?? 0) });
     const passes = screen === 'surprise' && s.surprise.lasts;
@@ -409,6 +411,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
       return answer(true, { message, result_text: '', current_app: screen === 'launcher' ? 'com.android.launcher3' : 'com.whatsapp.w4b' });
     }
     if (kind !== 'lost_before') {
+      answerLost = kind === 'arrived' || kind === 'lost';
       const params = payload.params ?? {};
       if (waitSaid) counts.actionsAfterWait += 1;
       if (cancelled) counts.actionsAfterCancel += 1;

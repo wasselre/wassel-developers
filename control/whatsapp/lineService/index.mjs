@@ -450,18 +450,44 @@ export async function runAlone({ db, order, id = null, waitMs = 0, sleep = pause
   }
 }
 
+/** States in which nothing may be done for an order any more. */
+const CLOSED = new Set(['cancelled', 'number_banned']);
+
+/** The company closed the order and its message has not arrived yet: Control's row follows now. */
+async function closeAsCompany(db, order, state) {
+  try {
+    await db.query(
+      `UPDATE public.wa_line_service_orders SET state = $2, queue = 'closed', updated_at = now()
+        WHERE id = $1 AND state NOT IN ('live', 'cancelled', 'number_banned')`,
+      [order.id, state],
+    );
+    await db.query(
+      `INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
+       VALUES ($1, $2, 'internal', 'company_closed', $3, '{}'::jsonb) ON CONFLICT DO NOTHING`,
+      [order.id, `company:closed:${order.id}`, state],
+    );
+  } catch { /* the company's own message closes it */ }
+}
+
 /**
  * Why a run must stop now, or null. 'superseded': the order left the state this run works in (`expect`), e.g. the
- * customer typed the code, or another run holds the order by now.
+ * customer typed the code, or another run holds the order by now. 'cancelled': the order is cancelled (or its number
+ * banned). The company's cancel can reach Control late (16 Dec 2026: 20 minutes), so with `ask` the company is asked too,
+ * and Control's row follows its answer. A company that does not answer does not stop the run.
  */
-export function stillWantedIn(db, { expect = null } = {}) {
-  return async (order) => {
+export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
+  return async (order, { ask = false } = {}) => {
     if (!db?.query || !order?.id) return null;
     let now = null;
     try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { return null; }
+    if (CLOSED.has(now?.state)) return 'cancelled';
     if (expect && now?.state && now.state !== expect) return 'superseded';
     if (order.robot_run && now?.run && now.run !== order.robot_run) return 'superseded';
-    return null;
+    if (!ask || typeof companyState !== 'function') return null;
+    const there = await companyState(order).catch(() => null);
+    if (!CLOSED.has(there)) return null;
+    await closeAsCompany(db, order, there);
+    return 'cancelled';
   };
 }
 
@@ -483,7 +509,7 @@ function automationContext({ db, order, automation, advanceOrder, device, expect
     clearLeftOver: automation.clearLeftOver ?? clearLeftOverIn(db),
     saveResume: automation.saveResume ?? saveResumeIn(db),
     companyState: automation.companyState,
-    stillWanted: automation.stillWanted ?? stillWantedIn(db, { expect }),
+    stillWanted: automation.stillWanted ?? stillWantedIn(db, { expect, companyState: automation.companyState }),
     logExit: automation.logExit,
     liveChecks: automation.liveChecks,
     liveCheckMs: automation.liveCheckMs,
@@ -589,8 +615,8 @@ async function withDevice({ db, order, automation, advanceOrder, expect = null }
     await adb.open();
     return await run({ ...base, device: withAdbTaps(device, adb) });
   } catch {
-    // The company refused a callback because the order had moved on: not a failure.
-    const moved = await base.stillWanted(order);
+    // The company refused a callback because the order had moved on or was cancelled: not a failure.
+    const moved = await base.stillWanted(order, { ask: true });
     if (moved) return { status: moved };
     // A company callback or the database failed mid-step: the order is still handed to a person.
     try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
@@ -644,6 +670,9 @@ async function startLine({ db, order, automation, advanceOrder, duoplus, power =
   // order is not a way around it.
   const wait = await numberWait(db, order);
   if (wait) return handOver({ ...base, step: 'enter_number', result: { reason: wait } });
+  // Cancelled before the robot began (or between two starts): no phone is taken or switched on.
+  const closed = await base.stillWanted(order, { ask: true });
+  if (closed) return { status: closed };
   let phone;
   try {
     phone = await phoneForOrder(db, order);
@@ -918,7 +947,7 @@ export async function advance(order, state, detail = {}, options = {}) {
     await db.query(
       `UPDATE public.wa_line_service_orders
           SET state = $2, failure_reason = $3, queue = $4, updated_at = now()
-        WHERE id = $1`,
+        WHERE id = $1 AND (state = $2 OR state NOT IN ('live', 'cancelled', 'number_banned'))`,
       [order.id, state, failureReason, TERMINAL.has(state) ? 'closed' : order.queue],
     );
   };

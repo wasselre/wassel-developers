@@ -29,7 +29,10 @@ export function helpReason(step, reason) {
  * Give the order to a person. `saveHelp(order, help)` stores the hand-over on the control order (queue
  * `assisted`, the step, the screen, when) and `advanceOrder(order, state, detail)` posts the signed callback.
  */
-export async function handOver({ order, step, result, saveHelp, advanceOrder, now = () => new Date() }) {
+export async function handOver({ order, step, result, saveHelp, advanceOrder, stillWanted = null, now = () => new Date() }) {
+  // Nobody is called for an order that was cancelled, or that another run works on.
+  const moved = typeof stillWanted === 'function' ? await stillWanted(order, { ask: true }) : null;
+  if (moved) return { status: moved };
   const help = {
     step,
     reason: result?.reason ?? 'failed',
@@ -92,11 +95,11 @@ async function stepOrHelp(context, step, input, extra = null) {
     : context.runOptions;
   // The company's call fallback (off by default) only changes how the verification sheet is answered.
   const withCall = context.callFallback === true ? { ...(base ?? {}), callFallback: true } : base;
-  const wanted = typeof context.stillWanted === 'function' ? { stillWanted: () => context.stillWanted(context.order) } : null;
+  const wanted = typeof context.stillWanted === 'function' ? { stillWanted: (how) => context.stillWanted(context.order, how) } : null;
   const options = extra || wanted ? { ...(withCall ?? {}), ...extra, ...wanted } : withCall;
   const result = await runStep(context.device, step, input, options);
   // The order moved on without this run: nothing more to do on the phone, nobody to call.
-  if (result.outcome === 'superseded') return { help: { status: 'superseded' } };
+  if (['superseded', 'cancelled'].includes(result.outcome)) return { help: { status: result.outcome } };
   if (result.status === 'needs_help') {
     const moved = wanted ? await wanted.stillWanted() : null;
     if (moved) return { help: { status: moved } };
@@ -262,7 +265,7 @@ export async function finishLinked(context) {
   }
   if (state !== 'live' && typeof context.companyState === 'function') {
     const tries = Number.isSafeInteger(context.liveChecks) ? context.liveChecks : 3;
-    for (let check = 1; check <= tries && state !== 'live'; check += 1) {
+    for (let check = 1; check <= tries && !['live', 'cancelled', 'number_banned'].includes(state); check += 1) {
       if (typeof context.device?.wait === 'function') await context.device.wait(context.liveCheckMs ?? 10_000);
       state = await context.companyState(order).catch(() => null);
     }
@@ -270,6 +273,11 @@ export async function finishLinked(context) {
   if (state === 'live') {
     if (typeof context.markLive === 'function') await context.markLive(order);
     return { status: 'live' };
+  }
+  // Cancelled while the robot waited for "live": Control's row is closed now, not when the message arrives.
+  if (['cancelled', 'number_banned'].includes(state) && typeof context.stillWanted === 'function') {
+    const moved = await context.stillWanted(order, { ask: true });
+    if (moved) return { status: moved };
   }
   return { status: 'checking_number' };
 }

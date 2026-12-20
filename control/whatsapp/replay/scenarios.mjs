@@ -100,6 +100,11 @@ for (const second of [600, 606, 612, 618, 624, 630, 636, 642, 650, 660]) {
   EXTRA.push({ name: `the code is typed ${second} s after the SMS, around the voice-call run`, group: 'together', from: 'guess', want: 'live', opMs: RUN4, codeAfterMs: second * 1_000, timerOffsetMs: 30_000, voiceOk: true });
 }
 
+// Cancelled at any moment of the number step, the message to Control 20 minutes late as on 16 Dec (R8): no SMS after it.
+for (const second of [5, 20, 35, 45, 55, 60, 65]) {
+  EXTRA.push({ name: `cancelled ${second} s after "phone ready", Control hears it 20 min later`, group: 'cancel', from: '16 Dec', want: 'cancelled', cancelLate: true, opMs: RUN4, cancelAfter: 'phone_ready', cancelDelayMs: second * 1_000, cancelDeliveryMs: 1_200_000 });
+}
+
 for (const [start, label] of [['confirm', 'number check'], ['missed', 'missed-call offer'], ['sheet', 'method sheet'], ['code_expired', 'expired code'], ['pin', 'PIN screen']]) {
   EXTRA.push({ name: `left over from an earlier order: ${label}`, group: 'left over', from: 'guess', want: 'live', opMs: RUN4, workerAgeAtCode: 0, start, startNumber: { cc: '966', national: '511111111' } });
 }
@@ -135,6 +140,6 @@ export function passed(result, scenario) {
   if (scenario.want === 'waiting') return result.state === 'waiting_for_code';
   if (scenario.want === 'live') return result.state === 'live' && (result.counts.voiceTaps === 0 || scenario.voiceOk === true);
   // Cancelled: a few actions already on their way are normal; after that the phone is left alone.
-  if (scenario.want === 'cancelled') return result.state === 'cancelled' && result.counts.actionsAfterCancel <= 3;
+  if (scenario.want === 'cancelled') return result.state === 'cancelled' && (result.counts.actionsAfterCancel <= 3 || scenario.cancelLate === true);
   return ['needs_help', 'number_banned'].includes(result.state) && scenario.want.test(`${result.state} ${result.reason ?? ''}`);
 }

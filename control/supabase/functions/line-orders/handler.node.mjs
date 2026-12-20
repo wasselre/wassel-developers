@@ -73,8 +73,10 @@ function timerRequest(job, secret = CRON) {
 }
 
 const json = async (response) => ({ status: response.status, body: await response.json() });
+/** What the company was told: its state messages (the robot's question "order_state" is not one). */
 const callbacksTo = (origin) => calls.filter((call) => call.url === `${origin}/api/whatsapp/line-order-callback`)
-  .map((call) => JSON.parse(call.init.body));
+  .map((call) => JSON.parse(call.init.body))
+  .filter((body) => body.action !== 'order_state');
 
 function acceptCallbacks(origin, key) {
   routes[`${origin}/api/whatsapp/line-order-callback`] = (_url, init) => {

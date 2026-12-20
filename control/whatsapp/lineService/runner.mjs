@@ -156,7 +156,8 @@ export async function runStep(device, step, input = {}, {
   callFallback = false,
   // Set only by the `nocode` timer's resend: prefer the voice call over a second SMS (needs callFallback too).
   preferCall = false,
-  // Asked before every action: null, or why this run must stop now ('superseded'; index.mjs stillWantedIn).
+  // Asked before every action: null, or why this run must stop now ('superseded', 'cancelled'; index.mjs stillWantedIn).
+  // With `{ ask: true }` (before anything WhatsApp sends, and before a code, PIN or pairing code) the company is asked too.
   stillWanted = null,
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
@@ -192,8 +193,8 @@ export async function runStep(device, step, input = {}, {
       }
     }
   };
-  const goOn = async () => {
-    const stop = typeof stillWanted === 'function' ? await stillWanted() : null;
+  const goOn = async (ask = false) => {
+    const stop = typeof stillWanted === 'function' ? await stillWanted({ ask }) : null;
     if (stop) throw new Stop(stop);
   };
   // The screen the robot acts on now, and the one it acted on last: the same screen again means the phone is slow, not
@@ -235,7 +236,7 @@ export async function runStep(device, step, input = {}, {
    */
   const request = async (nodes, kind, control) => {
     if (!hasControl(nodes, control)) throw new Help('control_missing', null);
-    await goOn();
+    await goOn(true);
     const undo = kind ? await beforeRequest(kind) : null;
     actions += 1;
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
@@ -251,7 +252,7 @@ export async function runStep(device, step, input = {}, {
    */
   const typeSecret = async (nodes, kind, field, text, detail = {}) => {
     if (field && hasControl(nodes, field)) await act(() => device.tap(field));
-    await goOn();
+    await goOn(true);
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
     actions += 1;
     try { await device.type(text, { clearFirst: true }); } catch (error) {

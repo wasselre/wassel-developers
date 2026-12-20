@@ -5,8 +5,8 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { BUSY, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
-import { automateNumber } from '../lineService/automate.mjs';
+import { BUSY, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, advance, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
+import { automateNumber, handOver } from '../lineService/automate.mjs';
 import { runStep } from '../lineService/runner.mjs';
 import { markIn } from '../lineService/index.mjs';
 import { CLEAR_COMMAND, createDuoPlusDevice, uiNodes } from '../lineService/device.mjs';
@@ -467,4 +467,96 @@ test('R9: the method sheet left open by the voice-call run is closed with Back, 
   const stuck = createFakeDevice({ screens: { sheet: { nodes: nodesOf('verify-method'), on: {} } } }, { start: 'sheet' });
   const result = await runStep(stuck, 'type_code', { code: '123456' }, fast);
   assert.deepEqual([result.reason, stuck.actions.filter((entry) => entry === 'back').length, stuck.typed.length], ['not_on_code_screen', 1, 0]);
+});
+
+// ---------------------------------------------------------------- R8: a cancelled order
+
+const SENDS = (entry) => entry === `tap:${W}primary_button` || entry === `tap:${W}continue_button`;
+/** From the first start to the profile, with the customer's code typed as soon as it is waited for. */
+const wholeOrder = () => createFakeDevice({ screens: {
+  welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
+  entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+  sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'offer' } },
+  offer: { nodes: nodesOf('sms-send-offer'), on: { [`tap:${W}primary_button`]: 'code' } },
+  code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'tools' } },
+  tools: { nodes: nodesOf('tools-tab'), on: { 'tap:Chats': 'home' } },
+  home: { nodes: nodesOf('home.run6'), on: { [`tap:${W}menuitem_overflow`]: 'menu' } },
+  menu: { nodes: nodesOf('menu'), on: { 'tapAt:Linked devices': 'linked' } },
+  linked: { nodes: nodesOf('linked-devices.run6'), on: { [`tap:${W}link_device_button`]: 'scanner' } },
+  scanner: { nodes: nodesOf('link-scanner.run6'), on: { [`tap:${W}bottom_banner`]: 'pairing' } },
+  pairing: { nodes: nodesOf('pairing-entry.run6'), on: { 'type=ABCD1234': 'done' } },
+  done: { nodes: nodesOf('linked-devices.run6'), on: {} },
+} }, { start: 'welcome' });
+
+test('R8: an order cancelled at any moment: nothing more on the phone, nobody is called, the order stays cancelled', async () => {
+  const number = '+966' + nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '').slice(-9);
+  const seen = new Set();
+  // `known`: Control has the cancel at once. Otherwise only the company knows: then nothing is sent or typed any more.
+  for (const known of [true, false]) {
+    for (let at = 1; ; at += 1) {
+      await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('UPDATE public.wa_phones SET line_order_id = NULL');
+      await q('DELETE FROM public.wa_line_service_events'); await q('DELETE FROM public.wa_line_service_orders');
+      const order = await newOrder({ number });
+      const phone = wholeOrder();
+      let operation = 0; let cancelled = false; const late = [];
+      const watched = { ...phone };
+      for (const name of ['readScreen', 'tap', 'tapAt', 'type', 'openApp', 'wait']) {
+        watched[name] = async (...args) => {
+          operation += 1;
+          if (cancelled && name !== 'readScreen' && name !== 'wait') late.push(name === 'tap' || name === 'tapAt' ? `tap:${args[0].resourceId ?? args[0].text}` : `${name}:${args[0]}`);
+          const answer = await phone[name](...args);
+          if (operation === at) { cancelled = true; seen.add(phone.screen); if (known) await q("UPDATE public.wa_line_service_orders SET state = 'cancelled', queue = 'closed' WHERE id = $1", [order.id]); }
+          return answer;
+        };
+      }
+      const side = company();
+      const advanceOrder = async (o, state, detail) => {
+        if (cancelled) { side.callbacks.push(`refused ${state}`); throw Object.assign(new Error('409'), { status: 409 }); }
+        return side.advanceOrder(o, state, detail);
+      };
+      const automation = robot(async () => watched, { clearLeftOver: async () => false, companyState: async () => (cancelled ? 'cancelled' : 'open') });
+      await q(`UPDATE public.wa_line_service_orders SET automation = automation || $2::text::jsonb WHERE id = $1`, [order.id, JSON.stringify({ resume: { step: 'enter_number', count: 0, at: inHours(-1) } })]);
+      let [result] = await runResumes({ db, automation, advanceOrder });
+      if (result.status === 'waiting_for_code' && !cancelled) result = await runSecretAutomation({ db, order: await rowOf(order.id), action: 'code', secret: '123456', automation, advanceOrder });
+      if (!cancelled) { assert.ok(at > 30, `${at} moments`); break; }
+      const label = `${known ? 'known' : 'not known yet'}, after operation ${at} (${phone.screen})`;
+      assert.equal(result.status, 'cancelled', `${label}: ${JSON.stringify(result)}`);
+      assert.equal((await rowOf(order.id)).state, 'cancelled', label);
+      assert.equal((await rowOf(order.id)).queue, 'closed', label);
+      assert.equal(side.callbacks.some((entry) => entry.includes('needs_help')), false, `${label}: nobody is called`);
+      if (known) assert.deepEqual(late, [], label);
+      else assert.deepEqual(late.filter((entry) => SENDS(entry) || /^type:(123456|ABCD1234)/.test(entry)), [], label);
+    }
+  }
+  assert.ok(seen.size >= 10, [...seen].join());
+});
+
+test('R8: a late callback does not open a closed order again; the company\'s cancel closes Control\'s row', async () => {
+  const send = (order, state) => advance(order, state, {}, { db, resolveSecret: async () => 'synthetic-key', fetchImpl: async () => Response.json({ ok: true }) });
+  for (const closed of ['cancelled', 'number_banned', 'live']) {
+    const order = await newOrder({ number: '+966551110031', state: closed, queue: 'closed' });
+    await send(order, 'linking');
+    assert.deepEqual([(await rowOf(order.id)).state, (await rowOf(order.id)).queue], [closed, 'closed']);
+  }
+  const open = await newOrder({ number: '+966551110032', state: 'registered' });
+  await send(open, 'linking');
+  assert.equal((await rowOf(open.id)).state, 'linking');
+  await send(open, 'number_banned');
+  assert.deepEqual([(await rowOf(open.id)).state, (await rowOf(open.id)).queue], ['number_banned', 'closed']);
+});
+
+test('R8: cancelled before the robot begins: no phone is taken; a company that does not answer stops nothing', async () => {
+  for (const [state, there, want] of [['cancelled', 'cancelled', 'cancelled'], ['ordered', 'cancelled', 'cancelled'], ['ordered', null, 'needs_help'], ['ordered', 'ordered', 'needs_help']]) {
+    const order = await newOrder({ phone: false, state, number: '+966551110033' });
+    const automation = { deviceFor: async () => { throw new Error('must not'); }, runOptions: fast, companyState: async () => { if (there === null) throw new Error('no answer'); return there; } };
+    const result = await startLineAutomation({ db, order, automation, advanceOrder: company().advanceOrder, duoplus: {} });
+    assert.equal(result.status, want, `${state}, company ${there}`);
+    assert.equal((await rowOf(order.id)).state, want);
+  }
+  const [event] = await q("SELECT count(*)::integer AS n FROM public.wa_line_service_events WHERE kind = 'company_closed' AND state = 'cancelled'");
+  assert.equal(event.n, 1);
+  // Every hand-over asks first, wherever it comes from.
+  const told = [];
+  assert.deepEqual(await handOver({ order: { id: 'x' }, step: 'power_on', result: {}, saveHelp: async () => told.push(1), advanceOrder: async () => told.push(2), stillWanted: async () => 'cancelled' }), { status: 'cancelled' });
+  assert.deepEqual(told, []);
 });

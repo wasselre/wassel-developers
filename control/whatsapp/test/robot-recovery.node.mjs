@@ -192,11 +192,15 @@ test('20 Dec: after an outage a later run goes on, except with a code that was n
   for (const [run, want] of [[(context) => automateNumber(context), 'resuming'], [(context) => automateSecret(context, 'code', '123456'), 'needs_help']]) {
     t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
     const kept = [];
-    const down = async () => { throw gatewayError('network'); };
+    // Down for ever. A robot that never gives up would loop here without end (take-out pass 20 Dec: a TIMEOUT, not a
+    // failed test): after 10 000 tries the stand-in says so, and the test fails.
+    let tries = 0;
+    const down = async () => { tries += 1; if (tries > 10_000) throw new Error('runaway: the robot never gave up'); throw gatewayError('network'); };
     const device = { readScreen: down, openApp: down, tap: down, type: down, wait: async (ms) => { t.mock.timers.tick(Math.max(ms, 3_000)); } };
     const order = { id: 'o1', state: 'code_checking', phone_e164: NUMBER, automation: {} };
     const result = await run({ order, device, runOptions: fast, advanceOrder: async () => {}, saveResume: async (_order, step, why) => { kept.push([step, why]); return { status: 'resuming' }; } });
     assert.deepEqual([result.status, kept.length], [want, want === 'resuming' ? 1 : 0]);
+    assert.ok(tries <= 10_000, 'the robot gave up on its own');
   }
 });
 

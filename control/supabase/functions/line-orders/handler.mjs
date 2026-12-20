@@ -30,7 +30,7 @@
  *
  * Time on the phone. Control is a self-run stack (Dammam); its router (scripts/fleet/stack-functions.mjs) gives this
  * function's worker 900 seconds (every other function 400), counted from the worker's start across every request it
- * serves. The worker takes new requests only until half of that (450 s) and then lives on while a deferred run is busy
+ * serves, and tells it so (ROUTER_WORKER_LIMIT_MS; an older router says nothing and gives 400 s: then 400 s are planned). The worker takes new requests only until half of that (450 s) and then lives on while a deferred run is busy
  * (edge-runtime v1.79.2). DuoPlus allows one phone action up to about 300 seconds. So each background phone run gets a deadline inside the worker's life, every
  * phone action checks it first, and each DuoPlus request is cut at it. A run that would pass it stops at the next
  * action and the order goes to a Wassel person (`automation:<step>:time_budget`), who can ask HQ for an
@@ -59,6 +59,8 @@ export const CRON_SECRET_NAME = 'line_service_cron_secret';
 export const SETTINGS_KEY = 'line_service_settings';
 /** The wall clock of this function's worker: workerTimeoutMs for line-orders in scripts/fleet/stack-functions.mjs (was 400 s). */
 export const WORKER_LIMIT_MS = 900_000;
+/** The life a router that does not pass ROUTER_WORKER_LIMIT_MS gives (every worker before 21 Dec 2026). */
+const ROUTER_DEFAULT_MS = 400_000;
 /** Kept back at the end of a worker's life for the hand-over: DuoPlus's 30 s query, the 15 s callback, the database. */
 export const RESERVE_MS = 60_000;
 /** A phone action is not started with less time than this left. */
@@ -110,6 +112,10 @@ export function lineServiceSwitches(env) {
     const value = env(name);
     return typeof value === 'string' ? value : '';
   };
+  // The life the stack's router gave this worker (review 17, S1): never plan past it. A router from before 21 Dec says
+  // nothing; it gave every worker 400 s. The secret LINE_SERVICE_WORKER_LIMIT_MS can only shorten it (S5).
+  const told = Number(read('ROUTER_WORKER_LIMIT_MS'));
+  const routerLife = Math.min(WORKER_LIMIT_MS, Number.isFinite(told) && told > 0 ? told : ROUTER_DEFAULT_MS);
   return {
     receiver: read('LINE_SERVICE_RECEIVER_ENABLED') === 'true',
     timers: new Set([...list(read('LINE_SERVICE_TIMERS'))].filter((job) => TIMERS.includes(job))),
@@ -123,7 +129,7 @@ export function lineServiceSwitches(env) {
     // (needs ANTHROPIC_API_KEY, read in index.ts). Anything else: off, an unknown screen goes to a person.
     screenHelper: ['learned', 'model'].includes(read('LINE_SERVICE_SCREEN_HELPER')) ? read('LINE_SERVICE_SCREEN_HELPER') : 'off',
     screenModel: /^claude-[a-z0-9-]+$/.test(read('LINE_SERVICE_SCREEN_MODEL')) ? read('LINE_SERVICE_SCREEN_MODEL') : DEFAULT_MODEL,
-    workerLimitMs: Math.min(WORKER_LIMIT_MS, Math.max(60_000, Number(read('LINE_SERVICE_WORKER_LIMIT_MS')) || WORKER_LIMIT_MS)),
+    workerLimitMs: Math.min(routerLife, Math.max(60_000, Number(read('LINE_SERVICE_WORKER_LIMIT_MS')) || routerLife)),
   };
 }
 

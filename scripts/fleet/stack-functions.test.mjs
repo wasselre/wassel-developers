@@ -67,6 +67,24 @@ describe('Edge Functions bundled for a self-run stack', () => {
     expect(WORKER_LIMIT_MS).toBe(lives['line-orders']);
   });
 
+  it('tells each worker the life it gave it (review 17, S1), over any value of that name in its own environment', async () => {
+    const told = {};
+    let serve;
+    const Deno = { serve: (fn) => { serve = fn; }, env: { toObject: () => ({ ROUTER_WORKER_LIMIT_MS: '1', OTHER: 'kept' }) } };
+    const EdgeRuntime = { userWorkers: { create: async (opts) => {
+      const env = Object.fromEntries(opts.envVars);
+      told[opts.servicePath.split('/').pop()] = [env.ROUTER_WORKER_LIMIT_MS, String(opts.workerTimeoutMs), env.OTHER];
+      expect(opts.envVars.filter(([key]) => key === 'ROUTER_WORKER_LIMIT_MS')).toHaveLength(1);
+      return { fetch: async () => new Response('ok') };
+    } } };
+    new Function('Deno', 'EdgeRuntime', mainRouter(['line-orders', 'invite-user']))(Deno, EdgeRuntime);
+    for (const name of ['line-orders', 'invite-user']) await serve(new Request(`https://stack.test/${name}/x`));
+    expect(told).toEqual({ 'line-orders': ['900000', '900000', 'kept'], 'invite-user': ['400000', '400000', 'kept'] });
+    // What the robot then plans with: the router's number.
+    const { lineServiceSwitches } = await import('../../control/supabase/functions/line-orders/handler.mjs');
+    expect(lineServiceSwitches((name) => ({ ROUTER_WORKER_LIMIT_MS: told['line-orders'][0] })[name]).workerLimitMs).toBe(900_000);
+  });
+
   it('routes only the names it was given', () => {
     const router = mainRouter(['invite-user']);
     expect(router).toContain('new Set(["invite-user"])');

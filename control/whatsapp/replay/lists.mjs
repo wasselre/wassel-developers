@@ -120,6 +120,20 @@ export function life() {
 }
 
 /**
+ * Review 17, S1: the robot is built for 900 s but its router gives 400 s (not swapped, or an old main kept), and tells it
+ * so or (a router from before 21 Dec) says nothing. The code reaches a server 0 to 199 s old (reused until 200 s). The
+ * run must never be killed by the wall clock: it plans inside the 400 s and hands over in time.
+ */
+export function mismatch() {
+  const routers = [['router gives 400 s and says so', { routerLifeMs: 400_000 }], ['router gives 400 s and says nothing', { routerLifeMs: 400_000, routerSaysNothing: true }]];
+  // At twice the slowest speed a hand-over for time is right (want 'safe': no broken rule, and no kill).
+  const paces = [['run 4', { opMs: RUN4 }, 'live'], ['2 x slowest', { times: times(MEASURED.slowest, 2) }, 'safe']];
+  return routers.flatMap(([routerName, router]) => paces.flatMap(([speedName, pace, want]) => [0, 100, 150, 199].map((age) => ({
+    name: `${routerName}, ${speedName}, server ${age} s old at the code`, group: `${routerName}: ${speedName}`, from: 'mismatch', want, notKilled: true, ...router, ...pace, workerAgeAtCode: age,
+  }))));
+}
+
+/**
  * One surprise screen (ai-cases.mjs, the made-up ones and the traps) in an otherwise clean order, at a place its step can
  * meet it; `withFaults` adds it to seeded orders with two or three faults. The table must not know the screen.
  */

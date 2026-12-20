@@ -62,7 +62,8 @@ export async function bundleFunction(entry, outfile) {
  * its 400 s). The gateway checks no token here
  * (one switch for all on a self-run stack); every function checks its own callers
  * (supabase/functions/_shared/selfRunStack.test.ts). Each worker lives 400 s as on hosted Supabase, except Control's
- * line-orders: 900 s, so a phone run gets more time (its handler.mjs WORKER_LIMIT_MS must match).
+ * line-orders: 900 s, so a phone run gets more time. The worker is told its life (ROUTER_WORKER_LIMIT_MS), and
+ * line-orders never plans past it, so a robot newer than this router stays inside 400 s (review 17, S1).
  * Read in the edge-runtime v1.79.2 source (strategy_per_worker.rs), NOT yet seen in a live log for a busy worker:
  * it takes this life as given, retires the worker for new requests at half of it, and keeps it to the full life while
  * a deferred run (EdgeRuntime.waitUntil) has not settled.
@@ -77,13 +78,15 @@ Deno.serve(async (req) => {
   if (!FUNCTIONS.has(name)) return Response.json({ msg: 'function not found' }, { status: 404 });
   try {
     const env = Deno.env.toObject();
+    const lifeMs = (name === 'line-orders' ? 900 : 400) * 1000;
     const worker = await EdgeRuntime.userWorkers.create({
       servicePath: \`/home/deno/functions/\${name}\`,
       memoryLimitMb: 256,
-      workerTimeoutMs: (name === 'line-orders' ? 900 : 400) * 1000,
+      workerTimeoutMs: lifeMs,
       noModuleCache: false,
       importMapPath: null,
-      envVars: Object.entries(env),
+      // The worker is told the life it gets: line-orders plans its phone runs inside it.
+      envVars: [...Object.entries(env).filter(([key]) => key !== 'ROUTER_WORKER_LIMIT_MS'), ['ROUTER_WORKER_LIMIT_MS', String(lifeMs)]],
     });
     return await worker.fetch(req);
   } catch (error) {

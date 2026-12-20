@@ -66,7 +66,7 @@ export async function loadCode(root) {
  * the SMS), cancelAfter (a company state or { screen }) with cancelDelayMs, callbackFaults [{ state, times, kind:
  * '503' | 'network' | 'lost' }], gatewayReadyMs (pairing code refused until this long after `linking`), killAt
  * ({ state, afterMs }: the worker dies), killOn ({ event: 'sms' | 'voice', afterMs }: it dies that long after WhatsApp was
- * asked), workerLifeMs (killed at this age, default the robot's WORKER_LIMIT_MS; 200 s is what the logs of 16 Dec show), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
+ * asked), workerLifeMs (killed at this age, default the robot's WORKER_LIMIT_MS; 200 s is what the logs of 16 Dec show), routerLifeMs (the life the router gives, default the robot's; review 17 S1), routerSaysNothing (a router from before 21 Dec that does not tell the worker its life), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
  */
 export async function replay(code, scenario = {}) {
   const { handler, security, pg } = code;
@@ -139,8 +139,11 @@ export async function replay(code, scenario = {}) {
   // a worker at half its life, so it is reused for new requests until then (200 s in the logs of 16 Dec), and a worker
   // still running a deferred run (EdgeRuntime.waitUntil counts it) lives on to the full life. workerLifeMs kills earlier.
   const codeLife = handler.WORKER_LIMIT_MS ?? 400_000;
-  const life = scenario.workerLifeMs ?? codeLife;
-  const reuseMs = Math.min(codeLife / 2, life);
+  // The router's own life for the worker (routerLifeMs: a router that does not match the robot, review 17 S1); the
+  // worker is told it (ROUTER_WORKER_LIMIT_MS, below), unless routerSaysNothing (a router from before 21 Dec).
+  const routerLife = scenario.routerLifeMs ?? codeLife;
+  const life = Math.min(scenario.workerLifeMs ?? routerLife, routerLife);
+  const reuseMs = Math.min(routerLife / 2, life);
   // An age the worker cannot reach would silently become a fresh worker below: refuse it.
   const ageOf = (name) => {
     const age = scenario[`${name}Share`] !== undefined ? Math.floor(scenario[`${name}Share`] * (reuseMs / 1_000)) : scenario[name];
@@ -226,6 +229,7 @@ export async function replay(code, scenario = {}) {
   const env = {
     LINE_SERVICE_RECEIVER_ENABLED: 'true', LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key',
     LINE_SERVICE_TIMERS: 'caps,probe,stock,nocode', LINE_SERVICE_SCREEN_HELPER: 'model',
+    ...(scenario.routerSaysNothing ? {} : { ROUTER_WORKER_LIMIT_MS: String(routerLife) }),
   };
   // The paid AI is never called: a stand-in that does what the logs of 16 Dec show (wait on an empty screen, hand over
   // on a screen it does not trust), in 3 s.

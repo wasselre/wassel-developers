@@ -172,7 +172,9 @@ test('switches: everything is off unless spelled exactly, and the worker limit o
   assert.equal(off.automationCompanies.size, 0);
   assert.equal(off.dataImpulse, null);
   assert.equal(off.dataImpulseReseller, false);
-  assert.equal(off.workerLimitMs, 900_000);
+  // Changed expectation (12, 21 Dec, review 17 S1). Was: 900_000 with nothing set. Now the router says how long it gave
+  // this worker (ROUTER_WORKER_LIMIT_MS); an older router says nothing, and then only the old 400 s are planned.
+  assert.equal(off.workerLimitMs, 400_000);
   const env = {
     LINE_SERVICE_RECEIVER_ENABLED: 'TRUE', LINE_SERVICE_TIMERS: 'caps, probe,purchase,,Stock',
     LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha, Beta,-x', DATAIMPULSE_LOGIN: 'login', LINE_SERVICE_WORKER_LIMIT_MS: '150000',
@@ -187,10 +189,19 @@ test('switches: everything is off unless spelled exactly, and the worker limit o
   assert.equal(lineServiceSwitches((name) => ({ DATAIMPULSE_RESELLER_ENABLED: 'true' })[name]).dataImpulseReseller, true);
   assert.equal(some.workerLimitMs, 150_000);
   // Was: 900000 capped to 400_000 (the old 400 s worker). The line-orders worker now lives 900 s
-  // (scripts/fleet/stack-functions.mjs), so 900000 is the limit itself; anything above is still capped.
-  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' })[name]).workerLimitMs, 900_000);
-  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '1200000' })[name]).workerLimitMs, 900_000);
-  assert.equal(lineServiceSwitches((name) => ({ LINE_SERVICE_WORKER_LIMIT_MS: '400000' })[name]).workerLimitMs, 400_000);
+  // (scripts/fleet/stack-functions.mjs), so 900000 is the limit itself when the router says so; anything above is capped.
+  const limit = (env) => lineServiceSwitches((name) => env[name]).workerLimitMs;
+  const ROUTER = { ROUTER_WORKER_LIMIT_MS: '900000' };
+  assert.equal(limit({ ...ROUTER }), 900_000);
+  assert.equal(limit({ ...ROUTER, LINE_SERVICE_WORKER_LIMIT_MS: '900000' }), 900_000);
+  assert.equal(limit({ ...ROUTER, LINE_SERVICE_WORKER_LIMIT_MS: '1200000' }), 900_000);
+  assert.equal(limit({ ...ROUTER, LINE_SERVICE_WORKER_LIMIT_MS: '400000' }), 400_000);
+  // Review 17 S1 and S5: the robot never plans past the life the router gave, and the override only lowers it.
+  assert.equal(limit({ ROUTER_WORKER_LIMIT_MS: '400000' }), 400_000, 'an old router\'s 400 s');
+  assert.equal(limit({ ROUTER_WORKER_LIMIT_MS: '1200000' }), 900_000, 'never past the robot\'s own limit');
+  assert.equal(limit({ LINE_SERVICE_WORKER_LIMIT_MS: '900000' }), 400_000, 'no router value: the override cannot raise it');
+  assert.equal(limit({ ROUTER_WORKER_LIMIT_MS: '400000', LINE_SERVICE_WORKER_LIMIT_MS: '900000' }), 400_000, 'the override cannot pass the router');
+  for (const bad of ['', 'abc', '0', '-5', 'Infinity']) assert.equal(limit({ ROUTER_WORKER_LIMIT_MS: bad }), 400_000, `router value ${JSON.stringify(bad)}`);
 });
 
 test('off by default: the receiver answers 503 and changes nothing', async () => {
@@ -294,7 +305,8 @@ async function proxyPhones(...ids) {
 }
 const proxyCalls = () => calls.filter((call) => /\/api\/v1\/(proxy\/check|cloudPhone\/initProxy)$/.test(call.url)).map((call) => call.url.split('/api/v1/')[1]);
 
-const AUTOMATIC = { ...ON, LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key' };
+// ROUTER_WORKER_LIMIT_MS: what the stack's router (scripts/fleet/stack-functions.mjs) passes to a line-orders worker.
+const AUTOMATIC = { ...ON, LINE_SERVICE_AUTOMATION_COMPANIES: 'alpha', DUOPLUS_API_KEY: 'synthetic-duoplus-key', ROUTER_WORKER_LIMIT_MS: '900000' };
 
 test('automatic company: the create starts the robot once, in the background, and a phone failure goes to a person', async () => {
   await proxyPhones('D-1', 'D-2');
@@ -361,6 +373,22 @@ test('a run started late in the worker\'s life stops before the wall clock and h
   // No phone action was started once the run had no time left.
   assert.equal(calls.some((call) => call.url === 'https://agent-gateway.duoplus.net/agent-command'), false);
 });
+
+// The robot was built for 900 s, but the router was not swapped (or an old main was kept): 395 s into a 400 s worker
+// the run must hand over with time_budget at once, not plan until 840 s and be killed at 400 s.
+for (const [said, value] of [['gave 400 s', '400000'], ['said nothing (an older router)', null]]) {
+  test(`review 17, S1: a worker whose router ${said} plans with 400 s, not the robot's 900 s`, async () => {
+    await proxyPhones('D-1');
+    duoplusRoutes({ agentAnswer: { state: 'SUCCEEDED', success: true, result_json: '{"success":true}' } });
+    const env = { ...AUTOMATIC };
+    if (value === null) delete env.ROUTER_WORKER_LIMIT_MS; else env.ROUTER_WORKER_LIMIT_MS = value;
+    assert.equal((await handleLineOrders(orderRequest('create', create), deps(env, { bootAt: now - 395_000 }))).status, 200);
+    await Promise.all(tasks);
+    const [order] = await q('SELECT * FROM public.wa_line_service_orders');
+    assert.equal(order.automation.help?.reason, 'time_budget');
+    assert.equal(calls.some((call) => call.url === 'https://agent-gateway.duoplus.net/agent-command'), false);
+  });
+}
 
 test('Saudi internet: a phone without a proxy login goes to a person; with the reseller switch on it gets its own sub-user', async () => {
   await q(`INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('D-1', 'stock', 'on')`);

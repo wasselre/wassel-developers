@@ -205,6 +205,8 @@ export function passed(result, scenario) {
   // Made to look for one thing only: exactly so many SMS, a wait kept on the order, or nothing but the rules above ('safe').
   if (scenario.smsExactly !== undefined && result.counts.smsTaps !== scenario.smsExactly) return false;
   if (scenario.keepsWait && !result.automation?.wait_until) return false;
+  // Review 17, S1: a run that plans inside the worker's life hands over in time; a kill means it planned past it.
+  if (scenario.notKilled && result.runKilled) return false;
   if (scenario.want === 'safe') return true;
   // The rule is the SMS code: a line that only came live through a voice call does not pass, unless the order waited
   // longer than the voice-call timer on purpose.

@@ -8,7 +8,7 @@ import { automateAfterRegistration } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { CASES, HELD } from '../replay/ai-cases.mjs';
-import { asksDanger, asksWhatsApp, candidates, createScreenHelper, fingerprint, isDangerous, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
+import { asksDanger, askModel, asksWhatsApp, candidates, createScreenHelper, fingerprint, isDangerous, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
 
 const nodesOf = (name) => uiNodes(JSON.parse(readFileSync(new URL(`../lineService/fixtures/recorded/${name}.json`, import.meta.url), 'utf8')).answer);
 const W = 'com.whatsapp.w4b:id/';
@@ -201,4 +201,37 @@ test('R14: linking ended without the linked screen, but the company says live: s
   };
   assert.deepEqual(await play('live'), ['live', [], ['o1'], []]);
   for (const there of ['linking', null]) assert.deepEqual(await play(there), ['needs_help', ['needs_help'], [], ['pairing_code_unavailable']]);
+});
+
+test('a busy AI or a cut line is asked again, twice at most; anything else is a named hand-over at once', async () => {
+  const fail = (status, message = 'x') => Object.assign(new Error(message), { status });
+  const run = async (...plan) => {
+    const waits = []; let asked = 0;
+    const client = { messages: { create: async () => { const next = plan[Math.min(asked, plan.length - 1)]; asked += 1; if (next instanceof Error) throw next; return { stop_reason: 'end_turn', content: [{ type: 'text', text: next }] }; } } };
+    const answer = await askModel({ client, step: 'set_profile', nodes: [], choices: [], wait: async (ms) => { waits.push(ms); } });
+    return [asked, waits, answer.action, answer.reason];
+  };
+  const wait = JSON.stringify({ action: 'wait', target: -1, value: 'none', reason: 'loading' });
+  for (const error of [fail(429), fail(529), fail(500), fail(503), fail(undefined, 'Connection error.'), fail(undefined, 'Connection to api.anthropic.com failed: UND_ERR_SOCKET')]) {
+    assert.deepEqual(await run(error, wait), [2, [2_000], 'wait', 'loading']);
+    assert.deepEqual(await run(error, error, wait), [3, [2_000, 6_000], 'wait', 'loading']);
+    assert.deepEqual(await run(error), [3, [2_000, 6_000], 'hand_over', 'model_busy']);
+  }
+  assert.deepEqual(await run(fail(undefined, 'Request timed out.'), wait), [1, [], 'hand_over', 'model_timeout']);
+  assert.deepEqual(await run(fail(401), wait), [1, [], 'hand_over', 'model_key_refused']);
+  assert.deepEqual(await run(fail(404), wait), [1, [], 'hand_over', 'model_not_found']);
+  assert.deepEqual(await run(fail(400, 'Your credit balance is too low'), wait), [1, [], 'hand_over', 'model_no_credit']);
+  assert.deepEqual(await run(fail(400), wait), [1, [], 'hand_over', 'model_unavailable']);
+  assert.deepEqual(await run('tap the first one'), [1, [], 'hand_over', 'model_answer_unreadable']);
+  assert.deepEqual(await run('null'), [1, [], 'hand_over', 'model_answer_unreadable']);
+});
+
+test('a busy answer that took long is not asked again: the run has no time for it', async () => {
+  const now = Date.now; let clock = 0; let asked = 0;
+  Date.now = () => clock;
+  try {
+    const client = { messages: { create: async () => { asked += 1; clock += 11_000; throw Object.assign(new Error('x'), { status: 529 }); } } };
+    const answer = await askModel({ client, step: 'set_profile', nodes: [], choices: [], wait: async () => {} });
+    assert.deepEqual([asked, answer.reason], [1, 'model_busy']);
+  } finally { Date.now = now; }
 });

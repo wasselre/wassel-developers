@@ -370,11 +370,30 @@ export function cleanReason(text, held = []) {
   return masked(text, held).replace(/[^\p{L}\p{Nd}#\s_.,'()-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+/** Waits before the second and third try when the AI is busy or the line was cut (20 Dec 2026: one try ended the order). */
+export const MODEL_RETRY_WAITS = [2_000, 6_000];
+/** Only a failure that came this fast is tried again: after a slow one (a timeout) the run has no time left for another. */
+const QUICK_FAILURE_MS = 10_000;
+
+/** Busy, a server fault or a cut connection: worth another try. A rejected key, no credit or a bad request is not. */
+const passing = (error) => [408, 409, 429].includes(error?.status) || error?.status >= 500 || /^connection (error|to .+ failed)/i.test(String(error?.message ?? ''));
+
+/** Why the AI gave no answer, as a word a person can act on; never the error's own text. */
+function failureReason(error) {
+  const status = Number.isInteger(error?.status) ? error.status : null;
+  if (/credit balance/i.test(String(error?.message ?? ''))) return 'model_no_credit';
+  if (status === 401 || status === 403) return 'model_key_refused';
+  if (status === 404) return 'model_not_found';
+  if (passing(error)) return 'model_busy';
+  return /timed out/i.test(String(error?.message ?? '')) ? 'model_timeout' : 'model_unavailable';
+}
+
 /**
- * Ask the model once. `client` is an Anthropic SDK client (built in index.ts, never in tests). Answers
+ * Ask the model once (again only when it was busy: MODEL_RETRY_WAITS). `client` is an Anthropic SDK client (built in index.ts, never in tests). Answers
  * { action, target, value, reason } or { action: 'hand_over', reason } on any failure.
  */
-export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous, tried = [], held = [], image = null, text = null }) {
+export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, choices, previous, tried = [], held = [], image = null, text = null, wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }) }) {
+  let response;
   try {
     const prompt = text ?? describeScreen({ step, nodes, choices, previous, tried, held });
     // The masked screenshot (screenshot.mjs) goes first when there is one; the masked text always.
@@ -382,20 +401,27 @@ export async function askModel({ client, model = DEFAULT_MODEL, step, nodes, cho
       ? [{ type: 'image', source: { type: 'base64', media_type: image.media_type ?? 'image/png', data: image.data } },
         { type: 'text', text: 'The picture is the phone screen right now; black boxes hide numbers, codes and names on purpose.\n\n' + prompt }]
       : prompt;
-    const response = await client.messages.create({
+    const request = {
       model,
       max_tokens: MAX_TOKENS,
       thinking: { type: 'adaptive' },
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: DECISION_SCHEMA } },
       system: SYSTEM,
       messages: [{ role: 'user', content }],
-    });
+    };
+    for (let failures = 0; ; failures += 1) {
+      const begun = Date.now();
+      try { response = await client.messages.create(request); break; } catch (error) {
+        if (failures >= MODEL_RETRY_WAITS.length || !passing(error) || Date.now() - begun > QUICK_FAILURE_MS) return { action: 'hand_over', reason: failureReason(error) };
+        await wait(MODEL_RETRY_WAITS[failures]);
+      }
+    }
     if (response?.stop_reason !== 'end_turn') return { action: 'hand_over', reason: `model_${response?.stop_reason ?? 'no_answer'}` };
     const answerText = (response.content ?? []).find((block) => block.type === 'text')?.text;
     const decision = JSON.parse(answerText);
     return { action: decision.action, target: Number(decision.target), value: String(decision.value ?? 'none'), reason: cleanReason(decision.reason, held) };
   } catch {
-    return { action: 'hand_over', reason: 'model_unavailable' };
+    return { action: 'hand_over', reason: response ? 'model_answer_unreadable' : 'model_unavailable' };
   }
 }
 

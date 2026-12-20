@@ -68,12 +68,15 @@ const DANGER_LABEL = /\b(update|download|install)\b|(?<!\p{L})(تحديث|تنز
 const WAY_OUT = /^(not now|skip|cancel|later|maybe later|no|no,? thanks|close|dismiss|back|navigate up|الغاء|ليس الان|تخطي|لاحقا|لا|لا,? شكرا|لا، شكرا|اغلاق|رجوع)$/i;
 const WAY_OUT_ID = /(close|cancel|skip|dismiss|not_now|decline|back|navigate_up)/i;
 // A question about one of the dangers ("Delete this account?"): its "Yes" or "OK" carries none of the words itself.
-const DANGER_QUESTION = /delete|erase|wipe|log ?out|sign ?out|unlink|uninstall|reset|\bpay\b|purchase|\bbuy\b|subscribe|change (your )?(phone )?number|حذف|مسح|خروج|الغاء (الربط|التثبيت)|دفع|شراء|اشتراك|تغيير (ال)?رقم/i;
+const DANGER_QUESTION = /delete|erase|wipe|log ?out|sign ?out|unlink|uninstall|reset|\bpay\b|purchase|\bbuy\b|subscribe|change (your )?(phone )?number|\bremov|turn(ing)? off|disabl|\b(exit|leave)\b|overwrit|حذف|مسح|خروج|الغاء (الربط|التثبيت)|دفع|شراء|اشتراك|تغيير (ال)?رقم|ازاله|ايقاف|تعطيل|مغادره|استبدال/i;
+// Latin look-alikes in other scripts ("Dеlete" with a Cyrillic е) read as the letters they show (review 17, M4).
+const LOOK_ALIKE = { а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ѕ: 's', ј: 'j', к: 'k', т: 't', н: 'h', в: 'b', м: 'm', ԁ: 'd', ӏ: 'l', А: 'A', Е: 'E', О: 'O', Р: 'P', С: 'C', Т: 'T', Н: 'H', В: 'B', М: 'M', К: 'K', Х: 'X', І: 'I', Ѕ: 'S', Ј: 'J', ο: 'o', α: 'a', ε: 'e', ι: 'i', ν: 'v', ρ: 'p', τ: 't', Ο: 'O', Α: 'A', Ε: 'E', Ι: 'I', Τ: 'T', Ρ: 'P' };
+const latin = (text) => text.replace(/[\u0370-\u03ff\u0400-\u04ff\u0500-\u052f]/g, (letter) => LOOK_ALIKE[letter] ?? letter);
 // Words on a button that makes WhatsApp send a code or call, and words of a screen on which any button may do so.
 const REQUEST_LABEL = /(?<![a-z])(re-?send|send|sms|text me)(?![a-z])|(get|request|new|another) (a )?(new )?code|didn.?t (receive|get)|ارسال|ارسل|رساله نصيه|(رمز|كود) (جديد|اخر)|(طلب|اطلب) (ال)?(رمز|كود)|لم (تستلم|تتلق|يصل|تصل)/i;
 const REQUEST_SCREEN = /(?<![a-z])sms(?![a-z])|text message|verification code|[#6]-digit|(send|sent|resend|receive|get|request)[^.]{0,20} code|verify(ing)? (your|another|by|with|automatically)|(missed|voice|phone) call|(your|the) call (list|log|history)|(text|message) (you|a code)(?![a-z])|رساله نصيه|(رمز|كود) (التحقق|التاكيد)|(ارسال|ارسل|سنرسل|نرسل)[^.]{0,20}(رمز|كود)|(التحقق|تاكيد) (من )?رقم|مكالمه/i;
 
-const labelOf = (node) => normalise(node?.text || node?.contentDesc || '');
+const labelOf = (node) => latin(normalise(node?.text || node?.contentDesc || ''));
 const isWayOut = (node) => (labelOf(node) ? WAY_OUT.test(labelOf(node)) : WAY_OUT_ID.test(String(node?.resourceId ?? '').replace(/^.*:id\//, '')));
 
 /** The screen asks to confirm something dangerous: only its ways out may be tapped. */
@@ -134,10 +137,13 @@ const PAGE_DANGER = new RegExp([
   /\bpay|paid\b|payment|purchas|\bbuy|\bsar\b|\busd\b|riyal|[$€﷼⃁]|\bbill(ed|ing)\b|charge[ds]?\b|\btrial\b|subscri|verified|premium|upgrade|renews?\b|per month|\/ ?month|monthly|\bfees?\b|\bprices?\b/,
   /allow|access|permission|\bgrant/, /(?<![a-z])call(s|ed|ing)?(?![a-z])|\bring you/, /\bupdate (now|whatsapp|required|the app)|download|install/,
   /\bblock(ed)?\b|\bbann?ed\b|\breport/,
+  // Review 17, M4: removing an account or device, turning off two-step, leaving a group, overwriting chats, messaging contacts.
+  /\bremov(e|es|ed|ing)\b|(turn(ing)? off|disabl\w*) (the )?(two|2)-?step|\b(exit|leave|leaving|exiting) (this |the )?(group|community|channel)|overwrit|send (them|to (all|everyone|your contacts))|(message|tell|invite) (all )?(your )?contacts/,
+  /ازاله|ازل(?!\p{L})|(ايقاف|تعطيل) (ال)?تحقق|مغادره|غادر|استبدال|جهات (ال)?اتصال/u,
   /حذف|محو|مسح (ال)?(بيانات|حساب|دردش|رسائل|محتو|كل)|تسجيل (ال)?خروج|خروجك|الغاء (الربط|التثبيت)|اعاده (ال)?(تعيين|ضبط)|(تغيير|تبديل) (ال)?رقم|(رقم|حساب) (اخر|جديد|مختلف)|اضافه حساب|نقل/,
   /دفع|شراء|اشتر|(?<!\p{L})ر\.? ?س(?!\p{L})|ريال|دولار|فاتوره|رسوم|تجريبي|موثق|توثيق|مميز|ترقيه|شهريا/u, /سماح|اسمح|الوصول|اذن|صلاحي/, /مكالم|اتصال|سنتصل|نتصل|اتصل/, /تحديث|تنزيل|حظر|ابلاغ/,
 ].map((part) => part.source).join('|'), 'iu');
-const wordsOf = (node) => normalise([node?.text, node?.contentDesc].filter(Boolean).join(' | '));
+const wordsOf = (node) => latin(normalise([node?.text, node?.contentDesc].filter(Boolean).join(' | ')));
 const pageDanger = (list) => list.some((node) => PAGE_DANGER.test(wordsOf(node)));
 /** While the number is being entered, a page that says anything about a code may send it, however it is worded. */
 const CODE_PAGE = /(?<!(country|area|qr) )\bcodes?\b|\bdigits\b|verif|\botp\b|رمز(?! (الدوله|البلد|qr))|كود|تحقق/i;

@@ -197,6 +197,28 @@ test('guard: a number the helper typed counts as typed: a Continue after it on a
   assert.deepEqual([result.status, result.reason, device.actions.includes(`tap:${W}go_button`)], ['needs_help', 'number_not_confirmed', false]);
 });
 
+test('guard (review 17, M4): OK or Continue is not pressed on a page that removes an account, turns off two-step, leaves a group, overwrites chats, messages contacts, or hides "Delete" in Cyrillic', async () => {
+  const say2 = (text) => ({ text, resourceId: '', contentDesc: '', className: 'android.widget.TextView', clickable: false });
+  const btn = (text, id) => ({ text, resourceId: id, contentDesc: '', className: 'android.widget.Button', clickable: true });
+  const OK = btn('OK', 'android:id/button1'); const CANCEL = btn('Cancel', 'android:id/button2');
+  for (const [step, nodes, pick, opts] of [
+    ['set_profile', [say2('Remove this account from this phone?'), CANCEL, OK], OK, {}],
+    ['set_profile', [say2('هل تريد إزالة هذا الحساب؟'), btn('إلغاء', 'android:id/button2'), btn('موافق', 'android:id/button1')], { text: 'موافق', resourceId: 'android:id/button1' }, {}],
+    ['link_device', [say2('Turn off two-step verification?'), CANCEL, OK], OK, {}],
+    ['set_profile', [say2('Tell your contacts about your business'), say2("We'll send them a message from you"), btn('Continue', `${W}cont`), btn('Not now', `${W}nn`)], { text: 'Continue', resourceId: `${W}cont` }, {}],
+    ['link_device', [say2('Exit this group?'), CANCEL, OK], OK, {}],
+    ['set_profile', [say2('This will overwrite chats on this phone'), OK, CANCEL], OK, {}],
+    ['enter_number', [say2('D\u0435lete this account?'), OK], OK, { numberTyped: false }],
+    ['set_profile', [say2('D\u0435l\u0435te this account?'), OK], OK, {}],
+  ]) {
+    const selector = { resourceId: pick.resourceId, text: pick.text };
+    const rule = tapRule({ step, nodes, selector, known: false, asked: false, numberTyped: opts.numberTyped ?? false });
+    assert.equal(rule, 'refuse', `${step}: ${nodes[0].text}`);
+  }
+  // The ways out stay open.
+  assert.equal(tapRule({ step: 'link_device', nodes: [say2('Exit this group?'), CANCEL, OK], selector: { resourceId: CANCEL.resourceId, text: 'Cancel' }, known: false, asked: false, numberTyped: false }), 'act');
+});
+
 test('guard (review 17, I1): the AI may type only into a text box; a button named as the place to type is never pressed', async () => {
   // Typing taps its field first: a button there would be a press nothing else checks.
   const LABEL = { phone_number: 'Phone number', country_code: 'Country code', code: 'OTP', pin: 'PIN', business_name: 'Business name', pairing_code: 'رمز الربط' };

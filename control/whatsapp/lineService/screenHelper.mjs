@@ -112,6 +112,9 @@ const OTHER_WAY = /^(verify|try) another way$|^(التحقق|تحقق|جرب) ب
  */
 const GO_ON = /^(ok|okay|got it|حسنا|موافق|فهمت|next|continue|done|save|finish|try again|retry|wait|other|other business|link a device|link with (a )?phone number( instead)?|use (a )?phone number|don.?t allow|التالي|متابعه|استمرار|تم|حفظ|انهاء|حاول مره اخري|انتظار|اخري|ربط جهاز|الربط برقم الهاتف( بدلا من ذلك)?|عدم السماح)$/i;
 
+/** A company of ours, when WhatsApp asks in words nobody knows what kind of business it is. Only in the profile step. */
+const OUR_TRADE = /^(property|real estate|عقار|عقارات)$/i;
+
 /**
  * A button the robot's own table presses (recorded by its id or exact words). On a known screen the helper may press it;
  * Android's shared dialog ids (button1, button2) say nothing about what the button does, so they do not count.
@@ -140,6 +143,7 @@ export function tapRule({ step, nodes, selector, known = false, asked = false, n
     const unique = selector.byPosition || hitBy(list, selector).length === 1;
     if (known && (isOwnControl(selector) || (unique && registered && (WAY_OUT.test(label) || GO_ON.test(label))))) return 'act';
     if (!label || selector.byPosition || !unique) return 'refuse';
+    if (!known && step === 'set_profile' && OUR_TRADE.test(label)) return 'act';
     return registered ? (WAY_OUT.test(label) || GO_ON.test(label) ? 'act' : 'refuse') : (WAY_OUT.test(label) && !NO.test(label) ? 'act' : 'refuse');
   }
   // Nothing asked yet. The number is in the box: its Next leads to the number check, not yet to a code.

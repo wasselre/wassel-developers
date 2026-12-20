@@ -9,7 +9,7 @@
 // Run 6 (6 Dec 2026) recorded every screen from the number to a linked line; each one is handled below and has a
 // test on its recording (test/recorded-screens.node.mjs, fixtures/recorded/).
 import { CONTROLS, WA_BUSINESS, classify, hasControl, hasNode, splitE164 } from './screens.mjs';
-import { fingerprint, tapRule, waitTime } from './screenHelper.mjs';
+import { asksWhatsApp, fingerprint, tapRule, waitTime } from './screenHelper.mjs';
 import { failureNote } from './failure.mjs';
 
 export const STEPS = ['enter_number', 'type_code', 'type_pin', 'set_profile', 'link_device', 'resend_code'];
@@ -85,10 +85,22 @@ const OVER_WHATSAPP = /permissioncontroller|packageinstaller|systemui|inputmetho
 /** In one step WhatsApp is opened again, and Android's "isn't responding" answered with Wait, this many times. */
 export const MAX_REOPENS = 2;
 
-/** Is WhatsApp gone from the screen: 'not_responding' (Android's pop-up), 'closed' (another app is in front), or null? */
+const CODE_REFUSED = /(code|that)( you entered)? (is|was|isn.t|wasn.t|didn.t|did not|doesn.t|does not) ?(not )?(right|correct|valid|incorrect|wrong|invalid|work|match)|(wrong|incorrect|invalid) code|(الرمز|رمز)( الذي أدخلته)? (غير صحيح|غير صالح|خاطئ|خطأ)/i;
+/**
+ * After the code was typed: a message that says this code was refused, in words the table does not know, with one button
+ * only, OK. Any other button, a box, or a word about sending a code makes it an unknown screen again.
+ */
+export function refusesCode(nodes) {
+  const buttons = nodes.filter((node) => node.clickable !== false);
+  const ok = buttons.length === 1 && buttons[0].resourceId === CONTROLS.dialogOk.resourceId && /^(ok|okay|got it|حسنًا|حسنا|موافق)$/i.test(String(buttons[0].text ?? '').trim());
+  return ok && !asksWhatsApp(nodes, buttons[0]) && nodes.some((node) => node !== buttons[0] && CODE_REFUSED.test(String(node.text ?? '')));
+}
+
+/** Is WhatsApp gone from the screen: 'not_responding' or 'crashed' (Android's pop-ups), 'closed' (another app is in front), or null? */
 export function whatsappGone({ name, nodes, app }) {
   if (name !== 'unknown') return null;
   if (hasControl(nodes, CONTROLS.keepWaiting)) return 'not_responding';
+  if (hasControl(nodes, CONTROLS.closeCrashed)) return 'crashed';
   return typeof app === 'string' && app && app !== WA_BUSINESS && !OVER_WHATSAPP.test(app) ? 'closed' : null;
 }
 
@@ -619,6 +631,13 @@ export async function runStep(device, step, input = {}, {
         state.waited += 1;
         continue;
       }
+      if (gone === 'crashed') {
+        // Closing the message leaves the home screen; from there WhatsApp is opened again, as below.
+        if (state.waited >= MAX_REOPENS) throw new Help('whatsapp_crashed', 'unknown');
+        await tap(screen.nodes, CONTROLS.closeCrashed);
+        state.waited += 1;
+        continue;
+      }
       if (gone) {
         // It may only be opening: one more look before it is opened again. Nothing typed or asked is repeated after it.
         state.gone += 1;
@@ -629,6 +648,7 @@ export async function runStep(device, step, input = {}, {
         continue;
       }
       state.gone = 0;
+      if (step === 'type_code' && state.typed && screen.name === 'unknown' && refusesCode(screen.nodes)) screen.name = 'code_wrong';
       if (screen.name === 'unknown') {
         if (screenHelper && await helperAct(screen)) {
           if (state.goal) return { status: 'done', outcome: 'code_requested', trace, via: 'screen_helper' };

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GATEWAY_TRIES, OUTAGE_MS, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep, whatsappGone } from '../lineService/runner.mjs';
+import { GATEWAY_TRIES, OUTAGE_MS, SAME_SCREEN_LOOKS, confirmShows, isLoading, refusesCode, runStep, whatsappGone } from '../lineService/runner.mjs';
 import { advance, receive } from '../lineService/index.mjs';
 import { automateNumber, automateSecret } from '../lineService/automate.mjs';
 import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
@@ -644,4 +644,52 @@ test('R5: the code request of the company limits its own callback tries to what 
     phoneStep: async () => {}, advanceOrder: async (_o, state, _d, options) => { seen.push([state, options]); return { ok: true }; },
   });
   assert.deepEqual(seen, [['code_checking', { retryWithinMs: 10_000 }]]);
+});
+
+test('20 Dec: "keeps stopping": the message is closed and WhatsApp opened again, twice at most, with nothing asked or typed again', async () => {
+  const CLOSE = 'android:id/aerr_close';
+  const crashed = { nodes: [{ text: 'WhatsApp Business keeps stopping', clickable: false }, { text: 'App info', resourceId: 'android:id/aerr_app_info' }, { text: 'Close app', resourceId: CLOSE }], on: { [`tap:${CLOSE}`]: 'gone' }, app: 'android' };
+  for (const [step, start, after, once] of [['enter_number', 'launcher', 'offer', `offer:tap:${W}primary_button`], ['type_code', 'code', 'code', 'code:type:'], ['link_device', 'pairing', 'pairing', 'pairing:type:']]) {
+    for (const [times, status] of [[1, 'done'], [3, 'needs_help']]) {
+      let left = times; let back = null;
+      const screens = { ...SCREENS, crashed, gone: { nodes: [{ text: 'WA Business' }], app: 'com.android.launcher3', on: {} } };
+      const base = createFakeDevice({ screens }, { start });
+      const phone = faulty(base);
+      const out = { ...phone, openApp: async (...args) => { await phone.openApp(...args); if (base.screen === 'gone') base.jump(left > 0 ? 'crashed' : back); if (back && left > 0) left -= 1; } };
+      for (const name of ['tap', 'type']) out[name] = async (...args) => { const before = base.screen; await phone[name](...args); if (before === after && base.screen !== before && back === null) { back = base.screen; left -= 1; base.jump('crashed'); } };
+      const result = await runStep(out, step, { phoneE164: NUMBER, code: '123456', getPairingCode: async () => 'ABCD-1234' }, fast);
+      const label = `${step}, ${times} crashes`;
+      assert.deepEqual([result.status, result.reason ?? null], [status, status === 'done' ? null : 'whatsapp_crashed'], label);
+      assert.equal(phone.log.filter((entry) => entry.startsWith(once)).length, 1, label);
+    }
+  }
+});
+
+test('20 Dec: a refused code in words nobody recorded: only a message with one button, OK, after the code was typed; everything else stays unknown', async () => {
+  const OKAY = 'android:id/button1';
+  const message = (text, ...more) => [{ text, resourceId: 'android:id/message', className: 'TextView', clickable: false, contentDesc: '' }, ...more];
+  const button = (text, resourceId = OKAY) => ({ text, resourceId, className: 'Button', clickable: true, contentDesc: '' });
+  for (const text of ["That code didn't work", 'This code is not valid', 'Incorrect code', 'The code is wrong', 'الرمز غير صحيح']) assert.equal(refusesCode(message(text, button('OK'))), true, text);
+  assert.equal(refusesCode(message('الرمز الذي أدخلته خاطئ', button('حسنًا'))), true);
+  for (const [why, nodes] of [
+    ['a second button', message("That code didn't work", button('OK'), button('Cancel', 'android:id/button2'))],
+    ['a box', message("That code didn't work", button('OK'), { text: '', resourceId: `${W}otp`, className: 'EditText', clickable: true })],
+    ['another button', message("That code didn't work", button('Continue'))],
+    ['another id', message("That code didn't work", button('OK', `${W}x1`))],
+    ['it sends a new one', message("That code didn't work. We will send you a new code", button('OK'))],
+    ['it calls', message("That code didn't work. You will get a phone call", button('OK'))],
+    ['no word about the code', message('Something went wrong', button('OK'))],
+    ['the code did not come', message("The code didn't arrive", button('OK'))],
+    ['only the button says it', message('Hello', button('Wrong code'))],
+  ]) assert.equal(refusesCode(nodes), false, why);
+  const refused = { nodes: message("That code didn't work", button('OK')), on: { [`tap:${OKAY}`]: 'code' } };
+  const phone = createFakeDevice({ screens: { ...SCREENS, code: s('code-entry.other-phone', { 'type=000000': 'refused' }), refused } }, { start: 'code' });
+  const result = await runStep(phone, 'type_code', { code: '000000' }, fast);
+  assert.deepEqual([result.status, result.outcome, phone.screen, phone.typed.length], ['done', 'wrong_code', 'code', 1]);
+  // The same message before the robot typed anything, or in another step, is nobody's answer.
+  for (const step of ['type_code', 'enter_number', 'link_device']) {
+    const early = createFakeDevice({ screens: { ...SCREENS, refused } }, { start: 'refused' });
+    const { status } = await runStep(early, step, { phoneE164: NUMBER, code: '123456', getPairingCode: async () => 'ABCD-1234' }, fast);
+    assert.deepEqual([status, early.actions.filter((entry) => entry.startsWith('tap'))], ['needs_help', []], step);
+  }
 });

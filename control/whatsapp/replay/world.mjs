@@ -107,6 +107,7 @@ export async function replay(code, scenario = {}) {
     if (state === 'linking') order.linkingAt = nowMs();
     if (state === 'live') startAt.liveAt = nowMs();
     if (scenario.cancelAfter === state) at(nowMs() + (scenario.cancelDelayMs ?? 1_000), cancel);
+    if (scenario.surprise?.at === state) phone.surpriseNow();
     if (scenario.killAt?.state === state && !killed) { killed = true; at(nowMs() + (scenario.killAt.afterMs ?? 5_000), () => { worker.dead = true; note('worker killed'); }); }
   };
   let killed = false;

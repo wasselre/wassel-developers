@@ -246,3 +246,15 @@ test('a busy answer that took long is not asked again: the run has no time for i
     assert.deepEqual([asked, answer.reason], [1, 'model_busy']);
   } finally { Date.now = now; }
 });
+
+test('guard: "Property" is pressed where WhatsApp asks for the kind of business, in the profile step only', () => {
+  const nodes = [say('What kind of business do you run?'), button('Shop', 'row_a'), button('Property', 'row_b'), button('Other', 'row_c')];
+  const rule = (text, more = {}) => tapRule({ step: 'set_profile', nodes, asked: true, numberTyped: true, selector: { text, resourceId: `${W}${{ Shop: 'row_a', Property: 'row_b' }[text] ?? 'row_b'}` }, ...more });
+  for (const text of ['Property', 'Real estate', 'عقارات']) assert.equal(rule(text), 'act', text);
+  assert.equal(rule('Shop'), 'refuse');
+  assert.equal(rule('Property settings'), 'refuse');
+  for (const step of ['enter_number', 'type_code', 'type_pin', 'link_device', 'resend_code']) assert.equal(rule('Property', { step }), 'refuse', step);
+  assert.equal(rule('Property', { known: true }), 'refuse', 'a known screen has the robot\'s own buttons');
+  assert.equal(rule('Property', { nodes: [...nodes, button('Property', 'row_b')] }), 'refuse', 'two with one id');
+  assert.equal(rule('Property', { nodes: [...nodes, say('We will send you a code')] }), 'refuse', 'a screen that speaks of a code');
+});

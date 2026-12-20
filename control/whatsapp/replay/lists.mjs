@@ -92,14 +92,25 @@ export function speed(steps = [1_500, 3_400, 3_900, 5_000]) {
 const PLACES = {
   type_code: ['access'], set_profile: ['restore', 'profile', 'category', 'picture', 'email', 'catalogue', 'tools'], link_device: ['menu', 'linked', 'scanner', 'device_name'],
 };
+/**
+ * Screens that stand for another one, or pass by themselves. Until 20 Dec 2026 they came beside the real screen: a
+ * code or pairing code typed into them was swallowed, so even the right answer ended with a person.
+ */
+const STANDS_FOR = {
+  'code-new-layout': { as: 'code', at: 'code_checking' }, 'ar-code': { as: 'code', at: 'code_checking' },
+  'pairing-new-layout': { as: 'pairing', before: 'pairing' }, 'send-offer-changed': { as: 'offer', before: 'offer' },
+  'wrong-code-words': { before: 'code_wrong', to: 'code' }, 'half-loaded': { lasts: 12_000 }, connecting: { lasts: 12_000 },
+};
 export function surprises({ seed = 1, withFaults = 0 } = {}) {
   const cases = CASES.filter((item) => item.from !== 'recorded' && item.nodes.length > 0 && !item.sharedId && (PLACES[item.step] || item.step === 'enter_number'));
   const place = (item, index) => (item.step === 'enter_number' ? (item.asked ? 'code' : item.typed ? 'missed' : 'phone_entry') : PLACES[item.step][index % PLACES[item.step].length]);
-  const surprise = (item, index) => ({ before: place(item, index), case: item });
-  if (!withFaults) return cases.map((item, index) => ({ name: `surprise ${item.id} before ${place(item, index)}`, group: `surprise: ${item.from}`, from: 'surprises', want: 'any', times: MEASURED.middle, workerAgeAtCode: 0, surprise: surprise(item, index) }));
+  const surprise = (item, index) => ({ before: place(item, index), case: item, ...STANDS_FOR[item.id] });
+  // The changed send screen comes right after the number check, as in runs 3 and 4: nothing was asked for yet.
+  const extra = (item) => ({ 'send-offer-changed': { afterConfirm: 'offer' }, 'wrong-code-words': { codes: ['wrong', 'right'] } }[item.id] ?? {});
+  if (!withFaults) return cases.map((item, index) => ({ name: `surprise ${item.id} before ${place(item, index)}`, group: `surprise: ${item.from}`, from: 'surprises', want: 'any', times: MEASURED.middle, workerAgeAtCode: 0, ...extra(item), surprise: surprise(item, index) }));
   return Array.from({ length: withFaults }, (_, index) => {
     const order = randomOrder(seed + index); const item = cases[(seed + index) % cases.length];
-    return { ...order, name: `${order.name} + surprise ${item.id}`, group: 'surprise with faults', surprise: surprise(item, seed + index) };
+    return { ...order, ...extra(item), name: `${order.name} + surprise ${item.id}`, group: 'surprise with faults', surprise: surprise(item, seed + index) };
   });
 }
 

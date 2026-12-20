@@ -154,6 +154,7 @@ export const CONTROLS = {
   smsMethod: { text: 'Receive SMS' }, // RECORDED: a row label; DuoPlus taps the row it sits in (run 5)
   methodContinue: { resourceId: id('continue_button') }, // RECORDED
   keepWaiting: { resourceId: 'android:id/aerr_wait' }, // ASSUMED: Android's own "isn't responding" pop-up, "Wait"
+  closeCrashed: { resourceId: 'android:id/aerr_close' }, // ASSUMED: Android's own "keeps stopping" pop-up, "Close app"
   dialogEdit: { resourceId: 'android:id/button2' }, // RECORDED: "Edit" on "Is this the correct number?"
   confirmedNumber: { resourceId: id('confirm_phone_number_text_view') }, // RECORDED: the number on that screen
   sendSms: { resourceId: id('primary_button') }, // RECORDED 16 Dec 2026: "We'll send you a 6-digit code by SMS"

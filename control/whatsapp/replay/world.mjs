@@ -65,7 +65,7 @@ export async function loadCode(root) {
  * the SMS), cancelAfter (a company state or { screen }) with cancelDelayMs, callbackFaults [{ state, times, kind:
  * '503' | 'network' | 'lost' }], gatewayReadyMs (pairing code refused until this long after `linking`), killAt
  * ({ state, afterMs }: the worker dies), killOn ({ event: 'sms' | 'voice', afterMs }: it dies that long after WhatsApp was
- * asked), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
+ * asked), workerLifeMs (killed at this age, default 400 s; 200 s is what the logs of 16 Dec show), earlierWait ({ hours }: an earlier, cancelled order of this number was told to wait), limitMs (virtual).
  */
 export async function replay(code, scenario = {}) {
   const { handler, security, pg } = code;
@@ -131,7 +131,7 @@ export async function replay(code, scenario = {}) {
     return worker;
   };
   const gone = new Promise(() => {});
-  const alive = (w) => !w.dead && nowMs() - w.boot < 400_000;
+  const alive = (w) => !w.dead && nowMs() - w.boot < (scenario.workerLifeMs ?? 400_000);
 
   const callback = (init) => {
     const input = JSON.parse(init.body);
@@ -220,7 +220,7 @@ export async function replay(code, scenario = {}) {
         const done = () => { if (!promise.over) { promise.over = true; pending -= 1; } };
         Promise.resolve(promise).then(done, done);
         // A killed worker's run never ends by itself.
-        at(w.boot + 400_000, done);
+        at(w.boot + (scenario.workerLifeMs ?? 400_000), done);
         w.runs = [...(w.runs ?? []), done];
       },
       log: () => {},

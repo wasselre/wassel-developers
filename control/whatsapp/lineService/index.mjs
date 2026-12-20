@@ -1192,6 +1192,96 @@ export async function runResumes({ db, automation, advanceOrder, limit = 1, comp
   return results;
 }
 
+/** How often a stopped order is picked up again before a person takes over. */
+export const MAX_RESTARTS = 5;
+/** An order the robot should be working on, without a run and without moving for this long, was left by a run that died. */
+export const STALLED_MINUTES = 8;
+/** States the robot itself must move on from; the others wait for the customer, or are closed. */
+const ROBOT_STATES = ['ordered', 'phone_ready', 'number_sent', 'code_checking', 'wrong_code', 'code_expired', 'registered', 'linking', 'checking_number'];
+
+/**
+ * The server can be killed in the middle of a run (Supabase: 400 s at most, 200 s seen on 16 Dec 2026): nothing after
+ * that moment happens, not even closing ADB. The `nocode` timer finds such an order: its run's hold ran out and nobody
+ * gave it back, it has not moved for STALLED_MINUTES, or it was handed to a person and the company never heard. First ADB
+ * is closed and the company is asked where the order stands (its answer to the dead run may be lost); then the order goes
+ * on from that state. Nothing asked of WhatsApp or typed is repeated: a code that was not typed yet is gone with the run,
+ * so a person asks for it again.
+ */
+export async function runStopped({ db, automation, advanceOrder, limit = 1, companies = null }) {
+  if (!db?.query || !automation || typeof automation.deviceFor !== 'function') return [];
+  const allowed = Array.isArray(companies) ? companies.filter((slug) => typeof slug === 'string') : null;
+  if (allowed && allowed.length === 0) return [];
+  const run = randomUUID();
+  const rows = (await db.query(
+    `UPDATE public.wa_line_service_orders o
+        SET automation = coalesce(o.automation, '{}'::jsonb) || jsonb_build_object('restarts', coalesce((o.automation ->> 'restarts')::integer, 0) + 1) || ${runNote('$3')}, updated_at = now()
+      WHERE o.id IN (
+        SELECT w.id FROM public.wa_line_service_orders w
+         WHERE ${RUN_FREE} AND w.state NOT IN ('live', 'cancelled', 'number_banned')
+           AND ((w.queue = 'automation' AND w.state <> 'needs_help' AND (
+                   w.automation #>> '{run,until}' IS NOT NULL
+                   OR (w.state = ANY($4::text[]) AND w.updated_at < now() - make_interval(mins => ${STALLED_MINUTES}))))
+             OR (w.queue = 'assisted' AND w.state <> 'needs_help' AND w.automation ? 'help'
+                 AND w.updated_at BETWEEN now() - interval '1 hour' AND now() - interval '1 minute'
+                 AND NOT EXISTS (SELECT 1 FROM public.wa_line_service_events e WHERE e.order_id = w.id AND e.direction = 'outbound'
+                                  AND e.state = 'needs_help' AND e.at >= (w.automation #>> '{help,at}')::timestamptz)))
+           -- Left for a later run on purpose: runResumes takes it.
+           AND NOT (coalesce(w.automation ->> 'resume_start_at', w.automation #>> '{resume,at}', '-infinity')::timestamptz > now() - interval '3 minutes')
+           AND ($2::text[] IS NULL OR w.company = ANY($2::text[]))
+         ORDER BY w.updated_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+      RETURNING o.*`,
+    [Math.max(1, Math.min(5, limit)), allowed, run, ROBOT_STATES],
+  )).rows;
+  const results = [];
+  for (const order of rows) results.push({ order: order.id, stopped: true, ...(await runAlone({ db, order, id: run }, () => restart({ db, order, automation, advanceOrder }))) });
+  return results;
+}
+
+async function restart({ db, order, automation, advanceOrder }) {
+  const parts = { db, order, automation, advanceOrder };
+  const base = automationContext({ ...parts, device: null });
+  if (order.phone) {
+    const phone = (await db.query('SELECT duoplus_id FROM public.wa_phones WHERE id = $1', [order.phone])).rows[0];
+    await phoneAdb({ duoplus: automation.duoplus, phoneId: phone?.duoplus_id ?? null, order, step: 'restart', log: automation.logAdb ?? adbLoggerIn(db), sleep: automation.adbSleep }).close();
+  }
+  const there = typeof automation.companyState === 'function' ? await automation.companyState(order).catch(() => null) : null;
+  if (there === 'live') { await base.markLive(order); return { status: 'live' }; }
+  const closed = await base.stillWanted(order, { ask: true });
+  if (closed) return { status: closed };
+  // The company took the dead run's last message, but Control never saved it.
+  if (ORDER_STATES.includes(there) && there !== order.state) {
+    await db.query("UPDATE public.wa_line_service_orders SET state = $2, queue = CASE WHEN $2 = 'needs_help' THEN 'assisted' ELSE queue END WHERE id = $1", [order.id, there]);
+    order.state = there;
+  }
+  if (order.state === 'needs_help') return { status: 'needs_help' };
+  const person = (step, reason = 'robot_stopped') => handOver({ ...base, step, result: { reason } });
+  // Handed to a person, and only the company does not know.
+  const help = order.queue === 'assisted' ? order.automation?.help : null;
+  if (help) return person(help.step, help.reason);
+  const step = {
+    ordered: 'power_on', phone_ready: 'enter_number', number_sent: 'enter_number', registered: 'set_profile', linking: 'link_device', checking_number: 'link_device', code_expired: 'resend_code',
+    code_checking: order.automation?.typed?.kind === 'pin' ? 'type_pin' : 'type_code',
+  }[order.state] ?? 'type_code';
+  if (Number(order.automation?.restarts ?? 0) > MAX_RESTARTS) return person(step);
+  switch (order.state) {
+    case 'ordered': return startLine({ ...parts, duoplus: automation.duoplus, power: automation.power });
+    case 'waiting_for_code':
+      // The voice-call run died before it asked for the call: the timer may try once more.
+      if (!order.automation?.voice_requested_at) await db.query("UPDATE public.wa_line_service_orders SET automation = automation - 'no_code_at' WHERE id = $1", [order.id]);
+      return { status: 'waiting_for_code' };
+    case 'pin_needed': return { status: 'pin_needed' };
+    case 'wrong_code':
+      await advanceOrder(order, 'waiting_for_code', {});
+      return { status: 'waiting_for_code' };
+    // A second new code must not be asked for; whether the dead run asked is not known.
+    case 'code_expired': return person(step);
+    case 'checking_number': return person(step, 'gateway_not_live');
+    case 'code_checking': if (!order.automation?.typed) return person(step); break;
+    default: break;
+  }
+  return withDevice(parts, step, (context) => automateResume(context, step));
+}
+
 export const NO_CODE_MINUTES = 10;
 
 /**

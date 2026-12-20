@@ -5,7 +5,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { BUSY, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, advance, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, startLineAutomation } from '../lineService/index.mjs';
+import { BUSY, MAX_RESTARTS, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, STALLED_MINUTES, advance, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, runStopped, startLineAutomation } from '../lineService/index.mjs';
 import { automateNumber, handOver } from '../lineService/automate.mjs';
 import { runStep } from '../lineService/runner.mjs';
 import { markIn } from '../lineService/index.mjs';
@@ -559,4 +559,129 @@ test('R8: cancelled before the robot begins: no phone is taken; a company that d
   const told = [];
   assert.deepEqual(await handOver({ order: { id: 'x' }, step: 'power_on', result: {}, saveHelp: async () => told.push(1), advanceOrder: async () => told.push(2), stillWanted: async () => 'cancelled' }), { status: 'cancelled' });
   assert.deepEqual(told, []);
+});
+
+// ---------------------------------------------------------------- R3: a run that was killed
+
+const freshTables = async () => {
+  await q('UPDATE public.wa_line_service_orders SET phone = NULL'); await q('UPDATE public.wa_phones SET line_order_id = NULL');
+  await q('DELETE FROM public.wa_line_service_events'); await q('DELETE FROM public.wa_line_service_orders');
+};
+const holdRanOut = () => q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{run,until}', '"2000-01-01T00:00:00Z"') WHERE automation ? 'run'`);
+const adbClient = (log) => ({ openAdb: async () => { log.on = true; }, closeAdb: async () => { log.on = false; } });
+
+test('R3: the server is killed at any phone action: the next run finishes the line, one SMS, each secret typed once, ADB closed', async () => {
+  const number = '+966' + nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '').slice(-9);
+  let people = 0; let kills = 0;
+  for (const happened of [true, false]) {
+    for (let at = 1; ; at += 1) {
+      await freshTables();
+      const order = await newOrder({ number, automation: { resume: { step: 'enter_number', count: 0, at: inHours(-1) } } });
+      const phone = wholeOrder();
+      const adb = { on: false };
+      let operation = 0; let died = null;
+      const death = new Promise((resolve) => { died = resolve; });
+      const mortal = { ...phone };
+      for (const name of ['readScreen', 'tap', 'tapAt', 'type', 'openApp', 'wait']) {
+        mortal[name] = async (...args) => {
+          operation += 1;
+          if (operation === at) { if (happened) await phone[name](...args); died('killed'); return new Promise(() => {}); }
+          return phone[name](...args);
+        };
+      }
+      const side = company();
+      const automation = robot(async () => mortal, { clearLeftOver: async () => false, duoplus: adbClient(adb), adbSleep: async () => {} });
+      const label = `operation ${at}, ${happened ? 'it happened' : 'it did not happen'}`;
+      const run = (work) => Promise.race([work(), death]);
+      let result = await run(() => runResumes({ db, automation, advanceOrder: side.advanceOrder }));
+      const code = async () => runSecretAutomation({ db, order: await rowOf(order.id), action: 'code', secret: '123456', automation, advanceOrder: side.advanceOrder });
+      const typeCode = async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [order.id]); return run(code); };
+      if (result !== 'killed') result = await typeCode();
+      if (result !== 'killed') { assert.equal(result.status, 'checking_number'); break; }
+      kills += 1;
+      assert.deepEqual(await runStopped({ db, automation, advanceOrder: side.advanceOrder }), [], `${label}: not while the hold still runs`);
+      await holdRanOut();
+      const [next] = await runStopped({ db, automation, advanceOrder: side.advanceOrder });
+      assert.equal(next.stopped, true, label);
+      assert.equal(adb.on, false, `${label}: ADB closed`);
+      let last = next;
+      if (next.status === 'waiting_for_code') last = await code(await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [order.id]));
+      const typed = (text) => phone.typed.filter((entry) => entry === text).length;
+      if (last.status === 'needs_help') {
+        // A person only where the robot cannot know: the request or the secret may or may not have gone out.
+        people += 1;
+        assert.equal(happened && phone.screen !== 'code', false, `${label}: ${JSON.stringify(last)}`);
+        assert.ok(typed('123456') <= 1 && typed('ABCD1234') <= 1, label);
+      } else {
+        assert.equal(last.status, 'checking_number', `${label}: ${JSON.stringify(last)}`);
+        assert.deepEqual([typed('123456'), typed('ABCD1234')], [1, 1], label);
+      }
+      assert.ok(phone.actions.filter((entry) => entry === `tap:${W}primary_button`).length <= 1, `${label}: one SMS`);
+      assert.deepEqual(await runStopped({ db, automation, advanceOrder: side.advanceOrder }), [], `${label}: taken once`);
+    }
+  }
+  assert.ok(kills > 60 && people < 12, `${kills} kills, ${people} went to a person`);
+});
+
+test('R3: an order that stands still is found after 8 minutes, one that waits for the customer or for a later run is not', async () => {
+  const found = async (extra, minutes = STALLED_MINUTES + 1) => {
+    await freshTables();
+    const order = await newOrder(extra);
+    await q('UPDATE public.wa_line_service_orders SET updated_at = now() - make_interval(mins => $2) WHERE id = $1', [order.id, minutes]);
+    const told = company();
+    const automation = { deviceFor: async () => { throw new Error('off'); }, runOptions: fast, duoplus: adbClient({}), adbSleep: async () => {} };
+    const [result] = await runStopped({ db, automation, advanceOrder: told.advanceOrder, companies: extra.companies });
+    return result ? told.callbacks.join() || result.status : null;
+  };
+  for (const state of ['phone_ready', 'number_sent', 'registered', 'linking']) assert.match(await found({ state }), /^needs_help:automation:.*:phone_unreachable$/, state);
+  assert.equal(await found({ state: 'registered' }, STALLED_MINUTES - 1), null);
+  assert.equal(await found({ state: 'code_checking' }), 'needs_help:automation:type_code:robot_stopped');
+  assert.equal(await found({ state: 'code_expired' }), 'needs_help:automation:resend_code:robot_stopped');
+  assert.equal(await found({ state: 'checking_number' }), 'needs_help:automation:link_device:gateway_not_live');
+  assert.equal(await found({ state: 'wrong_code' }), 'waiting_for_code');
+  for (const state of ['waiting_for_code', 'pin_needed', 'needs_help', 'live', 'cancelled']) assert.equal(await found({ state }), null, state);
+  assert.equal(await found({ state: 'linking', queue: 'assisted' }), null, 'a person works on it');
+  assert.equal(await found({ state: 'linking', companies: ['other'] }), null);
+  assert.equal(await found({ state: 'linking', companies: [] }), null);
+  assert.equal(await found({ state: 'linking', automation: { resume: { step: 'link_device', at: inHours(0) } } }), null, 'runResumes takes it');
+  assert.notEqual(await found({ state: 'linking', automation: { resume: { step: 'resend_code', at: inHours(-1) } } }), null, 'an old mark nobody takes does not hide it');
+  // Five times, then a person.
+  assert.equal(await found({ state: 'linking', automation: { restarts: MAX_RESTARTS } }), 'needs_help:automation:link_device:robot_stopped');
+});
+
+test('R3: the company decides where a stopped order stands, and hears of a hand-over it missed', async () => {
+  const marked = (extra) => newOrder({ ...extra, automation: { ...extra.automation, run: { id: 'dead', until: inHours(-1) } } });
+  const go = async (there, extra = {}) => {
+    const side = company();
+    const automation = robot(async () => { throw new Error('off'); }, { companyState: async () => { if (!there) throw new Error('no answer'); return there; }, duoplus: adbClient({}), adbSleep: async () => {}, ...extra });
+    const [result] = await runStopped({ db, automation, advanceOrder: side.advanceOrder });
+    return [result?.status, side.callbacks];
+  };
+  let order = await marked({ state: 'linking' });
+  assert.deepEqual(await go('live'), ['live', []]);
+  assert.deepEqual([(await rowOf(order.id)).state, (await rowOf(order.id)).queue], ['live', 'closed']);
+  await freshTables(); order = await marked({ state: 'linking' });
+  assert.deepEqual(await go('cancelled'), ['cancelled', []]);
+  assert.equal((await rowOf(order.id)).state, 'cancelled');
+  // The company has `registered`, the dead run's save never came: the code is not looked for again.
+  await freshTables(); order = await marked({ state: 'code_checking' });
+  assert.deepEqual(await go('registered'), ['needs_help', ['needs_help:automation:set_profile:phone_unreachable']]);
+  await freshTables(); order = await marked({ state: 'linking' });
+  assert.deepEqual(await go('needs_help'), ['needs_help', []]);
+  assert.deepEqual([(await rowOf(order.id)).state, (await rowOf(order.id)).queue], ['needs_help', 'assisted']);
+  // Handed to a person here, and the message to the company was lost: told again, once, with the same reason.
+  await freshTables(); order = await newOrder({ state: 'linking', queue: 'assisted', automation: { help: { step: 'link_device', reason: 'stuck', at: new Date().toISOString() } } });
+  await q("UPDATE public.wa_line_service_orders SET updated_at = now() - interval '2 minutes'");
+  assert.deepEqual(await go('linking'), ['needs_help', ['needs_help:automation:link_device:stuck']]);
+  // The company knows already: an operator's order is left alone.
+  await freshTables(); order = await newOrder({ state: 'linking', queue: 'assisted', automation: { help: { step: 'link_device', reason: 'stuck', at: inHours(-1) } } });
+  await q("INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail) VALUES ($1, 'h', 'outbound', 'advance', 'needs_help', '{}')", [order.id]);
+  await q("UPDATE public.wa_line_service_orders SET updated_at = now() - interval '2 minutes'");
+  assert.deepEqual(await go('linking'), [undefined, []]);
+  // The voice-call run died before it asked for the call: the timer may try again. After it asked: never.
+  for (const asked of [false, true]) {
+    await freshTables(); order = await marked({ state: 'waiting_for_code', automation: { no_code_at: inHours(0), ...(asked ? { voice_requested_at: inHours(0) } : {}) } });
+    assert.deepEqual(await go('waiting_for_code'), ['waiting_for_code', []]);
+    assert.equal('no_code_at' in (await rowOf(order.id)).automation, asked);
+  }
 });

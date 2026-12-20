@@ -36,7 +36,7 @@
  * automatic retry from that step (hq_wa_line_retry), which then starts in a fresh run. Nothing is killed silently.
  */
 import {
-  advance, companyForRequest, companyOrderState, exitLoggerIn, exitProbeFor, receive, requestGatewayPairingCode, runNoCode, runResumes, runRetries, sweepAdb,
+  advance, companyForRequest, companyOrderState, exitLoggerIn, exitProbeFor, receive, requestGatewayPairingCode, runNoCode, runResumes, runRetries, runStopped, sweepAdb,
   startLineAutomation, syncLiveOrders,
 } from '../../../whatsapp/lineService/index.mjs';
 import { proxyExit } from '../../../whatsapp/lineService/proxy.mjs';
@@ -452,7 +452,10 @@ async function runTimer(job, deps, switches) {
     // A resumed start can use the whole run, so the no-SMS step runs only in a run that resumed nothing.
     automation.defer(async () => {
       const resumed = await runResumes({ db, automation, advanceOrder: advancer(deps), limit: 1, companies });
-      if (resumed.length || !automation.callFallback) return resumed;
+      if (resumed.length) return resumed;
+      // Then an order whose run was killed, or that stands still.
+      const stopped = await runStopped({ db, automation, advanceOrder: advancer(deps), limit: 1, companies });
+      if (stopped.length || !automation.callFallback) return stopped;
       return runNoCode({ db, automation, advanceOrder: advancer(deps), minutes: automation.noCodeMinutes, limit: 1, companies });
     });
     return { status: 202, body: { ok: true, job, accepted: true, ...(automation.callFallback ? {} : { call_fallback: 'off' }) } };

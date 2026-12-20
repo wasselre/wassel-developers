@@ -177,6 +177,32 @@ test('fix 2: invisible characters inside a word do not hide it', () => {
   assert.equal(masked('wait 22 hours, code 123456'), 'wait 22 hours, code #', 'waiting times are still kept');
 });
 
+test('fix 2: what a button does is read from its words and its id, also when the page says nothing about a code', () => {
+  const on = (label, id, phase, words = 'Almost done') => tapRule({ nodes: [say(words), button(label, id)], selector: selectorOf(button(label, id)), ...phase });
+  // "Send" alone is this order's one request; before the number is in, and after the request, it is refused.
+  assert.deepEqual([TYPED, BEFORE, P, L, C].map((phase) => on('Send', 'odd_button', phase)), ['request', 'refuse', 'refuse', 'refuse', 'refuse']);
+  // A harmless word over an id that sends: the request, or nothing. Never an ordinary tap.
+  for (const id of ['resend_sms', 'send_code', 'request_new_code']) {
+    assert.deepEqual([TYPED, BEFORE, P, L].map((phase) => on('Next', id, phase)), ['request', 'refuse', 'refuse', 'refuse'], id);
+    for (const label of ['Not now', 'Cancel', 'Close', 'ليس الآن']) for (const phase of [TYPED, BEFORE, P, L]) assert.equal(on(label, id, phase), 'refuse', `${label} ${id}`);
+  }
+  // The same for an id on the danger list.
+  for (const id of ['delete_account', 'call_me_button', 'log_out', 'change_number', 'wrong_phone_number', 'permission_allow_button']) for (const label of ['OK', 'Next', 'Continue']) for (const phase of [TYPED, BEFORE, P, L, { ...P, known: true }]) assert.equal(on(label, id, phase), 'refuse', `${label} ${id}`);
+});
+
+test('fix 2: after the registration too: beside a text box only Next and Continue', () => {
+  for (const phase of [P, L]) {
+    for (const label of ['OK', 'Done', 'Save', 'Finish', 'Got it', 'حفظ', 'تم']) assert.equal(ruleFor([say('Something new'), box(''), button(label)], label, phase), 'refuse', label);
+    for (const label of ['Next', 'Continue', 'التالي', 'متابعة']) assert.equal(ruleFor([say('Something new'), box(''), button(label)], label, phase), 'act', label);
+  }
+  assert.equal(ruleFor([say('Something new'), box(''), button('Property')], 'Property', P), 'refuse');
+});
+
+test('fix 2: a row tapped by its position needs exactly its words: a longer row beside it is another one', () => {
+  const rows = [say('Link a device'), say('Link a device with a phone number')];
+  assert.equal(ruleFor(rows, 'Link a device', { ...L, known: true }), 'act');
+});
+
 // ---- 3. No SMS and no call for a number the phone has not shown to be this order's.
 
 const s = (name, on = {}) => ({ nodes: nodesOf(name), on });

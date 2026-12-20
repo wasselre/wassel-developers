@@ -164,7 +164,7 @@ const isOwnControl = (selector) => OWN.some((control) => Object.entries(control)
  * One short list of readable, unique and harmless labels holds in every phase and on every screen (review of 20 Dec 2026;
  * before it, nearly any wording was pressed until the first SMS was asked for): the ways out always; what goes on only
  * where the page names nothing dangerous; beside a text box only Next and Continue. On a known screen (the robot is stuck
- * there) its own recorded buttons are pressed too. "Yes" is on no list.
+ * there) its own recorded buttons are pressed too. "Yes" is on no list, and a button without words is on none either.
  */
 export function tapRule({ step, nodes, selector, known = false, asked = false, numberTyped = false }) {
   const list = Array.isArray(nodes) ? nodes : [];
@@ -175,7 +175,6 @@ export function tapRule({ step, nodes, selector, known = false, asked = false, n
   // The phone would press the first control it finds: two that fit are never told apart.
   if (hitBy(list, selector).length !== 1 || (!wayOut && isDangerous(selector))) return 'refuse';
   const own = known && isOwnControl(selector);
-  if (!label && !own) return 'refuse';
   // A tap by position is only for rows of screens the table knows.
   if (selector.byPosition && !known) return 'refuse';
   const request = asksWhatsApp(list, selector) && !DENY.test(label);
@@ -290,7 +289,8 @@ export const MAX_TEXT_LINES = 40;
 
 /** Whether a node is on the danger list (never tapped). */
 export function isDangerous(node) {
-  const words = normalise([node?.text, node?.contentDesc, node?.resourceId].filter(Boolean).join(' | '));
+  // An id writes its words with underscores (log_out, change_number): read as words too.
+  const words = normalise([node?.text, node?.contentDesc, node?.resourceId, String(node?.resourceId ?? '').replace(/^.*:id\//, '').replace(/_/g, ' ')].filter(Boolean).join(' | '));
   const label = normalise([node?.text, node?.contentDesc].filter(Boolean).join(' | '));
   return DANGER.some((pattern) => pattern.test(words)) || DANGER_LABEL.test(label);
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adbAfterKill, brokenRules, passed } from '../replay/scenarios.mjs';
 import { createPhone, dangerousPress } from '../replay/phone.mjs';
-import { runUntil } from '../replay/clock.mjs';
+import { nowMs, runUntil } from '../replay/clock.mjs';
 
 const W = 'com.whatsapp.w4b:id/';
 const clean = { state: 'live', counts: { smsTaps: 1, voiceTaps: 0, codesTyped: 1, pinsTyped: 0, pairingTyped: 1 }, presses: [], actions: [], adbLeftOpen: false, adbSweptAfter: null, closeMissed: false, runKilled: false, automation: {} };
@@ -45,6 +45,23 @@ test('replay: a dangerous press on an ordinary screen is counted by the practice
     assert.equal(await runUntil(() => over, Infinity), true);
     assert.deepEqual([phone.actions.length, phone.counts.dangerous], [1, dangerous], control);
   }
+});
+
+test('replay (review 17, M8): the practice phone counts each code typed on its code screen apart', async () => {
+  const phone = createPhone({ number: { cc: '966', national: '500000001' }, pairingCode: () => 'ABCD1234', scenario: { start: 'code', foreground: 'code', codeAlreadySent: true, codes: ['wrong', 'wrong', 'wrong'] } });
+  const send = async (id, payload) => {
+    let over = false;
+    phone.agent({ body: JSON.stringify({ operation: 'submit', command_id: id, payload }) }).then(() => { over = true; });
+    assert.equal(await runUntil(() => over, Infinity), true);
+  };
+  for (const [id, content] of [['c1', '123456'], ['c2', '123457'], ['c3', '123456']]) {
+    await send(id, { action_name: 'INPUT_CONTENT', params: { content } });
+    // A wrong code shows "wrong code" after 2.5 s; its OK brings the code screen back.
+    await runUntil(() => false, nowMs() + 5_000);
+    await send(`${id}-ok`, { action_name: 'CLICK_ELEMENT', params: { resource_id: 'android:id/button1' } });
+    await runUntil(() => false, nowMs() + 2_000);
+  }
+  assert.deepEqual([phone.counts.codesTyped, phone.counts.codeTexts], [3, { 123456: 2, 123457: 1 }]);
 });
 
 test('replay: a second press on the method sheet excuses a second SMS only where the sheet sends at once', () => {

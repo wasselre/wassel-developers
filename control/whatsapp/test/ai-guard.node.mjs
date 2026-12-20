@@ -197,6 +197,23 @@ test('guard: a number the helper typed counts as typed: a Continue after it on a
   assert.deepEqual([result.status, result.reason, device.actions.includes(`tap:${W}go_button`)], ['needs_help', 'number_not_confirmed', false]);
 });
 
+test('guard (re-check of review 17, N1): a later run whose number an earlier run confirmed: Continue on an unknown page is the order\'s one request (kept first) or a person, never a plain press', async () => {
+  // The resumed or restarted run typed nothing itself, so numberTyped was false and the I2 rule did not reach it: the AI's
+  // Continue was a plain press that may send the SMS with nothing kept on the order (re-check 21 Dec).
+  const kept = [];
+  const device = createFakeDevice({ screens: {
+    mystery: { nodes: [say('Confirm your number'), button('Continue', 'go_button')], on: { [`tap:${W}go_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone') },
+  } }, { start: 'mystery' });
+  const input = { phoneE164: NUMBER, numberConfirmed: true, beforeRequest: async (kind) => { kept.push([kind, device.actions.includes(`tap:${W}go_button`)]); return async () => {}; } };
+  const result = await runStep(device, 'enter_number', input, { ...fast, screenHelper: createScreenHelper({ client: ai('Continue') }) });
+  const pressed = device.actions.includes(`tap:${W}go_button`);
+  // Pressed only as the one request, kept on the order before the press; otherwise not pressed at all.
+  if (pressed) assert.deepEqual(kept, [['send', false]], `pressed without keeping it first (${result.status} ${result.reason ?? result.outcome})`);
+  else assert.equal(result.status, 'needs_help');
+  assert.equal(device.typed.length, 0);
+});
+
 test('guard (review 17, M4): OK or Continue is not pressed on a page that removes an account, turns off two-step, leaves a group, overwrites chats, messages contacts, or hides "Delete" in Cyrillic', async () => {
   const say2 = (text) => ({ text, resourceId: '', contentDesc: '', className: 'android.widget.TextView', clickable: false });
   const btn = (text, id) => ({ text, resourceId: id, contentDesc: '', className: 'android.widget.Button', clickable: true });

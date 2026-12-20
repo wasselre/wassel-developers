@@ -582,7 +582,9 @@ export async function runStep(device, step, input = {}, {
         });
         // Between the helper's answer and the phone: our own rule, whatever the AI or a learned rule says.
         const rule = decision.action === 'tap'
-          ? tapRule({ step, nodes: screen.nodes, selector: decision.selector, known: screen.name !== 'unknown', asked: startedRequest(), numberTyped: state.numberTyped === true }) : null;
+          ? tapRule({ step, nodes: screen.nodes, selector: decision.selector, known: screen.name !== 'unknown', asked: startedRequest(),
+            // Re-check of review 17, N1: a number an earlier run typed and confirmed counts too (a resumed or restarted run).
+            numberTyped: state.numberTyped === true || state.confirmed === true }) : null;
         if (rule === 'refuse') throw new Help('unexpected_screen:tap_not_allowed', screen.name);
         // The AI thinks for seconds. The answer was for the screen it saw: on any other, a button with the same id may do
         // something else (20 Dec 2026, review: an "OK" landed on the send screen's Continue). Then nothing is done.

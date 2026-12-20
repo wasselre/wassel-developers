@@ -704,4 +704,9 @@ test('20 Dec: a refused code in words nobody recorded: only a message with one b
     const { status } = await runStep(early, step, { phoneE164: NUMBER, code: '123456', getPairingCode: async () => 'ABCD-1234' }, fast);
     assert.deepEqual([status, early.actions.filter((entry) => entry.startsWith('tap'))], ['needs_help', []], step);
   }
+  // Left over from before this code was typed, and it goes away by itself: the order goes on and its code is typed once.
+  const base = createFakeDevice({ screens: { ...SCREENS, refused } }, { start: 'refused' });
+  const passing = { ...base, wait: async (...args) => { if (base.screen === 'refused') base.jump('code'); return base.wait(...args); } };
+  const after = await runStep(passing, 'type_code', { code: '123456' }, fast);
+  assert.deepEqual([after.status, after.outcome, base.typed.length], ['done', 'registered', 1], after.reason);
 });

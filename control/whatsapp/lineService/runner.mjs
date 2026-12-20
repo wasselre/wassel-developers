@@ -93,7 +93,7 @@ const CODE_REFUSED = /(code|that)( you entered)? (is|was|isn.t|wasn.t|didn.t|did
 export function refusesCode(nodes) {
   const buttons = nodes.filter((node) => node.clickable !== false);
   const ok = buttons.length === 1 && buttons[0].resourceId === CONTROLS.dialogOk.resourceId && /^(ok|okay|got it|حسنًا|حسنا|موافق)$/i.test(String(buttons[0].text ?? '').trim());
-  return ok && !asksWhatsApp(nodes, buttons[0]) && nodes.some((node) => node !== buttons[0] && CODE_REFUSED.test(String(node.text ?? '')));
+  return ok && !asksWhatsApp(nodes, buttons[0]) && nodes.some((node) => CODE_REFUSED.test(String(node.text ?? '')));
 }
 
 /** Is WhatsApp gone from the screen: 'not_responding' or 'crashed' (Android's pop-ups), 'closed' (another app is in front), or null? */

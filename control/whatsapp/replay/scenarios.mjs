@@ -151,7 +151,8 @@ export function brokenRules(result, scenario) {
   if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length)) broken.push(`a code was typed ${counts.codesTyped} times`);
   if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');
   if (counts.pairingTyped > 1) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
-  if (result.adbLeftOpen) broken.push('ADB left open');
+  // Only while the connection itself was down may Control's minute sweep close it instead, within two minutes of its return.
+  if (result.adbLeftOpen || (result.adbSweptAfter !== null && (!result.wasOffline || result.adbSweptAfter > 120))) broken.push('ADB left open');
   return broken;
 }
 

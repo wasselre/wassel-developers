@@ -180,7 +180,8 @@ export async function runStep(device, step, input = {}, {
   // Set only by the `nocode` timer's resend: prefer the voice call over a second SMS (needs callFallback too).
   preferCall = false,
   // Asked before every action: null, or why this run must stop now ('superseded', 'cancelled'; index.mjs stillWantedIn).
-  // With `{ ask: true }` (before anything WhatsApp sends, and before a code, PIN or pairing code) the company is asked too.
+  // With `{ ask: true }` (before anything WhatsApp sends, and before a code, PIN or pairing code) the company is asked too;
+  // `silent()` is called when the company could not be asked.
   stillWanted = null,
 } = {}) {
   if (!STEPS.includes(step)) throw new Error('Unknown automation step');
@@ -225,8 +226,10 @@ export async function runStep(device, step, input = {}, {
     }
   };
   const goOn = async (ask = false) => {
-    const stop = typeof stillWanted === 'function' ? await stillWanted({ ask }) : null;
+    let silent = false;
+    const stop = typeof stillWanted === 'function' ? await stillWanted({ ask, silent: () => { silent = true; } }) : null;
     if (stop) throw new Stop(stop);
+    return !silent;
   };
   // The screen the robot acts on now, and the one it acted on last: the same screen again means the phone is slow, not
   // that the robot should act again at once.
@@ -247,7 +250,9 @@ export async function runStep(device, step, input = {}, {
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
     try { await run(); failures = 0; } catch (error) {
       if (!GATEWAY_FAILURES.has(error?.reason)) throw error;
-      if (answered) { failures += 1; failingSince = Date.now(); }
+      // The phone's own refusal is an answer, also when no screen was read since the last one (opening WhatsApp).
+      if (answered || !(isDown(error) || error.reason === 'unknown_outcome')) failures += 1;
+      if (answered) failingSince = Date.now();
       answered = false;
       if (failures >= GATEWAY_TRIES || Date.now() - failingSince >= OUTAGE_MS) throw error;
       // Refused means it did not happen: one look is enough.
@@ -259,10 +264,21 @@ export async function runStep(device, step, input = {}, {
    * Right before a request or a secret that follows another tap: is the screen still up? When WhatsApp closed or moved on
    * in between, nothing was asked or typed yet, so the robot looks again instead of losing its one try.
    */
-  const stillHere = async (name) => {
+  const stillHere = async (nodes) => {
+    const name = classify(nodes);
     const now = await read();
     // An empty screen is not this screen either: a press on it is lost, and it would have been the only one.
-    if (now.name !== name) throw new Again('screen_changed');
+    if (now.name !== name || (name === 'unknown' && screenPrint(now) !== screenPrint({ name, nodes }))) throw new Again('screen_changed');
+  };
+  /**
+   * The last check before a request or a secret. No answer from the company may mean that our own internet just went: a
+   * press now would be lost, and it is the only one. So the phone is read again, which waits until it answers, and the
+   * company is asked once more. When only the company is away, the robot goes on.
+   */
+  const beforeTheOne = async (nodes) => {
+    if (await goOn(true)) return;
+    await stillHere(nodes);
+    await goOn(true);
   };
   const tap = async (nodes, ...choices) => {
     const control = choices.find((selector) => hasControl(nodes, selector));
@@ -280,7 +296,7 @@ export async function runStep(device, step, input = {}, {
    */
   const request = async (nodes, kind, control) => {
     if (!hasControl(nodes, control)) throw new Help('control_missing', null);
-    await goOn(true);
+    await beforeTheOne(nodes);
     const undo = kind ? await beforeRequest(kind) : null;
     actions += 1;
     acted = { print: here, looks: SAME_SCREEN_LOOKS };
@@ -295,8 +311,8 @@ export async function runStep(device, step, input = {}, {
    * dies right after it is known; a phone that had no time left to type it takes that note back.
    */
   const typeSecret = async (nodes, kind, field, text, detail = {}) => {
-    if (field && hasControl(nodes, field)) { await act(() => device.tap(field)); await stillHere(classify(nodes)); }
-    await goOn(true);
+    if (field && hasControl(nodes, field)) { await act(() => device.tap(field)); await stillHere(nodes); }
+    await beforeTheOne(nodes);
     const undo = typeof input.beforeSecret === 'function' ? await input.beforeSecret(kind, detail) : null;
     actions += 1;
     try { await device.type(text, { clearFirst: true }); } catch (error) {
@@ -342,7 +358,7 @@ export async function runStep(device, step, input = {}, {
       const voice = callFallback && !asked.voice ? voiceRow(screen.nodes) : null;
       if (!voice || !methodOffered(screen.nodes, VOICE_ROW)) throw new Help(limitedReason(), screen.name);
       await act(() => device.tap({ text: voice.text }));
-      await stillHere(screen.name);
+      await stillHere(screen.nodes);
       await request(screen.nodes, 'voice', CONTROLS.methodContinue);
       state.methodChosen = true;
       state.lastMethod = 'voice';
@@ -364,7 +380,7 @@ export async function runStep(device, step, input = {}, {
       row = voice;
     }
     await act(() => device.tap({ text: row.text }));
-    await stillHere(screen.name);
+    await stillHere(screen.nodes);
     // With SMS, Continue either sends at once or opens "We'll send you a code" (then that Continue sends it).
     await request(screen.nodes, VOICE_ROW.test(row.text) ? 'voice' : 'sheet', CONTROLS.methodContinue);
     state.methodChosen = true;

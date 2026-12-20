@@ -280,22 +280,33 @@ export async function replay(code, scenario = {}) {
     at(nowMs() + 60_000, minute);
     const answer = await request('/line-orders/timers/nocode', { method: 'POST', headers: { Authorization: `Bearer ${CRON}`, 'Content-Type': 'application/json' }, body: '{}' });
     if (answer.status >= 400) problems.push(`nocode timer answered ${answer.status}`);
+    // Control's minute probe, whose last part closes an ADB a run could not close (sweepAdb).
+    const probe = await request('/line-orders/timers/probe', { method: 'POST', headers: { Authorization: `Bearer ${CRON}`, 'Content-Type': 'application/json' }, body: '{}' });
+    if (probe.status >= 400) problems.push(`probe timer answered ${probe.status}`);
   };
   at(start + (scenario.timerOffsetMs ?? 30_000), minute);
 
   const ended = () => ['live', 'cancelled', 'needs_help', 'number_banned'].includes(order.state);
   let endedAt = null;
+  let adbAtEnd = null; // ADB still on when the order's last run was over; `adbSeconds`: how long after that the sweep closed it
+  let adbSeconds = null;
   await runUntil(() => {
-    if (!ended()) { endedAt = null; return false; }
+    if (!ended()) { endedAt = null; adbAtEnd = null; adbSeconds = null; return false; }
     endedAt ??= nowMs();
-    return (pending === 0 && nowMs() - endedAt >= (scenario.settleMs ?? 30_000)) || nowMs() - endedAt > 900_000;
+    if (nowMs() - endedAt > 900_000) return true;
+    if (pending !== 0 || nowMs() - endedAt < (scenario.settleMs ?? 30_000)) return false;
+    adbAtEnd ??= phone.adb === 1 ? nowMs() : 0;
+    if (adbAtEnd === 0) return true;
+    if (phone.adb === 1) return false;
+    adbSeconds ??= Math.round((nowMs() - Math.max(adbAtEnd, offlineUntil)) / 1000);
+    return true;
   }, start + (scenario.limitMs ?? 2_700_000));
 
   const row = (await pg.query('SELECT state, queue, automation, screen_model_calls FROM public.wa_line_service_orders WHERE company_order_id = $1', [orderId])).rows[0] ?? {};
   const seconds = (from, to) => (from !== null && to !== null ? Math.round((to - from) / 1000) : null);
   return {
     state: order.state, reason: order.reason, history: order.history, control: row.state ?? null, queue: row.queue ?? null,
-    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
+    counts: phone.counts, modelCalls, problems, adbLeftOpen: phone.adb === 1, adbSweptAfter: adbSeconds, wasOffline: offlineUntil > 0, lastScreen: phone.screen, waitSaid: phone.waitSaid, messages,
     seconds: { total: seconds(startAt.createdAt, startAt.liveAt), toSms: seconds(startAt.createdAt, startAt.smsAt), codeToLive: seconds(startAt.codeAt, startAt.liveAt) },
     log, actions: phone.actions, screens: phone.screensSeen.map((item) => ({ t: Math.round((item.at - start) / 1000), screen: item.screen })), automation: row.automation ?? null,
   };

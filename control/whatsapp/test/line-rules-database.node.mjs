@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { BUSY, MAX_RESTARTS, MAX_STEP_RESUMES, RUN_LEASE_SECONDS, STALLED_MINUTES, advance, clearLeftOverIn, runAlone, numberWait, runNoCode, runResumes, runRetries, runSecretAutomation, runStopped, startLineAutomation } from '../lineService/index.mjs';
 import { automateNumber, handOver } from '../lineService/automate.mjs';
 import { runStep } from '../lineService/runner.mjs';
-import { markIn } from '../lineService/index.mjs';
+import { markIn, stillWantedIn } from '../lineService/index.mjs';
 import { CLEAR_COMMAND, createDuoPlusDevice, uiNodes } from '../lineService/device.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 
@@ -724,6 +724,37 @@ test('R3: an order that stands still is found after 8 minutes, one that waits fo
   assert.notEqual(await found({ state: 'linking', automation: { resume: { step: 'resend_code', at: inHours(-1) } } }), null, 'an old mark nobody takes does not hide it');
   // Five times, then a person.
   assert.equal(await found({ state: 'linking', automation: { restarts: MAX_RESTARTS } }), 'needs_help:automation:link_device:robot_stopped');
+});
+
+test('20 Dec: a company that does not answer "still wanted?" is told apart from one that says go on', async () => {
+  await freshTables();
+  const order = await newOrder({ state: 'phone_ready' });
+  for (const [companyState, want] of [[async () => { throw new TypeError('fetch failed'); }, 1], [async () => 'phone_ready', 0]]) {
+    let silent = 0;
+    assert.equal(await stillWantedIn(db, { companyState })(order, { ask: true, silent: () => { silent += 1; } }), null);
+    assert.equal(silent, want);
+  }
+});
+
+test('20 Dec: the company cannot be reached for a minute: the order waits for a later run, which asks it where the order stands; a refusal goes to a person', async () => {
+  for (const [marks, want, queue] of [[{ companyDown: true }, 'resuming', 'automation'], [{ status: 409 }, 'needs_help', 'assisted']]) {
+    await freshTables();
+    const order = await newOrder({ state: 'code_checking' });
+    const side = company();
+    let away = true;
+    const told = async (target, state, detail) => { if (away && state !== 'needs_help') throw Object.assign(new Error('callback'), marks); return side.advanceOrder(target, state, detail); };
+    const automation = robot(async () => afterCode(), { companyState: async () => { if (away) throw new Error('no answer'); return 'code_checking'; }, duoplus: adbClient({}), adbSleep: async () => {} });
+    const result = await runSecretAutomation({ db, order, action: 'code', secret: '123456', automation, advanceOrder: told });
+    assert.deepEqual([result.status, (await rowOf(order.id)).queue], [want, queue]);
+    if (want !== 'resuming') continue;
+    assert.equal((await rowOf(order.id)).automation.resume.step, 'restart');
+    away = false;
+    await q(`UPDATE public.wa_line_service_orders SET automation = jsonb_set(automation, '{resume,at}', to_jsonb((now() - interval '1 minute')::text))`);
+    const [later] = await runResumes({ db, automation: { ...automation, deviceFor: async () => { throw new Error('off'); } }, advanceOrder: told });
+    // The code was typed (kept on the order): the later run goes on from that step and is not a hand-over for a lost run.
+    assert.equal(later.status, 'needs_help');
+    assert.deepEqual(side.callbacks, ['needs_help:automation:type_code:phone_unreachable']);
+  }
 });
 
 test('R3: the company decides where a stopped order stands, and hears of a hand-over it missed', async () => {

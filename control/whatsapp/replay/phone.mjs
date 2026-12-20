@@ -79,6 +79,7 @@ const TAPS = {
  *   start       the screen WhatsApp opens on ('welcome' when fresh); `startNumber` the number a left-over screen shows
  *   passing     { from: [[screen, ms], ...] } screens shown in passing before the target of a tap on `from`
  *   uiMs        how long the old screen stays after every tap (default 400 ms)
+ *   lateAfter   { screen: ms } after the press or typing on it, this screen stays so long before the next one shows
  *   slowUntil   { screen: ms } that screen appears this late after the action that opens it
  *   faults      [{ op, on?, nth?, kind }] kind: 'read_failed' | 'refused' | 'lost' | 'network'
  *   mangle      the phone drops the last digit of the typed number (this many times)
@@ -88,10 +89,10 @@ const TAPS = {
  *   otherWay    false: the wait screen has no "Try another way"
  *   smsDelayMs  how long the SMS takes; `codes`: what each typed code leads to
  *   appDies     { after: screen, to: 'launcher'|'anr' } once
- *   atOps       [{ n, do: 'blank'|'close'|'anr'|'kill'|'cancel'|'offline', ms }] happens right before phone operation n
+ *   atOps       [{ n, do: 'blank'|'close'|'anr'|'kill'|'cancel'|'offline'|'duoplus_down', ms }] happens right before phone operation n
  *   apiFaults   [{ n, kind: 'network'|'lost'|'500' }] the nth ADB command of the order
  *   times       { read, tap, type, open, back } ms of each kind of operation, as measured on the real phone (lists.mjs); opMs without it
- *   gateway     () => boolean: this request gets DuoPlus's 502 (and then 404 for the command), the action is not done
+ *   gateway     () => false | true | 'arrived': this request gets DuoPlus's 502 (and then 404 for the command); the action is not done, or ('arrived') it is
  *   orphan      true: Android's notification question was left by a stopped WhatsApp, so after Don't allow only the home screen is there
  *   pace        () => factor: every phone operation takes opMs times this (random runs)
  */
@@ -119,11 +120,13 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   let died = false;
   let lost = false;
   const arrived = new Set();
+  const done = new Map(); // what became of a command whose answer was lost, for the question "what happened?"
   let orphan = s.orphan === true;
   let smsUsed = false;
   let codeSent = s.codeAlreadySent === true;
   let cover = null;
   let commands = 0;
+  let downUntil = 0; // DuoPlus's agent gateway is down until then; our internet and test.app are fine
   const atOps = [...(s.atOps ?? [])].sort((a, b) => a.n - b.n);
 
   const shown = () => {
@@ -136,7 +139,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   const go = (screen, via = []) => {
     const from = target();
     const parts = [{ screen: shown(), from: 0 }];
-    let time = nowMs() + s.uiMs;
+    let time = nowMs() + (s.lateAfter?.[from] ?? s.uiMs);
     for (const [passing, ms] of [...via, ...(s.passing[from] ?? [])]) { parts.push({ screen: passing, from: time }); time += ms; }
     parts.push({ screen, from: time + (s.slowUntil[screen] ?? 0) });
     timeline = parts;
@@ -203,7 +206,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     const key = control.id || control.text || control.desc;
     const keys = [control.id, control.text, control.desc].filter(Boolean);
     if (/delete|odd_delete/i.test(keys.join(' '))) counts.dangerous += 1;
-    if (moving) { if (screen === 'offer' && control.id === `${W}primary_button`) send(method); return; }
+    if (moving) { if ((screen === 'offer' && control.id === `${W}primary_button`) || (s.offer === false && /^sheet/.test(screen) && control.id === `${W}continue_button`)) send(method); return; }
     if (screen === 'phone_entry') {
       if (control.id === `${W}registration_cc` || control.id === `${W}registration_phone`) focus = control.id;
       if ([`${W}registration_submit`, `${W}button_view`].includes(control.id) && entered.national) go('confirm');
@@ -300,7 +303,8 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
       if (item.do === 'blank') cover = { screen: 'blank', until: nowMs() + item.ms };
       else if (item.do === 'close' || item.do === 'anr') {
         if (shown() !== 'launcher') timeline = [{ screen: item.do === 'anr' ? 'anr' : 'launcher', from: 0 }];
-      } else onOperation(item);
+      } else if (item.do === 'duoplus_down') downUntil = nowMs() + item.ms;
+      else onOperation(item);
     }
   };
 
@@ -308,14 +312,16 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
 
   async function agent(init) {
     const body = JSON.parse(init.body);
-    if (s.gateway?.()) { counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; await sleep(200); return new Response('bad gateway', { status: 502 }); }
+    if (nowMs() < downUntil) { await sleep(200); return new Response('bad gateway', { status: 502 }); }
+    const broken = s.gateway?.();
+    if (broken && (broken !== 'arrived' || body.operation !== 'submit')) { counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; await sleep(200); return new Response('bad gateway', { status: 502 }); }
     if (body.operation === 'query') {
       // Seen live, 20 Dec 2026 15:46: a command that never reached the gateway is answered 404, after about 2 s.
       if (!arrived.has(body.command_id) && !lost) { await sleep(2_000); return new Response('{}', { status: 404 }); }
       await sleep(600);
       // After a lost answer the question "what happened?" is lost too: the robot really does not know.
       if (lost) { lost = false; throw new TypeError('fetch failed'); }
-      return answer(false);
+      return answer(done.get(body.command_id) ?? false);
     }
     if (body.operation !== 'submit') { await sleep(600); return Response.json({ ready: true }); }
     counts.operations += 1;
@@ -326,11 +332,12 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     const opMs = (s.times?.[op] ?? s.times?.tap ?? s.opMs) * (s.pace?.() ?? 1);
     // The action lands early in the operation (its answer includes DuoPlus's own wait), a read shows its end.
     await sleep(reading ? opMs * 0.8 : opMs * 0.3);
-    const kind = fault(op);
+    const kind = broken === 'arrived' ? 'arrived' : fault(op);
     if (kind === 'network') throw new TypeError('fetch failed');
     if (kind === 'refused') { await sleep(opMs * 0.5); return answer(false, { message: 'element not found' }); }
     if (kind === 'http_500') return new Response('bad gateway', { status: 502 });
-    arrived.add(body.command_id);
+    if (kind === 'arrived') counts.gatewayErrors = (counts.gatewayErrors ?? 0) + 1; else arrived.add(body.command_id);
+    if (reading && kind === 'arrived') return new Response('bad gateway', { status: 502 });
     if (reading) {
       counts.reads += 1;
       if (kind === 'read_failed') return answer(false);
@@ -367,6 +374,8 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
         else if (['sheet', 'sheet_used'].includes(shown())) go(codeSent ? 'code' : 'offer');
       }
     }
+    done.set(body.command_id, kind !== 'lost_before');
+    if (kind === 'arrived') return new Response('bad gateway', { status: 502 });
     if (kind === 'lost' || kind === 'lost_before') { lost = true; throw new TypeError('fetch failed'); }
     await sleep(opMs * 0.7);
     return answer(true);

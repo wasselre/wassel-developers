@@ -476,7 +476,7 @@ async function closeAsCompany(db, order, state) {
  * and Control's row follows its answer. A company that does not answer does not stop the run.
  */
 export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
-  return async (order, { ask = false } = {}) => {
+  return async (order, { ask = false, silent = null } = {}) => {
     if (!db?.query || !order?.id) return null;
     let now = null;
     try { now = (await db.query("SELECT state, automation #>> '{run,id}' AS run FROM public.wa_line_service_orders WHERE id = $1", [order.id])).rows[0] ?? null; } catch { return null; }
@@ -484,7 +484,7 @@ export function stillWantedIn(db, { expect = null, companyState = null } = {}) {
     if (expect && now?.state && now.state !== expect) return 'superseded';
     if (order.robot_run && now?.run && now.run !== order.robot_run) return 'superseded';
     if (!ask || typeof companyState !== 'function') return null;
-    const there = await companyState(order).catch(() => null);
+    const there = await companyState(order).catch(() => { silent?.(); return null; });
     if (!CLOSED.has(there)) return null;
     await closeAsCompany(db, order, there);
     return 'cancelled';
@@ -619,10 +619,15 @@ async function withDevice({ db, order, automation, advanceOrder, expect = null }
   try {
     await adb.open();
     return await run({ ...base, device: withAdbTaps(device, adb) });
-  } catch {
+  } catch (error) {
     // The company refused a callback because the order had moved on or was cancelled: not a failure.
     const moved = await base.stillWanted(order, { ask: true });
     if (moved) return { status: moved };
+    // The company could not be reached for a whole minute: the timer's next run asks it where the order stands and goes on.
+    if (error?.companyDown === true) {
+      const later = await base.saveResume(order, 'restart', 'company_unreachable').catch(() => null);
+      if (later) return later;
+    }
     // A company callback or the database failed mid-step: the order is still handed to a person.
     try { return await handOver({ ...base, device, step, result: { reason: 'automation_error' } }); } catch { return { status: 'failed', step }; }
   } finally {
@@ -906,7 +911,7 @@ async function sendCallback(request, { fetchImpl, sleep = pause, retryWithinMs =
       failure = error;
     }
     const wait = CALLBACK_PAUSES_MS[attempt];
-    if (wait === undefined || Date.now() + wait - started > retryWithinMs) throw failure;
+    if (wait === undefined || Date.now() + wait - started > retryWithinMs) throw Object.assign(failure, { companyDown: true });
     await sleep(wait);
   }
 }
@@ -1189,7 +1194,7 @@ export async function runResumes({ db, automation, advanceOrder, limit = 1, comp
   const results = [];
   for (const order of rows) {
     const step = order.state === 'ordered' ? null : order.automation?.resume?.step ?? null;
-    const ran = await runAlone({ db, order, id: run }, () => (step
+    const ran = await runAlone({ db, order, id: run }, () => (step === 'restart' ? restart({ db, order, automation, advanceOrder }) : step
       ? withDevice({ db, order, automation, advanceOrder, expect: step === 'resend_code' ? order.state : null }, step, (context) => automateResume(context, step))
       : startLine({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power })));
     results.push({ order: order.id, ...ran });

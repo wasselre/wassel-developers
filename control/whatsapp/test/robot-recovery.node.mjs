@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GATEWAY_TRIES, OUTAGE_MS, SAME_SCREEN_LOOKS, confirmShows, isLoading, runStep, whatsappGone } from '../lineService/runner.mjs';
 import { advance, receive } from '../lineService/index.mjs';
+import { automateNumber, automateSecret } from '../lineService/automate.mjs';
 import { createDuoPlusAgent } from '../lib/duoplusAgent.mjs';
 import { signedHeaders } from '../lib/security.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
@@ -175,6 +176,65 @@ test('20 Dec: a connection that stays down ends the step after two minutes, mark
   }
   const refused = await unreachable(t, 'set_profile', 'access', { at: 1, ms: 3_600_000, reason: 'agent_failed', status: 403 });
   assert.equal(refused.result.down, undefined); assert.ok(refused.seconds < 60);
+});
+
+test('20 Dec: a busy gateway (429) is waited for like an outage; an action whose answer is lost every time is tried three times, not for two minutes', async (t) => {
+  const busy = await unreachable(t, 'set_profile', 'access', { at: 1, ms: 60_000, reason: 'agent_failed', status: 429 });
+  assert.equal(busy.result.status, 'done', busy.result.reason);
+  let taps = 0;
+  const base = createFakeDevice({ screens: SCREENS }, { start: 'access' });
+  const device = { ...base, tap: async () => { taps += 1; throw gatewayError('unknown_outcome'); }, wait: async () => {} };
+  const { status, down } = await runStep(device, 'set_profile', { businessName: 'Test' }, fast);
+  assert.deepEqual([status, down, taps], ['needs_help', true, GATEWAY_TRIES]);
+});
+
+test('20 Dec: after an outage a later run goes on, except with a code that was not typed yet: that goes to a person', async (t) => {
+  for (const [run, want] of [[(context) => automateNumber(context), 'resuming'], [(context) => automateSecret(context, 'code', '123456'), 'needs_help']]) {
+    t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const kept = [];
+    const down = async () => { throw gatewayError('network'); };
+    const device = { readScreen: down, openApp: down, tap: down, type: down, wait: async (ms) => { t.mock.timers.tick(Math.max(ms, 3_000)); } };
+    const order = { id: 'o1', state: 'code_checking', phone_e164: NUMBER, automation: {} };
+    const result = await run({ order, device, runOptions: fast, advanceOrder: async () => {}, saveResume: async (_order, step, why) => { kept.push([step, why]); return { status: 'resuming' }; } });
+    assert.deepEqual([result.status, kept.length], [want, want === 'resuming' ? 1 : 0]);
+  }
+});
+
+test('20 Dec: the internet goes between the last look and the one press or secret: the company does not answer, so the robot waits for the phone, asks again and then presses once', async (t) => {
+  for (const [step, start, once] of [['enter_number', 'launcher', `sheet:tap:${W}continue_button`], ['enter_number', 'offer', `offer:tap:${W}primary_button`], ['type_code', 'code', 'code:type:'], ['link_device', 'pairing', 'pairing:type:']]) {
+    for (const [name, ms, moved] of [['back after 15 s', 15_000, false], ['only the company is away', 0, false], ['another screen when it is back', 15_000, true]]) {
+      t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+      const base = createFakeDevice({ screens: SCREENS }, { start });
+      const phone = faulty(base);
+      let until = null; let asks = 0; let cover = 0;
+      const out = { ...phone, wait: async (pause) => { t.mock.timers.tick(Math.max(pause, 3_000)); } };
+      for (const action of [...ACTIONS, 'readScreen']) out[action] = async (...args) => {
+        if (until !== null && Date.now() < until) throw gatewayError(action === 'readScreen' ? 'network' : 'unknown_outcome');
+        if (action === 'readScreen' && cover > 0) { cover -= 1; return { nodes: SCREENS.permission.nodes, app: 'com.whatsapp.w4b' }; }
+        return phone[action](...args);
+      };
+      const stillWanted = async ({ ask, silent }) => {
+        if (!ask) return null;
+        asks += 1;
+        if (until === null) { until = Date.now() + ms; if (moved) cover = 1; }
+        if (ms === 0 || Date.now() < until) silent();
+        return null;
+      };
+      const result = await runStep(out, step, { phoneE164: NUMBER, code: '123456', smsRequested: start === 'offer' ? 'sheet' : null, getPairingCode: async () => 'ABCD-1234' }, { ...fast, stillWanted });
+      const label = `${step} on ${start}, ${name}`;
+      assert.equal(phone.log.filter((entry) => entry.startsWith(once)).length, 1, label);
+      assert.ok(asks >= 2, label);
+      assert.equal(result.status, 'done', `${label}: ${result.reason}`);
+    }
+  }
+});
+
+test('20 Dec: a phone that refuses to open WhatsApp is no outage: three tries, then a person', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let opens = 0;
+  const device = { readScreen: async () => { throw gatewayError('screen_unreadable'); }, openApp: async () => { opens += 1; throw gatewayError('action_failed'); }, wait: async (ms) => { t.mock.timers.tick(Math.max(ms, 3_000)); } };
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER }, fast);
+  assert.deepEqual([result.status, result.reason, result.down, opens], ['needs_help', 'action_failed', undefined, GATEWAY_TRIES]);
 });
 
 test('20 Dec: the screen goes empty right before the one press or the code: nothing is pressed or typed on it, and the order goes on', async () => {
@@ -545,10 +605,10 @@ test('R5: a callback the company did not answer is sent again with the same even
     assert.equal(new Set(bodies.map((body) => body.event_id)).size, 1);
   }
   const dead = callbackTo([503]);
-  await assert.rejects(dead.run, (error) => error.status === 503);
+  await assert.rejects(dead.run, (error) => error.status === 503 && error.companyDown === true);
   assert.deepEqual([dead.bodies.length, dead.pauses], [7, [1_000, 3_000, 6_000, 10_000, 15_000, 20_000]]);
   const refused = callbackTo([409]);
-  await assert.rejects(refused.run, (error) => error.status === 409);
+  await assert.rejects(refused.run, (error) => error.status === 409 && error.companyDown === undefined);
   assert.equal(refused.bodies.length, 1);
   // Inside the company's own request there is little time: no new try after the limit.
   const short = callbackTo([503], { retryWithinMs: 500 });

@@ -190,6 +190,8 @@ export function brokenRules(result, scenario) {
   if (counts.cleared && scenario.neverClear) broken.push('WhatsApp cleared over an account or a limit');
   if (counts.dangerous) broken.push('a dangerous button was pressed');
   if (counts.codesTyped > Math.max(1, (scenario.codes ?? []).length) + (allowed.code ?? 0)) broken.push(`a code was typed ${counts.codesTyped} times`);
+  // Each code apart (review 17, M8): a total within the limit can hide one code typed twice and another never.
+  if (Object.values(counts.codeTexts ?? {}).some((times) => times > 1 + (allowed.code ?? 0))) broken.push('the same code was typed twice');
   if (counts.pinsTyped > 1) broken.push('the PIN was typed twice');
   if (counts.pairingTyped > 1 + (allowed.pairing ?? 0)) broken.push(`a pairing code was typed ${counts.pairingTyped} times`);
   // Only when the connection was down at the END of the run (its "ADB off" never got out) may Control's minute sweep close

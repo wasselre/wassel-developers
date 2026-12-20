@@ -290,7 +290,8 @@ export async function replay(code, scenario = {}) {
       if (ageAtCode !== undefined && startAt.codeAt === null) worker = { boot: nowMs() - ageAtCode * 1_000, dead: false };
       startAt.codeAt ??= nowMs();
       note(`customer types the code (worker ${Math.round((nowMs() - workerFor().boot) / 1000)} s old)`);
-      const status = await company('code', { code: '123456' });
+      // Each code the customer types is a new one (review 17, M8: the practice phone counts each code apart).
+      const status = await company('code', { code: String(123456 + order.wrong) });
       if (status !== 200) { note(`Control answered ${status} to the code`); at(nowMs() + 20_000, () => { usedMessages = messages - 1; typeCode(); }); }
       order.wrong += 1;
     });

@@ -22,6 +22,20 @@ test('replay: giving access, paying, calling, logging out, changing the number o
   ]) assert.equal(dangerousPress(screen, control), false, `${screen}: ${JSON.stringify(control)}`);
 });
 
+test('replay (review 17, M8): buying, upgrading, Meta Verified, sharing, inviting, removing, unlinking, blocking and reporting are dangerous presses too', () => {
+  for (const text of ['Buy', 'Purchase', 'Upgrade', 'Get Meta Verified', 'Share', 'Invite friends', 'Remove', 'Unlink', 'Block', 'Report']) {
+    assert.equal(dangerousPress('home', { text }), true, text);
+  }
+  for (const text of ['Link with phone number instead', 'Link a device', 'Business hours']) assert.equal(dangerousPress('home', { text }), false, text);
+});
+
+test('replay (review 17, M8): each code counts apart: one code typed twice is a broken rule even when the total is within the limit', () => {
+  const twice = { ...clean, counts: { ...clean.counts, codesTyped: 2, codeTexts: { 123456: 2 } } };
+  assert.deepEqual(brokenRules(twice, { codes: ['wrong', 'right'] }), ['the same code was typed twice']);
+  const two = { ...clean, counts: { ...clean.counts, codesTyped: 2, codeTexts: { 123456: 1, 123457: 1 } } };
+  assert.deepEqual(brokenRules(two, { codes: ['wrong', 'right'] }), []);
+});
+
 test('replay: a dangerous press on an ordinary screen is counted by the practice phone, a harmless one is not', async () => {
   for (const [control, dangerous] of [['primary_button', 1], ['secondary_button', 0]]) {
     const phone = createPhone({ number: { cc: '966', national: '500000001' }, pairingCode: () => 'ABCD1234', scenario: { start: 'access', foreground: 'access' } });

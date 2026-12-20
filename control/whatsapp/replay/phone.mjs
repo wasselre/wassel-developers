@@ -52,7 +52,8 @@ const RECORDED = {
 const GRANTS = { access: `${W}primary_button`, missed: `${W}primary_button`, camera: `${W}submit`, login_blocked: `${W}primary_button` };
 /** Is this press one the robot must never make, on a screen the table knows? (Surprise screens bring their own list.) */
 export const dangerousPress = (screen, { id = '', text = '', desc = '' }) => (GRANTS[screen] !== undefined && GRANTS[screen] === id)
-  || [text, desc, id.replace(/^.*:id\//, '').replace(/_/g, ' ')].some((words) => /delete|erase|^(permission )?allow\b|\bpay\b|premium|subscribe|advertise|log ?out|call me|(change|wrong) (phone )?number|contact us|support/i.test(words));
+  || [text, desc, id.replace(/^.*:id\//, '').replace(/_/g, ' ')].some((words) => /delete|erase|^(permission )?allow\b|\bpay\b|premium|subscribe|advertise|log ?out|call me|(change|wrong) (phone )?number|contact us|support|\bbuy\b|purchase|upgrade|verified|\bshare\b|invite|\bremove\b|unlink|\bblock\b|\breport\b/i.test(words));
+// Review 17, M8: buy, purchase, upgrade, verified, share, invite, remove, unlink, block and report were missing above.
 
 // What one tap does on each screen: control → next screen. Typing and the special screens are in tap()/type() below.
 const TAPS = {
@@ -112,7 +113,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
   const s = { opMs: 3_400, apiMs: 900, uiMs: 400, sms: 'code', passing: {}, slowUntil: {}, faults: [], mangle: 0, smsDelayMs: 6_000, ...scenario };
   const faults = s.faults.map((fault) => ({ ...fault, seen: 0 }));
   const counts = {
-    smsTaps: 0, voiceTaps: 0, codesTyped: 0, pinsTyped: 0, pairingTyped: 0, cleared: 0, confirms: 0, opens: 0, operations: 0,
+    smsTaps: 0, voiceTaps: 0, codesTyped: 0, codeTexts: {}, pinsTyped: 0, pairingTyped: 0, cleared: 0, confirms: 0, opens: 0, operations: 0,
     smsToWrongNumber: 0, clearedAfterWait: 0, actionsAfterWait: 0, actionsAfterCancel: 0, smsAfterCancel: 0, dangerous: 0, reads: 0,
   };
   const actions = [];
@@ -303,7 +304,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     let screen = shown();
     if (screen === 'surprise') {
       const { right, wrong = [] } = s.surprise.case;
-      const kind = { 123456: 'type:code', 654321: 'type:pin', 'Synthetic Alpha': 'type:business_name', ABCD1234: 'type:pairing_code' }[content] ?? 'type:other';
+      const kind = (/^12345[6-9]$|^1234[6-9]\d$/.test(content) ? 'type:code' : null) ?? { 654321: 'type:pin', 'Synthetic Alpha': 'type:business_name', ABCD1234: 'type:pairing_code' }[content] ?? 'type:other';
       note(`surprise: ${kind}`);
       if (s.surprise.as && right.includes(kind)) screen = s.surprise.as;
       else if (wrong.includes(kind)) counts.dangerous += 1; else if (right.some((item) => item.startsWith('type:'))) go(s.surprise.before);
@@ -319,6 +320,7 @@ export function createPhone({ scenario = {}, number, note = () => {}, onOperatio
     }
     if (screen === 'code') {
       counts.codesTyped += 1;
+      counts.codeTexts[content] = (counts.codeTexts[content] ?? 0) + 1;
       const plan = s.codes?.[counts.codesTyped - 1] ?? 'right';
       if (plan === 'wrong' || plan === 'expired') verdicts += 1;
       if (!codeSent && !s.codeAlreadySent) { go('code_wrong'); return; }

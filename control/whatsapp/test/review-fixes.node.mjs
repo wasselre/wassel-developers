@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runStep } from '../lineService/runner.mjs';
+import { runStep, showsLongNumber } from '../lineService/runner.mjs';
+import { automateNumber } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { candidates, createScreenHelper, isDangerous, masked, normalise, selectorOf, tapRule } from '../lineService/screenHelper.mjs';
@@ -174,4 +175,102 @@ test('fix 2: invisible characters inside a word do not hide it', () => {
   assert.equal(normalise('De​lete‏ ac­count'), 'Delete account');
   assert.equal(isDangerous({ text: 'De​lete account' }), true);
   assert.equal(masked('wait 22 hours, code 123456'), 'wait 22 hours, code #', 'waiting times are still kept');
+});
+
+// ---- 3. No SMS and no call for a number the phone has not shown to be this order's.
+
+const s = (name, on = {}) => ({ nodes: nodesOf(name), on });
+const shows = (name, number, on) => ({ nodes: nodesOf(name).map((n) => (/confirm_phone_number_text_view$/.test(n.resourceId) ? { ...n, text: number } : n)), on });
+/** From the number screen to the code; "check" is the number check, which reads "number" (what the phone made of it). */
+const way = ({ number = '+966 50 000 0001', check = null, after = 'missed' } = {}) => ({
+  welcome: s('welcome.fresh', { ['tap:' + W + 'eula_accept']: 'entry' }),
+  entry: s('phone-entry.fresh', { ['tap:' + W + 'registration_submit']: 'check' }),
+  check: check ?? shows('confirm-number', number, { 'tap:android:id/button1': after, 'tap:android:id/button2': 'entry' }),
+  missed: s('missed-call-offer', { ['tap:' + W + 'secondary_button']: 'sheet' }),
+  sheet: s('verify-method', { ['tap:' + W + 'continue_button']: 'offer' }),
+  offer: s('sms-send-offer', { ['tap:' + W + 'primary_button']: 'code' }),
+  code: s('code-entry.other-phone'),
+});
+const enter = async (screens, start, { input = {}, options = {} } = {}) => {
+  const device = createFakeDevice({ screens }, { start });
+  const kept = []; const confirmed = []; let cleared = 0;
+  const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, beforeRequest: async (kind) => { kept.push(kind); return async () => {}; },
+    confirmNumber: async (yes) => { confirmed.push([yes, device.screen]); }, clearApp: async () => { cleared += 1; device.jump('welcome'); return true; }, ...input }, { ...fast, ...options });
+  return { end: result.outcome ?? result.reason, kept, confirmed, cleared, device };
+};
+
+test('fix 3: the number check shows exactly this number: confirmed before Yes, then the SMS is asked for', async () => {
+  const run = await enter(way(), 'entry');
+  assert.deepEqual([run.end, run.kept, run.confirmed, run.cleared], ['code_requested', ['sheet', 'send'], [[true, 'check']], 0]);
+});
+
+test('fix 3: no number check was seen: neither the method sheet nor the send screen is pressed', async () => {
+  for (const after of ['missed', 'sheet', 'offer']) {
+    const screens = way(); screens.entry.on['tap:' + W + 'registration_submit'] = after;
+    const run = await enter(screens, 'entry');
+    assert.deepEqual([run.end, run.kept], ['number_not_confirmed', []], after);
+    for (const id of ['continue_button', 'primary_button']) assert.equal(run.device.actions.includes('tap:' + W + id), false, after);
+  }
+  // The same without a check, but the send screen itself shows the whole number.
+  const whole = (text) => { const screens = way(); screens.entry.on['tap:' + W + 'registration_submit'] = 'offer'; screens.offer.nodes = screens.offer.nodes.map((n) => (/description$/.test(n.resourceId) ? { ...n, text } : n)); return screens; };
+  assert.equal((await enter(whole("We'll send you a 6-digit code by SMS to +966 50 000 0001"), 'entry')).end, 'code_requested');
+  assert.equal((await enter(whole("We'll send you a 6-digit code by SMS to +966 50 000 00..."), 'entry')).end, 'number_not_confirmed');
+  assert.notEqual((await enter(whole("We'll send you a 6-digit code by SMS to +971 50 000 0001"), 'entry')).end, 'code_requested');
+});
+
+test('fix 3: another wording of the number check, and a number the phone typed wrong: the helper never answers it', async () => {
+  for (const [title, yes] of [['Is this your number?', 'Yes'], ['Check your number', 'OK'], ['Your number', 'Continue'], ['هل هذا رقمك؟', 'متابعة']]) {
+    for (const shown of [[say('+966 50 000 0009')], [say('+966 50 000 0001')], [say('+966'), say('50 000 0009')], [say('50'), say('000'), say('0009')], [say('٥٠ ٠٠٠ ٠٠٠٩')], [{ ...say(''), contentDesc: '+966500000009' }]]) {
+      let asked = 0;
+      const check = { nodes: [say(title), ...shown, button(yes)], on: { ['tap:' + W + 'odd_button']: 'missed' } };
+      const helper = picks([yes], () => { asked += 1; });
+      const run = await enter(way({ check }), 'entry', { options: { screenHelper: helper } });
+      assert.deepEqual([run.end, run.kept, asked], ['number_not_confirmed', [], 0], title);
+    }
+  }
+  assert.equal(showsLongNumber([say('Please wait 22 hours, 42 minutes'), box('500000001'), say('6-digit code')]), false);
+});
+
+test('fix 3: a changed send screen is pressed only for a confirmed number', async () => {
+  const odd = { nodes: [say('Almost there'), say('We will text a code to the number you entered'), button('Continue')], on: { ['tap:' + W + 'odd_button']: 'code' } };
+  for (const [first, end, kept] of [['check', 'code_requested', ['send']], ['odd', 'number_not_confirmed', []]]) {
+    const screens = { ...way({ after: 'odd' }), odd }; screens.entry.on['tap:' + W + 'registration_submit'] = first;
+    const run = await enter(screens, 'entry', { options: { screenHelper: picks(['Continue']) } });
+    assert.deepEqual([run.end, run.kept], [end, kept], first);
+  }
+});
+
+test('fix 3: a later run of the same order goes on from where the number was confirmed; without that it starts over, as before', async () => {
+  for (const start of ['missed', 'sheet', 'offer']) {
+    const on = await enter(way(), start, { input: { numberConfirmed: true } });
+    assert.deepEqual([on.end, on.cleared, on.kept.at(-1)], ['code_requested', 0, 'send'], start);
+    const over = await enter(way(), start);
+    assert.deepEqual([over.end, over.cleared], ['code_requested', 1], start);
+  }
+  // The number check itself, left open with exactly this number: answered. With another one: cleared.
+  const ours = await enter(way(), 'check');
+  assert.deepEqual([ours.end, ours.cleared, ours.confirmed], ['code_requested', 0, [[true, 'check']]]);
+  const others = { ...way({ number: '+966 51 111 1111' }) };
+  assert.equal((await enter(others, 'check')).cleared, 1);
+  // A confirmed number asked for nothing yet: a code screen is still not this order's.
+  const code = await enter({ ...way(), code: { nodes: nodesOf('code-entry.other-phone').map((n) => (/Verify/.test(n.text) ? { ...n, text: 'Verify +966 50 000 0001' } : n)) } }, 'code', { input: { numberConfirmed: true, clearApp: null } });
+  assert.equal(code.end, 'whatsapp_old_code_screen');
+  const wait = await enter({ ...way(), wait: s('wait-limit') }, 'wait');
+  assert.equal(wait.end, 'whatsapp_left_on_a_limit');
+});
+
+test('fix 3: typing a number again takes the confirmation back, and it is kept for this number and this phone only', async () => {
+  const again = await enter(way({ number: '+966 50 000 0009' }), 'entry', { input: { numberConfirmed: true } });
+  assert.deepEqual([again.end, again.kept, again.confirmed], ['number_mismatch', [], [[false, 'entry']]]);
+  const first = await enter({ ...way(), wrong: shows('confirm-number', '+966 50 000 0009', { 'tap:android:id/button1': 'missed' }) }, 'wrong', { input: { numberConfirmed: true, clearApp: null } });
+  assert.deepEqual([first.kept, first.confirmed[0]], [[], [false, 'wrong']]);
+  const play = async (note) => {
+    const order = { id: 'o1', phone: 'p1', phone_e164: NUMBER, queue: 'automation', state: 'phone_ready', automation: note ? { number_confirmed: note } : {} };
+    const device = createFakeDevice({ screens: way() }, { start: 'missed' }); const states = [];
+    await automateNumber({ order, device, runOptions: fast, advanceOrder: async (_, state) => { states.push(state); return {}; }, saveHelp: async () => {}, mark: async (o, patch) => { o.automation = { ...o.automation, ...patch }; } });
+    return [states.at(-1), order.automation.number_confirmed?.number ?? null];
+  };
+  const note = { at: 'x', number: NUMBER, phone: 'p1' };
+  assert.deepEqual(await play(note), ['waiting_for_code', NUMBER]);
+  for (const other of [null, { ...note, number: '+966500000002' }, { ...note, phone: 'p2' }]) assert.equal((await play(other))[0], 'needs_help');
 });

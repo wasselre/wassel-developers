@@ -67,7 +67,7 @@ async function play(t, kind, { fails = ['unknown_outcome'], see = null, states, 
     return null;
   } : stillWanted;
   const result = await runStep(device, step, {
-    phoneE164: NUMBER, code: '123456', pin: '654321', getPairingCode: async () => 'ABCD-1234',
+    phoneE164: NUMBER, numberConfirmed: true, code: '123456', pin: '654321', getPairingCode: async () => 'ABCD-1234',
     beforeSecond: beforeSecond ?? (async (name) => { notes.push(name); order.push('note'); return async () => { undone.push(name); }; }), ...input,
   }, { settleMs: 0, pollMs: 3_000, pollLimit: 20, stillWanted: wanted, ...options });
   return { result, presses: at.length, gap: at[1] - at[0], notes, undone, order, typed: base.typed };
@@ -235,7 +235,7 @@ test('second press: a later run never makes it, and one order has one of each ki
   for (const [kind, run, state] of [['send', automateNumber, 'phone_ready'], ['code', (context) => automateSecret(context, 'code', '123456'), 'code_checking'], ['pairing', automateAfterRegistration, 'linking']]) {
     const { start, press } = KINDS[kind];
     const runs = [];
-    const order = { id: 'o1', state, phone_e164: NUMBER, automation: {} };
+    const order = { id: 'o1', state, phone_e164: NUMBER, automation: { number_confirmed: { number: NUMBER, phone: null } } };
     const marks = [];
     for (let round = 0; round < 2; round += 1) {
       t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });

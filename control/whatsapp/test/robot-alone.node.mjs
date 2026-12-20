@@ -100,7 +100,7 @@ test('entering the number on a fresh phone, as in runs 4 and 5: second notificat
 test('one verification method only: the robot never switches to another method (run 5 was blocked for that)', async () => {
   // The SMS could not be sent: a person takes over; "Try another way" is never tapped.
   const failed = phone({ sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'failed' } }, failed: { nodes: nodesOf('sms-failed'), on: {} } }, 'sheet');
-  const first = await runStep(failed, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  const first = await runStep(failed, 'enter_number', { phoneE164: '+966551234567', numberConfirmed: true }, fast);
   assert.deepEqual([first.status, first.reason, first.screen], ['needs_help', 'sms_limited', 'sms_failed']);
   assert.equal(failed.actions.includes('tap:android:id/button1'), false);
   // SMS is not offered right now ("Try again in 24 hours"): wait for a person, no other method.
@@ -110,7 +110,7 @@ test('one verification method only: the robot never switches to another method (
   assert.equal(used.actions.filter((action) => action.startsWith('tap:')).length, 0);
   // The sheet coming back after SMS was chosen: the robot waits, then hands over; it picks nothing else.
   const back = phone({ sheet: { nodes: nodesOf('verify-method'), on: {} } }, 'sheet');
-  const third = await runStep(back, 'enter_number', { phoneE164: '+966551234567' }, fast);
+  const third = await runStep(back, 'enter_number', { phoneE164: '+966551234567', numberConfirmed: true }, fast);
   // Until 20 Dec 2026 'stuck' after about 45 s; now the sheet is looked at as long as the send screen. Still pressed once, then a person.
   assert.deepEqual([third.status, third.reason], ['needs_help', 'no_answer_from_whatsapp']);
   assert.equal(back.actions.filter((action) => action === 'tap:Receive SMS').length, 1);

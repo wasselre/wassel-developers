@@ -189,6 +189,21 @@ function secondInput(context) {
   };
 }
 
+/**
+ * WhatsApp's own check showed exactly this order's number on this phone (kept on the order, so a later run goes on from
+ * the next screen instead of starting over); taken back when a number is typed again. Another number or phone does not count.
+ */
+function numberInput(context) {
+  const { order } = context;
+  const kept = order.automation?.number_confirmed ?? null;
+  return {
+    numberConfirmed: kept !== null && kept.number === order.phone_e164 && kept.phone === (order.phone ?? null),
+    confirmNumber: async (yes) => {
+      if (typeof context.mark === 'function') await context.mark(order, { number_confirmed: yes ? { at: new Date().toISOString(), number: order.phone_e164, phone: order.phone ?? null } : null });
+    },
+  };
+}
+
 /** Keeps on the order that a secret is about to be typed (never the secret). Answers how to take that back. */
 function secretInput(context, kinds) {
   const note = context.order.automation ?? {};
@@ -221,7 +236,7 @@ export async function automateResume(context, step) {
 export async function automateNumber(context) {
   const { order, advanceOrder } = context;
   const { help, result } = await stepOrHelp(context, 'enter_number', {
-    phoneE164: order.phone_e164, ...requestInput(context), ...secondInput(context),
+    phoneE164: order.phone_e164, ...requestInput(context), ...secondInput(context), ...numberInput(context),
     ...(typeof context.clearLeftOver === 'function' ? { clearApp: () => context.clearLeftOver(context.order, context.device) } : {}),
   });
   if (help) return help;

@@ -113,6 +113,7 @@ test('R1: the clear command is the one fixed command, and only Android\'s "Succe
 
 test('R1: WhatsApp\'s wait is kept on the order; a new order or a retry of that number stops before any phone action', async () => {
   const order = await newOrder();
+  order.automation = { number_confirmed: { number: order.phone_e164, phone: order.phone } };
   const device = createFakeDevice({ screens: {
     sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'wait' } }, wait: { nodes: nodesOf('wait-limit'), on: {} },
   } }, { start: 'sheet' });
@@ -211,7 +212,8 @@ test('R5: the number step stopped at any moment: later runs finish it with one S
     const order = await newOrder({ number, automation: { resume: { step: 'enter_number', count: 0, at: inHours(-1) } } });
     const phone = createFakeDevice({ screens: {
       welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
-      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'check' } },
+      check: { nodes: nodesOf('confirm-number'), on: { 'tap:android:id/button1': 'sheet' } }, // it shows what was typed
       sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'offer' } },
       offer: { nodes: nodesOf('sms-send-offer'), on: { [`tap:${W}primary_button`]: 'code' } },
       code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
@@ -481,7 +483,8 @@ const SENDS = (entry) => entry === `tap:${W}primary_button` || entry === `tap:${
 /** From the first start to the profile, with the customer's code typed as soon as it is waited for. */
 const wholeOrder = () => createFakeDevice({ screens: {
   welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
-  entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+  entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'check' } },
+  check: { nodes: nodesOf('confirm-number'), on: { 'tap:android:id/button1': 'sheet' } }, // it shows what was typed
   sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'offer' } },
   offer: { nodes: nodesOf('sms-send-offer'), on: { [`tap:${W}primary_button`]: 'code' } },
   code: { nodes: nodesOf('code-entry.other-phone'), on: { 'type=123456': 'tools' } },

@@ -182,6 +182,22 @@ export function confirmShows(nodes, phone) {
   return shown.length === 1 && shown[0].text.replace(/\D/g, '') === `${phone?.countryCode}${phone?.national}`;
 }
 
+/**
+ * Does a page nobody knows show a long number (a phone number), outside a text box? The AI sees it masked, so it cannot know
+ * whose it is (review of 20 Dec 2026: it said "Yes" to a number the phone had typed wrong).
+ */
+export function showsLongNumber(nodes) {
+  const words = (Array.isArray(nodes) ? nodes : []).filter((node) => !/EditText/.test(node.className ?? '')).flatMap((node) => [node.text, node.contentDesc]).map((text) => String(text ?? '').replace(/\p{Cf}/gu, ''));
+  // Also one cut into pieces: labels of digits alone count together.
+  return [...words, words.filter((text) => /^[+(]?[\p{Nd}\s().-]+$/u.test(text)).join(' ')].some((text) => /(\p{Nd}[\s().\/-]*){7,}/u.test(text));
+}
+
+/** A text of this screen ends in this order's whole number, country code included ("… by SMS to +966 50 000 0001"). */
+function showsWholeNumber(nodes, phone) {
+  const full = `${phone?.countryCode ?? ''}${phone?.national ?? ''}`;
+  return full.length >= 8 && nodes.some((node) => { const digits = String(node.text ?? '').replace(/\D/g, ''); return digits === full || digits === `6${full}`; }); // "6-digit code by SMS to …"
+}
+
 const VOICE_ROW = /^Voice call$/i;
 
 /** The "Voice call" row label on the "Choose how to verify" sheet (recorded 6 Dec 2026), or null. */
@@ -243,7 +259,7 @@ export async function runStep(device, step, input = {}, {
     if (kind === 'voice') asked.voice = true; else asked.sms = kind;
     return async () => { Object.assign(asked, before); if (typeof undo === 'function') await undo(); };
   };
-  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set(), gone: 0, reopened: 0, waited: 0 };
+  const state = { typed: typedBefore, submitted: false, opened: false, methodChosen: false, category: 0, cameraRefused: 0, codeScreen: null, helperTyped: new Set(), goal: false, pairing: null, fallbacks: new Set(), gone: 0, reopened: 0, waited: 0, confirmed: input.numberConfirmed === true };
   if (typedBefore) state.codeScreen = input.codeScreen ?? null;
 
   // The second press: what is waited for since an answer was lost (null: nothing, or something changed), and the last look.
@@ -369,12 +385,30 @@ export async function runStep(device, step, input = {}, {
     await act(() => device.type(text, { clearFirst: true }));
   };
   /**
+   * Nothing is asked of WhatsApp for a number the phone has not shown: a cloud phone can drop or swap a digit, and then a
+   * stranger gets the SMS or the call (review of 20 Dec 2026). The number counts as this order's when WhatsApp's own check
+   * showed exactly it (kept on the order, number_confirmed), when this very screen shows all of it, or when this order
+   * asked before and no number was typed since.
+   */
+  const numberIsOurs = (nodes) => {
+    if (step !== 'enter_number' || state.confirmed) return;
+    if (showsWholeNumber(nodes, phone)) { state.confirmed = true; return; }
+    if (startedRequest() && !state.numberTyped) return;
+    throw new Help('number_not_confirmed', classify(nodes));
+  };
+  const confirmNumber = async (yes) => {
+    if (state.confirmed === yes) return;
+    if (typeof input.confirmNumber === 'function') await input.confirmNumber(yes);
+    state.confirmed = yes;
+  };
+  /**
    * The tap that makes WhatsApp send an SMS or call: once. `kind` is kept on the order first (null: already kept).
    * Whatever the gateway answers, it may have happened, so from here the robot only looks. Only a tap that was never
    * sent, because the run's time was up, takes the note back.
    */
   const request = async (nodes, kind, control, again = null) => {
     second = null;
+    numberIsOurs(nodes);
     if (!hasControl(nodes, control)) throw new Help('control_missing', null);
     await beforeTheOne(nodes);
     const undo = kind ? await beforeRequest(kind) : null;
@@ -483,12 +517,15 @@ export async function runStep(device, step, input = {}, {
    * Before this order typed its number, an unfinished sign-up is an earlier one's: WhatsApp is put back to its first
    * start, once, when index.mjs `clearLeftOver` allows it. Never past a wait or limit, never a registered account.
    */
-  const startedHere = () => state.numberTyped || state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
+  const startedHere = () => state.confirmed || typedOrAsked();
+  /** A code can only be this order's after that; a number confirmed by an earlier run asked for nothing yet. */
+  const typedOrAsked = () => state.numberTyped || state.submitted || state.methodChosen || asked.sms !== null || asked.voice;
   /** Was WhatsApp asked for a code or call, by this run or an earlier one of this order? */
   const startedRequest = () => state.methodChosen || state.smsSent || asked.sms !== null || asked.voice;
   const clearLeftOver = async () => {
     if (state.cleared || typeof input.clearApp !== 'function' || !await input.clearApp()) return false;
     state.cleared = true;
+    await confirmNumber(false);
     seen.clear();
     state.opened = false;
     return true;
@@ -503,6 +540,7 @@ export async function runStep(device, step, input = {}, {
     code, pin, input.businessName, state.pairing, ...orderHeld,
   ].filter(Boolean);
   const helperAct = async (screen) => {
+        if (step === 'enter_number' && !state.confirmed && !startedRequest() && showsLongNumber(screen.nodes)) throw new Help('number_not_confirmed', screen.name);
         const decision = await screenHelper.decide({
           step, nodes: screen.nodes, previous: trace.slice(0, -1), held: heldValues(),
           // The masked screenshot, taken only if the model is asked (screenshot.mjs); none when it cannot be masked.
@@ -539,7 +577,7 @@ export async function runStep(device, step, input = {}, {
           // sent) without a Continue/Next counts. Otherwise the robot looks again (each look counts toward the helper's
           // limit) and, after two refusals, a person decides.
           // Nor does a code screen that was there before this order typed its number (run 2).
-          if (hasNextButton(screen.nodes) || !looksLikeCodeScreen(screen.nodes) || !startedHere()) {
+          if (hasNextButton(screen.nodes) || !looksLikeCodeScreen(screen.nodes) || !typedOrAsked()) {
             state.goalRefused = (state.goalRefused ?? 0) + 1;
             if (state.goalRefused > 2) throw new Help(hasNextButton(screen.nodes) ? 'unexpected_screen:goal_with_next_button' : 'unexpected_screen:goal_not_code_screen', screen.name === 'unknown' ? 'unknown' : screen.name);
             await device.wait(settleMs);
@@ -565,6 +603,7 @@ export async function runStep(device, step, input = {}, {
           if (!value) throw new Help('unexpected_screen:value_unavailable', 'unknown');
           const kind = { code: 'code', pin: 'pin', pairing_code: 'pairing' }[decision.value] ?? null;
           if (kind && state.typed) throw new Help('unexpected_screen:value_already_typed', 'unknown');
+          if (decision.value === 'phone_number' || decision.value === 'country_code') await confirmNumber(false);
           if (kind) await typeSecret(screen.nodes, kind, decision.selector, value);
           else {
             try { await type(screen.nodes, decision.selector, value); } catch (error) {
@@ -702,14 +741,16 @@ export async function runStep(device, step, input = {}, {
 
       if (step === 'enter_number') {
         if (AFTER_REGISTRATION.includes(screen.name)) throw new Help('phone_holds_an_account', screen.name);
-        if (!startedHere() && UNFINISHED.has(screen.name) && await clearLeftOver()) continue;
+        // A number check with exactly this order's number is answered below, whoever left it there: it asks for nothing yet.
+        const ours = screen.name === 'confirm_number' && confirmShows(screen.nodes, phone);
+        if (!startedHere() && !ours && UNFINISHED.has(screen.name) && await clearLeftOver()) continue;
         if (screen.name === 'code_entry') {
           // 16 Dec 2026: a phone left on "Verifying your number" for an earlier order opens straight on the code screen.
           // Before this order's number was typed, the code screen counts only when it shows this order's number AND this
           // order asked for the code (run 2 took an old code screen of the same number for a new SMS).
           if (!state.submitted && !state.methodChosen) {
             if (!codeScreenShows(screen.nodes, phone)) throw new Help('whatsapp_holds_other_number', screen.name);
-            if (!startedHere()) throw new Help('whatsapp_old_code_screen', screen.name);
+            if (!typedOrAsked()) throw new Help('whatsapp_old_code_screen', screen.name);
           }
           return { status: 'done', outcome: 'code_requested', trace };
         }
@@ -739,6 +780,7 @@ export async function runStep(device, step, input = {}, {
         if (visits > MAX_SAME_SCREEN) throw new Help('stuck', screen.name);
         if (screen.name === 'welcome') { await tap(screen.nodes, CONTROLS.agree, CONTROLS.agreeText); continue; }
         if (screen.name === 'phone_entry') {
+          await confirmNumber(false);
           state.numberTyped = true;
           await type(screen.nodes, CONTROLS.countryCode, phone.countryCode);
           await type(screen.nodes, CONTROLS.phoneNumber, phone.national);
@@ -748,7 +790,8 @@ export async function runStep(device, step, input = {}, {
         }
         if (screen.name === 'confirm_number') {
           // A cloud phone can drop or swap a digit: the SMS would go to a stranger. Edit and type it again, once.
-          if (confirmShows(screen.nodes, phone)) { await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+          if (ours) { await confirmNumber(true); await tap(screen.nodes, CONTROLS.dialogOk); continue; }
+          await confirmNumber(false);
           if (state.retyped || !hasControl(screen.nodes, CONTROLS.dialogEdit)) throw new Help('number_mismatch', screen.name);
           await tap(screen.nodes, CONTROLS.dialogEdit);
           state.retyped = true;

@@ -139,7 +139,7 @@ test('fix 4: SMS refused for now is sms_limited; with the company\'s call fallba
   assert.deepEqual([stopped.status, stopped.reason], ['needs_help', 'sms_limited_wait_24h_0m']);
   assert.equal(off.actions.filter((a) => a.startsWith('tap:')).length, 0);
   const on = used();
-  const called = await runStep(on, 'enter_number', { phoneE164: '+966551234567' }, { ...fast, callFallback: true });
+  const called = await runStep(on, 'enter_number', { phoneE164: '+966551234567', numberConfirmed: true }, { ...fast, callFallback: true });
   assert.deepEqual([called.status, called.outcome], ['done', 'code_requested']);
   assert.deepEqual(on.actions.filter((a) => a.startsWith('tap:')), ['tap:Voice call', `tap:${W}continue_button`]);
 });
@@ -188,7 +188,7 @@ const SEND_OFFER = nodesOf('sms-send-offer');
 
 test('run 3 (16 Dec): "We\'ll send you a 6-digit code" is not the code screen; Continue is tapped once and the SMS goes out', async () => {
   assert.equal(classify(SEND_OFFER), 'sms_send_offer');
-  const device = phone({ entry: { nodes: nodesOf('phone-entry'), on: { [`tap:${W}registration_submit`]: 'offer' } }, offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'entry');
+  const device = phone({ entry: { nodes: nodesOf('phone-entry'), on: { [`tap:${W}registration_submit`]: 'check' } }, check: { nodes: nodesOf('confirm-number'), on: { 'tap:android:id/button1': 'offer' } }, offer: { nodes: SEND_OFFER, on: { [`tap:${W}primary_button`]: 'code' } }, code: { nodes: nodesOf('code-entry.other-phone'), on: {} } }, 'entry');
   const shown = nodesOf('code-entry.other-phone').find((n) => n.resourceId.endsWith('toolbar_title_text_v2')).text.replace(/\D/g, '');
   const result = await runStep(device, 'enter_number', { phoneE164: '+966' + shown.slice(-9) }, fast);
   assert.deepEqual([result.status, result.outcome], ['done', 'code_requested']);
@@ -332,7 +332,8 @@ test('R1: a sign-up left by an earlier order is cleared once, then the number is
       left: { nodes: nodesOf(left), on: {} },
       launcher: { nodes: [{ text: 'WA Business' }], on: { 'open:com.whatsapp.w4b': 'welcome' } },
       welcome: { nodes: nodesOf('welcome.fresh'), on: { [`tap:${W}eula_accept`]: 'entry' } },
-      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'sheet' } },
+      entry: { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'check' } },
+      check: { nodes: nodesOf('confirm-number'), on: { 'tap:android:id/button1': 'sheet' } }, // it shows what was typed
       sheet: { nodes: nodesOf('verify-method'), on: { [`tap:${W}continue_button`]: 'code' } },
       code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
     }, 'left');

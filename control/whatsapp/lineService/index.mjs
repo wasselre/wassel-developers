@@ -1372,7 +1372,7 @@ async function retryOrder({ db, order, automation, advanceOrder }) {
   const step = order.automation?.retry?.step ?? order.automation?.help?.step ?? null;
   if (START_STEPS.has(step)) return startLine({ db, order, automation, advanceOrder, duoplus: automation.duoplus, power: automation.power });
   // A person asked for this: the step gets its resumes again, and the gateway's code may be asked for and typed anew.
-  if (db?.query) await markIn(db)(order, { resume: null, typed: null, pairing_typed_at: null });
+  if (db?.query) await markIn(db)(order, { resume: null, typed: null, pairing_typed_at: null, number_confirmed: null });
   // A wait of this number that still runs is not retried either.
   const wait = step === 'enter_number' ? await numberWait(db, order) : null;
   if (wait) return handOver({ ...automationContext({ db, order, automation, advanceOrder, device: null }), step, result: { reason: wait } });

@@ -147,10 +147,11 @@ test('guard: the order\'s first SMS on a changed send screen: only after its num
   const send = [say('Almost done'), say("We'll send you a code by SMS"), button('Continue')];
   // Nothing typed yet: the screen may be another order's.
   refused(await run(send, 'enter_number', { phoneE164: NUMBER }, 'Continue'), 'before the number');
-  const entry = { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'odd' } };
+  const entry = { nodes: nodesOf('phone-entry.fresh'), on: { [`tap:${W}registration_submit`]: 'check' } };
+  const check = { nodes: nodesOf('confirm-number'), on: { 'tap:android:id/button1': 'odd' } };
   const play = async (after) => {
     const kept = [];
-    const device = createFakeDevice({ screens: { entry, odd: { nodes: send, on: { [`tap:${W}odd_button`]: after } }, code: { nodes: nodesOf('code-entry.other-phone') }, sheet: { nodes: nodesOf('verify-method') }, wait: { nodes: [say('Something new')], on: {} } } }, { start: 'entry' });
+    const device = createFakeDevice({ screens: { entry, check, odd: { nodes: send, on: { [`tap:${W}odd_button`]: after } }, code: { nodes: nodesOf('code-entry.other-phone') }, sheet: { nodes: nodesOf('verify-method') }, wait: { nodes: [say('Something new')], on: {} } } }, { start: 'entry' });
     const result = await runStep(device, 'enter_number', { phoneE164: NUMBER, beforeRequest: async (kind) => { kept.push([kind, device.actions.includes(`tap:${W}odd_button`)]); return async () => {}; } }, { ...fast, screenHelper: createScreenHelper({ client: ai('Continue') }) });
     return { result, kept, sent: device.actions.filter((item) => item === `tap:${W}odd_button`).length, chosen: device.actions.filter((item) => item === `tap:${W}continue_button`).length };
   };

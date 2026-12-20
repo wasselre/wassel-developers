@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runStep } from '../lineService/runner.mjs';
-import { automateNoCode } from '../lineService/automate.mjs';
+import { automateNoCode, automateRetry } from '../lineService/automate.mjs';
 import { createFakeDevice } from '../lineService/fakeDevice.mjs';
 import { uiNodes } from '../lineService/device.mjs';
 import { classify } from '../lineService/screens.mjs';
@@ -378,6 +378,30 @@ test('R1: nothing is cleared, asked or tapped again once this order asked WhatsA
       assert.equal(device.actions.some((a) => a.startsWith('tap')), false, left);
     }
   }
+});
+
+test('review 17, M7: after an HQ retry "this order asked before" no longer vouches for the number: the voice call waits for a screen that shows it', async () => {
+  const script = (sheet) => phone({
+    wait: { nodes: nodesOf('wait-limit'), on: { 'tap:android:id/button1': 'sheet' } },
+    sheet: { nodes: sheet, on: { [`tap:${W}continue_button`]: 'code' } },
+    code: { nodes: nodesOf('code-entry.other-phone'), on: {} },
+  }, 'wait');
+  // The sheet as recorded, but its number cut short (as the practice phone's send screen shows it).
+  const cut = nodesOf('verify-method.sms-used').map((node) => ({ ...node, text: String(node.text ?? '').replace(/\+?[\d\s\u00a0-]{8,}/g, '+966 50 000...') }));
+  const play = async (input) => {
+    const device = script(cut);
+    const result = await runStep(device, 'enter_number', { phoneE164: codeShows, smsRequested: 'send', beforeRequest: async () => {}, ...input }, { ...fast, callFallback: true });
+    return [result.status, result.outcome ?? result.reason, device.actions.includes(`tap:${W}continue_button`)];
+  };
+  // A run the robot resumed itself: the earlier request vouches (unchanged).
+  assert.deepEqual(await play({}), ['done', 'code_requested', true]);
+  // An HQ retry: a person may have touched the phone, so the number must be seen first.
+  assert.deepEqual(await play({ askedBeforeCounts: false }), ['needs_help', 'number_not_confirmed', false]);
+  // HQ's retry of the number step says so to the runner.
+  const order = { id: 'o1', phone: 'p1', phone_e164: codeShows, queue: 'automation', state: 'phone_ready', automation: { sms_requested: 'send', sms_requested_at: 'x' } };
+  const device = script(cut); const helped = [];
+  await automateRetry({ order, device, runOptions: fast, callFallback: true, advanceOrder: async () => ({}), saveHelp: async (_, help) => { helped.push(help.reason); }, mark: async (o, patch) => { o.automation = { ...o.automation, ...patch }; } }, 'enter_number');
+  assert.deepEqual([helped, device.actions.includes(`tap:${W}continue_button`)], [['number_not_confirmed'], false]);
 });
 
 test('voice call: kept on the order before the tap, asked for once, never again after a resume', async () => {

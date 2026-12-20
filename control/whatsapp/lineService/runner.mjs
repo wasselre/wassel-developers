@@ -422,7 +422,8 @@ export async function runStep(device, step, input = {}, {
   const numberIsOurs = (nodes) => {
     if (step !== 'enter_number' || state.confirmed) return;
     if (showsWholeNumber(nodes, phone)) { state.confirmed = true; return; }
-    if (startedRequest() && !state.numberTyped) return;
+    // Not after an HQ retry (review 17, M7): a person may have touched the phone, so the number has to be seen again.
+    if (startedRequest() && !state.numberTyped && input.askedBeforeCounts !== false) return;
     throw new Help('number_not_confirmed', classify(nodes));
   };
   const confirmNumber = async (yes) => {

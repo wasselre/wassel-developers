@@ -131,7 +131,8 @@ export async function automateRetry(context, step) {
   if (NEVER_RETRY.has(order.automation?.help?.reason)) {
     return handOver({ ...context, step: step ?? 'retry', result: { reason: 'retry_not_possible', screen: order.automation?.help?.screen ?? null } });
   }
-  if (step === 'enter_number') return automateNumber(context);
+  // A person asked for this retry and may have touched the phone: an earlier request no longer vouches for the number.
+  if (step === 'enter_number') return automateNumber({ ...context, personTouched: true });
   // After three wrong codes or two wrong PINs the counts start again, here and in the company's order.
   const reset = context.retryReason === 'three_wrong_codes' || context.retryReason === 'wrong_pins';
   if (step === 'type_code' || step === 'resend_code') {
@@ -198,6 +199,7 @@ function numberInput(context) {
   const kept = order.automation?.number_confirmed ?? null;
   return {
     numberConfirmed: kept !== null && kept.number === order.phone_e164 && kept.phone === (order.phone ?? null),
+    ...(context.personTouched === true ? { askedBeforeCounts: false } : {}),
     confirmNumber: async (yes) => {
       if (typeof context.mark === 'function') await context.mark(order, { number_confirmed: yes ? { at: new Date().toISOString(), number: order.phone_e164, phone: order.phone ?? null } : null });
     },
@@ -224,7 +226,7 @@ function secretInput(context, kinds) {
  * asked of WhatsApp or typed is repeated: the order's own notes say what already happened.
  */
 export async function automateResume(context, step) {
-  if (step === 'enter_number') return automateNumber(context);
+  if (step === 'enter_number') return automateNumber({ ...context, personTouched: true });
   if (step === 'type_code' || step === 'type_pin') return automateSecret(context, step === 'type_code' ? 'code' : 'pin', null);
   // Still waiting for the first code: it was the voice-call run (an expired code has its own state). Never a second SMS.
   if (step === 'resend_code') return context.order.state === 'waiting_for_code' ? automateNoCode(context) : automateResend(context);

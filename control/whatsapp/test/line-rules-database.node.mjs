@@ -411,6 +411,12 @@ test('R9: the voice-call run fails just when the code came: no person is called 
   const refused = async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [other.id]); throw Object.assign(new Error('409'), { status: 409 }); };
   const [late] = await runNoCode({ db, automation: robot(async () => codeAndSheet(), { callFallback: true }), advanceOrder: refused });
   assert.deepEqual([late.order, late.status], [other.id, 'superseded']);
+  // Out of time just when the code came: nothing is left for a later run to pick up beside the code's own run.
+  const third = await newOrder({ state: 'waiting_for_code', number: '+966551110025' });
+  await longAgo();
+  const spent = { ...codeAndSheet(), readScreen: async () => { await q("UPDATE public.wa_line_service_orders SET state = 'code_checking' WHERE id = $1", [third.id]); throw outOfTime(); } };
+  const [over] = await runNoCode({ db, automation: robot(async () => spent, { callFallback: true }), advanceOrder: side.advanceOrder });
+  assert.deepEqual([over.order, over.status, (await rowOf(third.id)).automation.resume], [third.id, 'superseded', undefined]);
 });
 
 test('R9: a voice-call run out of time goes on with the voice call, never an SMS, and not at all once the code came', async () => {
@@ -524,6 +530,8 @@ test('R8: an order cancelled at any moment: nothing more on the phone, nobody is
       assert.equal((await rowOf(order.id)).state, 'cancelled', label);
       assert.equal((await rowOf(order.id)).queue, 'closed', label);
       assert.equal(side.callbacks.some((entry) => entry.includes('needs_help')), false, `${label}: nobody is called`);
+      // Only a run that had just reached its goal may still say so (and is refused): one that stopped says nothing.
+      if (!['code', 'tools', 'done'].includes(phone.screen)) assert.deepEqual(side.callbacks.filter((entry) => entry.startsWith('refused')), [], label);
       if (known) assert.deepEqual(late, [], label);
       else assert.deepEqual(late.filter((entry) => SENDS(entry) || /^type:(123456|ABCD1234)/.test(entry)), [], label);
     }
@@ -555,6 +563,12 @@ test('R8: cancelled before the robot begins: no phone is taken; a company that d
   }
   const [event] = await q("SELECT count(*)::integer AS n FROM public.wa_line_service_events WHERE kind = 'company_closed' AND state = 'cancelled'");
   assert.equal(event.n, 1);
+  // With a phone in stock: it stays there.
+  const [stock] = await q("INSERT INTO public.wa_phones(duoplus_id, state, power_status) VALUES ('SYN-STOCK', 'stock', 'on') RETURNING id");
+  const last = await newOrder({ phone: false, state: 'ordered', number: '+966551110034' });
+  const gone = { deviceFor: async () => { throw new Error('must not'); }, runOptions: fast, companyState: async () => 'cancelled' };
+  assert.deepEqual(await startLineAutomation({ db, order: last, automation: gone, advanceOrder: company().advanceOrder, duoplus: {} }), { status: 'cancelled' });
+  assert.deepEqual([(await q('SELECT state, line_order_id FROM public.wa_phones WHERE id = $1', [stock.id]))[0], (await rowOf(last.id)).phone], [{ state: 'stock', line_order_id: null }, null]);
   // Every hand-over asks first, wherever it comes from.
   const told = [];
   assert.deepEqual(await handOver({ order: { id: 'x' }, step: 'power_on', result: {}, saveHelp: async () => told.push(1), advanceOrder: async () => told.push(2), stillWanted: async () => 'cancelled' }), { status: 'cancelled' });

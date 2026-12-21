@@ -206,7 +206,10 @@ async function tryText(page, text, wroteToday = false) {
 }
 /** v2: the top of the screen is the head row (status chips, help, emergency stop) and the notes line under it. */
 // v3 (10 Dec 2026): no top row of tags; the status is the fourth key-figure box and the notes sit above the figures.
-const topText = async (page) => (await page.locator('.wa-assistant__notes, .wa-assistant .standard-key-figure').allTextContents()).join(' ');
+// 21 Dec 2026: what the emergency stop did, and who wrote meanwhile, are said in its warning strip (.wa-stop).
+const topText = async (page) => (await page.locator('.wa-assistant__notes, .wa-stop, .wa-assistant .standard-key-figure').allTextContents()).join(' ');
+/** The emergency stop's own button, in its warning strip (Saad, 21 Dec 2026: «أوقف الآن» with a stop sign). */
+const STOP_NAME = /^(أوقف الآن|Stop now)$/;
 /** v2: opens the folded word lists in the rules card. */
 const openRuleWords = (rules) => rules.getByRole('button', { name: 'الكلمات والجمل الثابتة (اختياري)' }).click();
 const saves = (page) => page.evaluate(() => window.__assistantPreviewSaves);
@@ -247,13 +250,22 @@ const barAndStop = (page) => page.evaluate(() => {
   const phone = box(document.querySelector('.wa-try__chat'));
   const seen = cut(phone, { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth });
   const covered = Math.min(seen.right, bar.right) > Math.max(seen.left, bar.left) ? Math.max(0, Math.min(seen.bottom, bar.bottom) - Math.max(seen.top, bar.top)) : 0;
-  const stopButton = [...document.querySelectorAll('button')].find((b) => /^(Emergency stop|إيقاف طارئ)$/.test(b.textContent.trim()));
+  const stopButton = [...document.querySelectorAll('button')].find((b) => /^(Stop now|أوقف الآن)$/.test(b.textContent.trim()));
   const stop = box(stopButton);
+  // The warning strip (Saad, 21 Dec 2026): the danger pair of B1.6, a warning icon, the title «إيقاف طارئ», a stop sign.
+  const strip = stopButton?.closest('.wa-stop');
+  const stripBox = box(strip);
+  const figures = box(document.querySelector('.wa-assistant .standard-key-figure'));
+  const styles = strip && getComputedStyle(strip);
   return {
     covered: Math.round(covered),
     stopOnScreen: Boolean(stop) && stop.top >= 0 && stop.bottom <= window.innerHeight,
     stopAbovePhone: Boolean(stop) && stop.bottom <= phone.top && Boolean(stopButton.closest('.wa-assistant__aside')),
-    stopInBar: Boolean(stopButton?.closest('.wa-save')),
+    stripFirst: Boolean(strip) && !strip.closest('.wa-assistant__aside') && Boolean(figures) && stripBox.bottom <= figures.top,
+    stripLooksLikeWarning: Boolean(strip) && styles.backgroundColor === 'rgb(246, 222, 216)' && styles.color === 'rgb(142, 47, 34)'
+      && Boolean(strip.querySelector(':scope > svg')) && /^(Emergency stop|إيقاف طارئ)$/.test(strip.querySelector('h2')?.textContent.trim() ?? '')
+      && Boolean(stopButton.querySelector('svg')) && stopButton.dataset.tone !== 'danger' && stopButton.dataset.tone !== 'main',
+    stripTall: stripBox ? Math.round(stripBox.height) : 0,
   };
 });
 
@@ -280,14 +292,15 @@ async function checkBarAndStop(page, origin, [width, height], lang) {
   const first = await look('on first open');
   if (!first.stopOnScreen) faults.push('the emergency stop is not on the first screen');
   if (beside && !first.stopAbovePhone) faults.push('the emergency stop is not above the Try-it phone');
-  if (!beside && !first.stopInBar) faults.push('the emergency stop is not in the bottom action bar');
+  if (!beside && !first.stripFirst) faults.push('the emergency stop is not first on the page, above the figures');
+  if (!first.stripLooksLikeWarning) faults.push('the emergency stop is not a warning strip (danger colours, warning icon, its title, a stop-sign button that is not solid)');
   const scroll = async (when) => { await page.evaluate(() => window.scrollTo(0, Math.floor(document.documentElement.scrollHeight / 3))); await page.waitForTimeout(150); await look(when); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(150); };
   await scroll('scrolled');
   await page.locator('#wa-when [role="radiogroup"]').first().locator('[role="radio"][aria-checked="false"]').first().click();
   await look('after a change');
   await scroll('after a change, scrolled');
   if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
-  console.log(`ok ${label}: the save bar covers none of the Try-it phone (open, scrolled, changed); the emergency stop on the first screen, ${beside ? 'above the phone' : 'in the bottom bar'}`);
+  console.log(`ok ${label}: the save bar covers none of the Try-it phone (open, scrolled, changed); the emergency stop is a warning strip (${first.stripTall} px) on the first screen, ${beside ? 'above the phone' : 'first on the page'}`);
 }
 
 async function checkScreen(page, origin, width, lang) {
@@ -317,8 +330,8 @@ async function checkScreen(page, origin, width, lang) {
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
   // v3 (P13.S9.2, P13.S1.3): no row of its own sits above the figures; nothing is above the figures but the notes. The
   // emergency stop is above «جرّبه» where it stands beside the cards (Saad, 21 Dec 2026), else in the bottom action bar.
-  const stopBox = await page.locator(width >= BESIDE_WIDTH ? '.wa-assistant__stop' : '.wa-save').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
-  if (!stopBox || stopBox.y + stopBox.height > (isPhone(width) ? 844 : 900) + 1) throw new Error(`${label}: the emergency stop is not on screen ${width >= BESIDE_WIDTH ? 'above «جرّبه»' : 'in the bottom action bar'}`);
+  const stopBox = await page.locator(width >= BESIDE_WIDTH ? '.wa-assistant__aside .wa-stop' : '.wa-stop').getByRole('button', { name: STOP_NAME }).boundingBox();
+  if (!stopBox || stopBox.y + stopBox.height > (isPhone(width) ? 844 : 900) + 1) throw new Error(`${label}: the emergency stop is not on screen ${width >= BESIDE_WIDTH ? 'above «جرّبه»' : 'first on the page'}`);
   if (await page.locator('header.wa-assistant__head').count()) throw new Error(`${label}: the old row of tags above the figures is back`);
   if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
   else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
@@ -441,7 +454,7 @@ async function checkAccess(page, origin, width) {
   await openRuleWords(rules);
   if (!(await rules.textContent()).includes('يحتاج صلاحية خاصة به')) throw new Error('assistant-manage: the rules do not say they need their own permission');
   if (await rules.getByRole('button', { name: 'إضافة' }).first().isEnabled()) throw new Error('assistant-manage: rules can be edited without assistant.rules');
-  if (await page.getByRole('button', { name: 'إيقاف طارئ' }).isEnabled()) throw new Error('assistant-manage: the emergency stop works without assistant.stop');
+  if (await page.getByRole('button', { name: 'أوقف الآن' }).isEnabled()) throw new Error('assistant-manage: the emergency stop works without assistant.stop');
   console.log(`ok assistant-manage-${width}: the rules and the stop wait for their own permissions`);
 }
 
@@ -470,23 +483,36 @@ async function checkFailure(page, origin, width) {
 
 async function checkStop(page, origin, width) {
   await open(page, origin, width);
-  await page.getByRole('button', { name: 'إيقاف طارئ' }).click();
+  // The stop asks first and says what is lost (P3.2: the prepared replies are cancelled); its confirm is the one red
+  // button (P1.3), and Cancel changes nothing.
+  await page.getByRole('button', { name: 'أوقف الآن' }).click();
+  let ask = page.getByRole('dialog');
+  await ask.waitFor({ state: 'visible' });
+  if (!(await ask.textContent()).includes('نلغي الردود التي جهّزها')) throw new Error('assistant-stop: the question does not say what is lost');
+  if (await ask.locator('button[data-tone="danger"]').count() !== 1) throw new Error('assistant-stop: the question has no single red confirm');
+  await ask.getByRole('button', { name: 'إلغاء' }).click();
+  await ask.waitFor({ state: 'hidden' });
+  if (!await page.getByRole('button', { name: 'أوقف الآن' }).count()) throw new Error('assistant-stop: Cancel stopped the assistant');
+  await page.getByRole('button', { name: 'أوقف الآن' }).click();
+  ask = page.getByRole('dialog');
+  await ask.getByRole('button', { name: 'أوقف المساعد' }).click();
   await page.getByRole('button', { name: 'إعادة تشغيل المساعد' }).waitFor({ state: 'visible' });
   const top = await topText(page);
   if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا ردّين مجهزين')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopped=1&late=2');
-  // Both ways to start again sit in one «إعادة التشغيل» menu where the stop is (above «جرّبه» on a computer, else in
-  // the action bar).
-  await page.locator(width >= BESIDE_WIDTH ? '.wa-assistant__stop' : '.wa-save').getByRole('button', { name: 'إعادة التشغيل' }).click();
+  // Both ways to start again sit in one «إعادة التشغيل» menu in the warning strip, where the stop was.
+  await page.locator('.wa-stop').getByRole('button', { name: 'إعادة التشغيل' }).click();
   if (!await page.getByRole('menuitem', { name: 'تشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('menuitem', { name: 'تشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
   await page.keyboard.press('Escape');
   if (!(await topText(page)).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
   console.log(`ok assistant-restart-${width}: ${await checkBasics(page, `assistant-restart-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopfail=1');
-  await page.getByRole('button', { name: 'إيقاف طارئ' }).click();
-  await page.locator('.wa-assistant__notes [role="alert"]').filter({ hasText: 'لم يتم' }).waitFor({ state: 'visible' });
-  console.log(`ok assistant-stopfail-${width}: a failed stop says so in the line under the top row`);
+  await page.getByRole('button', { name: 'أوقف الآن' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'أوقف المساعد' }).click();
+  await page.getByRole('dialog').locator('[role="alert"]').filter({ hasText: 'لم يتم' }).waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  console.log(`ok assistant-stopfail-${width}: a failed stop says so inside the question, which stays open to try again`);
   await open(page, origin, width, '?projects=none&feed=1');
   await page.locator('#wa-knows .standard-empty-line').waitFor({ state: 'visible' });
   console.log(`ok assistant-empty-${width}: ${await checkBasics(page, `assistant-empty-${width}`, width, 1)}`);

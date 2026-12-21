@@ -18,6 +18,9 @@ import { HelpButton } from '@/components/ui/standard/HelpButton';
 import { KeyFigures, withOpen } from '@/components/ui/standard/KeyFigure';
 import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { icons } from '@/components/ui/standard/icons';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import type { PublicCompanyProfile } from '@/lib/companyProfile/format';
 import type { TryApi } from '@/lib/whatsappAgent/client';
 import type { AgentPolicy } from '@/lib/whatsappAgent/types';
@@ -145,6 +148,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const [saveError, setSaveError] = useState('');
   const [stopNote, setStopNote] = useState('');
   const [stopError, setStopError] = useState('');
+  const [askStop, setAskStop] = useState(false);
   const [openProject, setOpenProject] = useState('');
   // Where «جرّبه» sits beside the cards (assistant.css, 1100 px): the emergency stop goes above its phone (Saad, 21 Dec).
   const beside = useBesideLayout();
@@ -191,13 +195,19 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   };
   const emergency = async (stop: boolean, late?: 'send' | 'drop') => {
     setStopError(''); setStopNote('');
-    try {
-      const result = await onEmergency(stop, late);
+    // The stop is asked inside the confirmation, which says a failure itself (W4) and stays open to try again.
+    if (stop) {
+      let result: EmergencyResult | void;
+      try { result = await onEmergency(true); }
+      catch (e) { throw new UserFacingError(e instanceof Error ? e.message : String(e)); }
       const n = result?.cancelled_replies ?? 0;
-      setStopNote(stop
-        ? t(`We stopped the assistant. We cancelled ${n} prepared ${n === 1 ? 'reply' : 'replies'}.`, n === 0 ? 'أوقفنا المساعد. لم يكن هناك ردود مجهزة.' : `أوقفنا المساعد. ألغينا ${arabicCount(n, ['رداً مجهزاً واحداً', 'ردّين مجهزين', 'ردود مجهزة', 'رداً مجهزاً'])}.`)
-        : late === 'drop' ? t('We started the assistant again and dropped the late follow-ups.', 'أعدنا تشغيل المساعد وألغينا المتابعات المتأخرة.')
-          : t('We started the assistant again.', 'أعدنا تشغيل المساعد.'));
+      setStopNote(t(`We stopped the assistant. We cancelled ${n} prepared ${n === 1 ? 'reply' : 'replies'}.`, n === 0 ? 'أوقفنا المساعد. لم يكن هناك ردود مجهزة.' : `أوقفنا المساعد. ألغينا ${arabicCount(n, ['رداً مجهزاً واحداً', 'ردّين مجهزين', 'ردود مجهزة', 'رداً مجهزاً'])}.`));
+      return;
+    }
+    try {
+      await onEmergency(false, late);
+      setStopNote(late === 'drop' ? t('We started the assistant again and dropped the late follow-ups.', 'أعدنا تشغيل المساعد وألغينا المتابعات المتأخرة.')
+        : t('We started the assistant again.', 'أعدنا تشغيل المساعد.'));
     } catch (e) {
       setStopError(e instanceof Error ? e.message : String(e));
     }
@@ -209,9 +219,9 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const late = settings.policy.late_followups ?? 0;
   const wroteWhileStopped = settings.policy.stop_handovers ?? 0;
   const readOnly = !canManage && !canRules;
-  // The emergency stop, or its way back once stopped: one control, drawn once, above «جرّبه» or in the action bar.
+  // The emergency stop, or its way back once stopped: one control, drawn once in the warning strip.
   const stopControl = running
-    ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Emergency stop', 'إيقاف طارئ')}</Button>
+    ? <Button tone="secondary" icon={<icons.stopSign />} busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => setAskStop(true)}>{t('Stop now', 'أوقف الآن')}</Button>
     : late > 0
       ? <ActionsMenu label={t('Start again', 'إعادة التشغيل')} items={[
         { key: 'send', label: t(`Start and send ${late} late follow-up${late === 1 ? '' : 's'}`, `تشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'send') },
@@ -250,15 +260,37 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const knowsAll = p.knows_all_projects === true;
   const topicOn = (key: string) => p.refused_topics.includes(key as RefusedTopic);
 
+  // The emergency stop as a warning strip (Saad, 21 Dec 2026): the danger colours of B1.6, a warning triangle, its name,
+  // one line, and the stop-sign button. The button stays the standard's secondary: solid red is only for the confirm
+  // inside the question (P1.3), which says what is lost (P3.2: the prepared replies are cancelled for good). Stopped,
+  // the same strip says so and holds the way to start again; what the stop did and who wrote meanwhile are said here.
+  const stopStrip = <section className="wa-stop" data-state={running ? 'running' : 'stopped'} aria-labelledby="wa-stop-title">
+    <icons.warning className="wa-stop__icon" />
+    <div className="wa-stop__text">
+      <h2 id="wa-stop-title">{t('Emergency stop', 'إيقاف طارئ')}</h2>
+      <p>{running
+        ? t('Stops all automatic replies on every line at once; the chats go to their sales owners.', 'يوقف كل الردود الآلية على كل الخطوط فوراً، وتذهب المحادثات إلى مسؤوليها في المبيعات.')
+        : t('All automatic replies are stopped on every line; the chats go to their sales owners.', 'كل الردود الآلية متوقفة على كل الخطوط، والمحادثات تذهب إلى مسؤوليها في المبيعات.')}</p>
+      {/* Where their chats went is said once, in the line above (P13.S2). */}
+      {wroteWhileStopped > 0 && <p>{t(`${wroteWhileStopped === 1 ? 'A customer' : `${wroteWhileStopped} customers`} wrote while it was stopped.`, `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف.`)}</p>}
+      {stopNote && <p role="status" className="wa-stop__done">{stopNote}</p>}
+      {stopError && <p role="alert" className="wa-stop__done">{stopError}</p>}
+    </div>
+    <div className="wa-stop__action">{stopControl}</div>
+  </section>;
+
   // v2 (9 Dec 2026, owner review): compact cards in two columns (P13.K5), one row per setting, explanations behind ⓘ,
   // word lists and texts folded in place (P13.S8.1: nothing dropped). The built-in lists come from real chats.
   return <div className="wa-assistant" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp assistant', 'مساعد واتساب')}>
-    {(readOnly || stopNote || stopError || wroteWhileStopped > 0) && <div className="wa-assistant__notes">
-      {readOnly && <p className="wa-reason" data-read-only="">{t('View only: your role can see these settings but not change them.', 'للاطلاع فقط: دورك يتيح رؤية هذه الإعدادات دون تعديلها.')}</p>}
-      {wroteWhileStopped > 0 && <p className="wa-note">{t(`${wroteWhileStopped === 1 ? 'A customer' : `${wroteWhileStopped} customers`} wrote while it was stopped; their chats went to their sales owners.`, `كتب ${arabicCount(wroteWhileStopped, ['عميل واحد', 'عميلان', 'عملاء', 'عميلاً'])} أثناء الإيقاف، فذهبت محادثاتهم إلى مسؤوليهم.`)}</p>}
-      {stopNote && <p role="status" className="wa-done">{stopNote}</p>}
-      {stopError && <p role="alert" className="wa-problem">{stopError}</p>}
+    {readOnly && <div className="wa-assistant__notes">
+      <p className="wa-reason" data-read-only="">{t('View only: your role can see these settings but not change them.', 'للاطلاع فقط: دورك يتيح رؤية هذه الإعدادات دون تعديلها.')}</p>
     </div>}
+    {/* Where «جرّبه» is under the cards, the strip is the first thing on the page, so it is reached without scrolling. */}
+    {!beside && stopStrip}
+    <ConfirmAction open={askStop} onClose={() => setAskStop(false)}
+      title={t('Stop the assistant on every line?', 'إيقاف المساعد على كل الخطوط؟')}
+      consequence={t('It stops replying on every line at once, and we cancel the replies it has prepared: they will not be sent. New messages go to each chat\'s sales owner. You can start it again here.', 'يتوقف عن الرد على كل الخطوط فوراً، ونلغي الردود التي جهّزها فلن تُرسل. تذهب الرسائل الجديدة إلى مسؤول كل محادثة في المبيعات. يمكنك إعادة تشغيله من هنا.')}
+      actionLabel={t('Stop the assistant', 'أوقف المساعد')} onConfirm={() => emergency(true)} />
 
     <KeyFigures label={t('Assistant figures', 'أرقام المساعد')} items={[
       { key: 'chats', label: t('Active chats', 'محادثات نشطة'), value: activeChats },
@@ -431,14 +463,14 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       </div>
 
       <aside className="wa-assistant__aside" aria-label={t('Try it', 'جرّبه')}>
-        {beside && <div className="wa-assistant__stop">{stopControl}</div>}
+        {beside && stopStrip}
         <RulesTry t={t} ar={ar} model={ai.model} settings={draft.policy} rules={draft.rules} company={settings.company} canTry={settings.can_try} tryRunner={tryRunner} dirty={dirty}
           silent={p.mode === 'off' || !running || !ai.activated} />
       </aside>
     </div>
 
-    {/* The page's action bar (P13.S9.2, P13.S1.2): the save (main), how the assistant works (ⓘ) and, where «جرّبه» is
-        under the cards, the emergency stop (secondary). A role that only sees gets no save. On a computer it stays at the
+    {/* The page's action bar (P13.S9.2, P13.S1.2): the save (main) and how the assistant works (ⓘ); the emergency stop
+        is its own warning strip. A role that only sees gets no save. On a computer it stays at the
         bottom of the screen only while there is something to save, so it never covers the phone or the last settings
         when nothing changed (Saad, 21 Dec 2026); the save itself never disappears (owner rule 3). */}
     <div className={`wa-save${!beside || dirty || saveError ? ' wa-save--floating' : ''}`}>
@@ -464,7 +496,6 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
               <div><dt>{t('Look-ups before a reply', 'عمليات البحث قبل الرد')}</dt><dd>{ai.rounds}</dd></div>
             </dl>
           </HelpButton>
-          {!beside && stopControl}
         {/* One main action: after a failure the same button says «إعادة المحاولة». */}
         {(canManage || canRules) && <Button tone="main" savable disabledReason={saveError ? undefined : saveReason} busy={busy} onClick={save}>{saveError ? t('Try again', 'إعادة المحاولة') : t('Save changes', 'حفظ التغييرات')}</Button>}
       </div>

@@ -1,13 +1,21 @@
 /* StageTicks: the five steps with green ticks (owner, Chats round 4). Green and red only for done and late (B1.6). */
 .standard-stage-ticks { display: flex; flex-direction: column; gap: var(--standard-space-8); }
-.standard-stage-ticks__row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); }
-.standard-stage-ticks__row .standard-stage-ticks__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; }
-/* The line to the next step, green after a finished step. */
-.standard-stage-ticks__row .standard-stage-ticks__step:not(:last-child)::after {
-  content: ''; position: absolute; top: 13px; inset-inline-start: calc(50% + 15px); inset-inline-end: calc(-50% + 15px);
-  height: 3px; border-radius: 3px; background: var(--standard-divider-10);
+/* Each step is as wide as its word, the spare room shared out, so a long English word («Appointment») never runs into its
+   neighbour (Saad, 21 Dec 2026: «Interested», «Appointment» and «Visit» overlapped in the 300 px panel). */
+.standard-stage-ticks__row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, auto); }
+.standard-stage-ticks__row .standard-stage-ticks__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; padding-inline: 2px; }
+/* The line between two dots is drawn in two halves, one in each step, so it joins whatever the steps' widths: green
+   after a finished step. */
+.standard-stage-ticks__row .standard-stage-ticks__step::before,
+.standard-stage-ticks__row .standard-stage-ticks__step::after {
+  content: ''; position: absolute; top: 13px; height: 3px; background: var(--standard-divider-10);
 }
-.standard-stage-ticks__row .standard-stage-ticks__step--done:not(:last-child)::after { background: var(--standard-success); }
+.standard-stage-ticks__row .standard-stage-ticks__step::before { inset-inline-start: 0; inset-inline-end: calc(50% + 15px); }
+.standard-stage-ticks__row .standard-stage-ticks__step::after { inset-inline-start: calc(50% + 15px); inset-inline-end: 0; }
+.standard-stage-ticks__row .standard-stage-ticks__step:first-child::before,
+.standard-stage-ticks__row .standard-stage-ticks__step:last-child::after { display: none; }
+.standard-stage-ticks__row .standard-stage-ticks__step--done::after,
+.standard-stage-ticks__row .standard-stage-ticks__step:not(.standard-stage-ticks__step--later)::before { background: var(--standard-success); }
 .standard-stage-ticks__dot {
   width: 28px; height: 28px; flex: none; box-sizing: border-box; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
@@ -19,8 +27,9 @@
 .standard-stage-ticks__dot--current { border-color: var(--standard-earth); color: var(--standard-earth); background: var(--standard-white); }
 .standard-stage-ticks__dot--problem { background: var(--standard-danger); border-color: var(--standard-danger); color: var(--standard-white); box-shadow: 0 0 0 4px var(--standard-danger-surface); }
 .standard-stage-ticks__name { font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); color: var(--standard-earth); text-align: center; }
-/* The row of five: stage labels may be 13 px (B2.2), so «Appointment» stays whole in a 300 px panel. */
-.standard-stage-ticks__row .standard-stage-ticks__name { font-size: 13px; white-space: nowrap; }
+/* The row of five: stage labels may be 13 px (B2.2). A word wider than its step's room breaks with a hyphen instead
+   of running into the next one. */
+.standard-stage-ticks__row .standard-stage-ticks__name { font-size: 13px; line-height: 1.3; hyphens: auto; overflow-wrap: break-word; }
 .standard-stage-ticks__step--done .standard-stage-ticks__name { color: var(--standard-success); }
 .standard-stage-ticks__step--current .standard-stage-ticks__name { color: var(--standard-shade); }
 .standard-stage-ticks__step--problem .standard-stage-ticks__name { color: var(--standard-danger); }

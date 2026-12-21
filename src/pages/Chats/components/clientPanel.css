@@ -6,6 +6,8 @@
 }
 .client-panel > * { flex: none; }
 .client-panel__switch { align-self: stretch; }
+/* The two views share the panel's width, so the switch is centred with no empty end (P13, Saad 21 Dec 2026). */
+.client-panel__switch .standard-view-switch__view { flex: 1 1 0; min-width: 0; }
 .client-panel__body { display: flex; flex-direction: column; gap: var(--standard-space-8); }
 .client-panel__card {
   background: var(--standard-white); border: 1px solid var(--standard-border-14); border-radius: var(--standard-radius-16);
@@ -46,6 +48,10 @@
 .client-panel__row + .client-panel__row { border-top: 1px solid var(--standard-divider-10); }
 .client-panel__row > svg { width: 18px; height: 18px; flex: none; color: var(--standard-copper); }
 .client-panel__row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The line's name keeps its whole width; the 24-hour window chip sits under it, never squeezing the name to one
+   letter per line (Saad, 21 Dec 2026). */
+.client-panel__row--line { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--standard-space-8); row-gap: 2px; padding-block: var(--standard-space-4); }
+.client-panel__row--line > .standard-status-chip { grid-column: 2; max-width: 100%; }
 .client-panel__wa-mark { width: 10px; height: 10px; margin-inline: 4px; border-radius: 50%; flex: none; background: var(--standard-copper); }
 .client-panel__copy {
   width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center;
@@ -78,7 +84,7 @@
 /* Beside the conversation where the page has room (ChatsSplitPage, from 1240 px): chat, then the 300 px panel. */
 .chats-detail-row { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
 .chats-detail-row > .chats-detail { flex: 1; min-width: 0; }
-.chats-detail-row__panel { width: 300px; flex: none; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--standard-border-14); }
+.chats-detail-row__panel { width: clamp(300px, 24vw, 340px); flex: none; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--standard-border-14); }
 .client-panel--sheet { height: auto; padding: 0; background: transparent; overflow: visible; }
 /* The two calls side by side; the reason the WhatsApp call is off sits under them (W7). */
 .client-panel__calls { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--standard-space-8); }

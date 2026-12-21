@@ -141,7 +141,7 @@ export function ClientStatusPanel(props: ClientStatusPanelProps) {
           </div>
         )}
         {props.lineName && (
-          <div className="client-panel__row">
+          <div className="client-panel__row client-panel__row--line">
             <span className="client-panel__wa-mark" aria-hidden="true" />
             <span className="client-panel__row-main"><span className="standard-visually-hidden">{t.line}: </span><bdi>{props.lineName}</bdi></span>
             {props.officialLine && props.windowHoursLeft !== undefined && (props.windowHoursLeft !== null

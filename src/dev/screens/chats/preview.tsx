@@ -50,6 +50,7 @@ if (!import.meta.env.DEV) throw new Error('The Chats design preview is developme
  *   ?two=wassel|official  Sara writes on both our lines: her newest message is on this one, our newest answer is on the other
  *                         (window.__two.arrive() brings a message from her on the line that is not open; __two.sent is
  *                         what each answer left from; __two.off() switches the Wassel line off)
+ *   ?window=closed        with ?two: her newest message is 30 hours old, so the official line's 24-hour window is closed
  *   ?popup=1              with ?two: the conversation opens in the app's chat pop-up, which names no line
  *   ?frame=sales          the inbox where the app puts it: the real side menu, top bar (Header) and Sales section bar
  *                         (SalesWhatsAppFrame) around the embedded inbox, so a laptop's height is measured as it is
@@ -242,7 +243,7 @@ if (two) {
   const ar = language === 'ar';
   const messages = [
     say('1', other, 'in', 60 * 50, ar ? `سؤال قديم على ${words(other)} (تجريبي)` : `An older question on ${words(other)} (sample)`),
-    say('2', own, 'in', 40, ar ? `أحدث سؤال على ${words(own)} (تجريبي)` : `The newest question, on ${words(own)} (sample)`),
+    say('2', own, 'in', params.get('window') === 'closed' ? 60 * 30 : 40, ar ? `أحدث سؤال على ${words(own)} (تجريبي)` : `The newest question, on ${words(own)} (sample)`),
     say('3', other, 'out', 12, ar ? `ردّنا على ${words(other)} (تجريبي)` : `Our answer on ${words(other)} (sample)`),
   ];
   const meta = (m: ChatMessage, unread = 0) => ({ last_message_at: m.date, last_message_preview: m.body, last_message_flow: m.flow, unread_count: unread });

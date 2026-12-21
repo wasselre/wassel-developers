@@ -47,3 +47,16 @@
 .chats-list__choices { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .chats-list__choices::-webkit-scrollbar { display: none; }
 .chats-list__choices > * { flex: none; }
+/* On a computer every choice stays whole and inside the list (Saad, 21 Dec 2026: with a chat open the third one was cut
+   off): the three sit on one row where the list has room and wrap under it where it has not (P8.3); a phone keeps the
+   swiping row (E1). Their buttons are a little tighter so the three share one row in the 400 px list. */
+/* A phone: 4 px under the queues, not 8, so the first chat starts well inside the 170 px of the head (the nightly check
+   measured 171 on GitHub's Linux machine, where the same rows draw a few px taller than on a Windows one). */
+@media (max-width: 767px) {
+  .chats-list__choices { padding-top: var(--standard-space-4); }
+}
+@media (min-width: 768px) {
+  .chats-list__choices { flex-wrap: wrap; overflow-x: visible; padding-inline: var(--standard-space-12); }
+  .chats-list__choices .standard-actions-menu__trigger { padding-inline: var(--standard-space-8) var(--standard-space-12); }
+  .chats-list__choices .standard-actions-menu__trigger .standard-button__content { gap: var(--standard-space-4); }
+}

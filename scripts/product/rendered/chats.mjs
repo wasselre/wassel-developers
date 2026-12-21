@@ -1367,6 +1367,69 @@ async function checkLongName(page, origin, lang) {
   console.log(`ok ${label}: the long name ends in «…» at 920 px of page with the whole name in its tooltip; at 1700 it is whole and the tooltip does not repeat it`);
 }
 
+/**
+ * The client panel beside an open chat and the list's filters (Saad, 21 Dec 2026, seen on TEST at 1568 px): a client on
+ * the official line whose 24-hour window is closed. Nothing is drawn one letter per line (the line's name was, crowded
+ * by the window's chip); the Stage labels do not run into each other; the «Status | Previous look» switch fills its
+ * panel, centred; every filter of the list's one row is whole and inside the list with the chat open.
+ */
+async function checkClientPanel(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `chats-panel-${width}-${lang}`;
+  await open(page, origin, width, `?open=client&two=official&window=closed&assistant=off${ar ? '' : '&lang=en'}`);
+  await page.locator('.chats-detail-row__panel .client-panel').waitFor({ state: 'visible' });
+  await page.locator('.chats-detail-row__panel .standard-stage-ticks__name').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  const m = await page.evaluate(() => {
+    const box = (e) => e.getBoundingClientRect();
+    // One letter per line: a text of 4 or more letters whose lines hold about one letter each.
+    const tall = [];
+    const walker = document.createTreeWalker(document.querySelector('.chats-split'), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent.replace(/\s+/g, '');
+      if (text.length < 4 || !node.parentElement || !node.parentElement.getClientRects().length) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+      if (lines >= 3 && lines * 2 >= text.length) tall.push(`${node.textContent.trim().slice(0, 30)} (${lines} lines)`);
+    }
+    const names = [...document.querySelectorAll('.chats-detail-row__panel .standard-stage-ticks__row .standard-stage-ticks__name > [aria-hidden="true"]')].map(box);
+    const runInto = [];
+    for (let i = 1; i < names.length; i += 1) {
+      const [a, b] = [names[i - 1], names[i]];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > -2 && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)) runInto.push(i);
+    }
+    const sw = document.querySelector('.chats-detail-row__panel .client-panel__switch');
+    const views = [...sw.querySelectorAll('[role="tab"]')].map(box);
+    const card = box(document.querySelector('.chats-detail-row__panel .client-panel__card'));
+    const s = box(sw);
+    const list = box(document.querySelector('.chats-list'));
+    const row = document.querySelector('.chats-list__choices');
+    const filters = [...row.children].map((c) => ({ text: c.textContent.trim(), r: box(c) }));
+    return {
+      tall,
+      names: names.length,
+      runInto,
+      switchEnds: [Math.round(views[0] ? Math.min(...views.map((v) => v.left)) - s.left : -1), Math.round(views[0] ? s.right - Math.max(...views.map((v) => v.right)) : -1)],
+      switchOff: Math.round(Math.abs((s.left + s.right) / 2 - (card.left + card.right) / 2)),
+      switchWidth: Math.round(s.width - card.width),
+      outside: filters.filter((f) => f.r.left < list.left - 0.5 || f.r.right > list.right + 0.5 || f.r.right > box(row).right + 0.5 || f.r.left < box(row).left - 0.5).map((f) => f.text),
+      hiddenScroll: row.scrollWidth - row.clientWidth,
+      chip: Boolean(document.querySelector('.chats-detail-row__panel .client-panel__wa-mark ~ .standard-status-chip')),
+    };
+  });
+  // Every fault is named at once, so one run shows all that is wrong.
+  const faults = [];
+  if (m.tall.length) faults.push(`text drawn one letter per line: ${m.tall.slice(0, 3).join(' | ')}`);
+  if (m.names !== 5) faults.push(`expected the five Stage labels in the panel, found ${m.names}`);
+  if (m.runInto.length) faults.push(`Stage labels run into each other (steps ${m.runInto.map((i) => `${i}-${i + 1}`).join(', ')})`);
+  if (Math.max(...m.switchEnds) > 2 || m.switchOff > 2 || Math.abs(m.switchWidth) > 2) faults.push(`the Status | Previous look switch is not centred and full in its panel (empty ends ${m.switchEnds.join('/')} px, ${m.switchOff} px off centre, ${m.switchWidth} px narrower than the cards)`);
+  if (m.outside.length || m.hiddenScroll > 1) faults.push(`with a chat open a filter is cut off or outside the list: ${m.outside.join(' | ') || `${m.hiddenScroll} px hidden`}`);
+  if (!m.chip) faults.push('the official line\'s window chip is missing from the panel');
+  if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
+  console.log(`ok ${label}: no text one letter per line; five Stage labels apart; the switch full and centred; every filter whole inside the list with the chat open`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -1395,6 +1458,14 @@ async function main() {
     });
     await warmUp(page, server.origin);
     await appFontsLoaded(page, 'chats');
+    // The client panel and the filters with a chat open, at a laptop and at the 1568 px where Saad saw them broken.
+    {
+      const failed = [];
+      for (const width of [1366, 1568]) for (const lang of ['ar', 'en']) await checkClientPanel(page, server.origin, width, lang).catch((error) => failed.push(error.message));
+      if (failed.length) throw new Error(failed.join('\n'));
+    }
+    // CHATS_ONLY=panel: only the check above (a quick before/after proof).
+    if (process.env.CHATS_ONLY === 'panel') { console.log('Chats panel checks passed (CHATS_ONLY=panel).'); return; }
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);

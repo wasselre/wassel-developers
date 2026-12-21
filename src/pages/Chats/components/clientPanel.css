@@ -84,7 +84,9 @@
 /* Beside the conversation where the page has room (ChatsSplitPage, from 1240 px): chat, then the 300 px panel. */
 .chats-detail-row { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
 .chats-detail-row > .chats-detail { flex: 1; min-width: 0; }
-.chats-detail-row__panel { width: clamp(300px, 24vw, 340px); flex: none; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--standard-border-14); }
+/* 300 px up to about 1370 px, so the conversation's header keeps the line chip beside the name at 1366; wider screens
+   give the panel up to 340 px. */
+.chats-detail-row__panel { width: clamp(300px, calc(60vw - 520px), 340px); flex: none; min-height: 0; overflow: hidden; border-inline-start: 1px solid var(--standard-border-14); }
 .client-panel--sheet { height: auto; padding: 0; background: transparent; overflow: visible; }
 /* The two calls side by side; the reason the WhatsApp call is off sits under them (W7). */
 .client-panel__calls { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--standard-space-8); }

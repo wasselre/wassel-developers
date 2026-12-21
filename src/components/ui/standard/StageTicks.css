@@ -3,7 +3,7 @@
 /* Each step is as wide as its word, the spare room shared out, so a long English word («Appointment») never runs into its
    neighbour (Saad, 21 Dec 2026: «Interested», «Appointment» and «Visit» overlapped in the 300 px panel). */
 .standard-stage-ticks__row { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, auto); }
-.standard-stage-ticks__row .standard-stage-ticks__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; padding-inline: 2px; }
+.standard-stage-ticks__row .standard-stage-ticks__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--standard-space-4); min-width: 0; padding-inline: 1px; }
 /* The line between two dots is drawn in two halves, one in each step, so it joins whatever the steps' widths: green
    after a finished step. */
 .standard-stage-ticks__row .standard-stage-ticks__step::before,

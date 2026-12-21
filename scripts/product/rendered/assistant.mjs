@@ -326,6 +326,10 @@ async function checkScreen(page, origin, width, lang) {
   await page.keyboard.press('Escape');
   await help.waitFor({ state: 'hidden' });
   if (await page.getByText(/اكتب كلمة أو عبارة أولاً|Type a word or phrase first/).count()) throw new Error(`${label}: the empty-word reason shows before anyone pressed «إضافة»`);
+  // Closing the help puts focus back on its button in the action bar, which on a computer with nothing to save sits at
+  // the end of the page (21 Dec 2026) and scrolls there; the layout is measured from the top.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
   const aside = await page.locator('.wa-assistant__aside').boundingBox();
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
   // v3 (P13.S9.2, P13.S1.3): no row of its own sits above the figures; nothing is above the figures but the notes. The

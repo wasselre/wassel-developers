@@ -33,7 +33,10 @@ import VisitsView from './VisitsView';
 import { useVisitPlanner, type VisitPlanner } from './visitPlan';
 
 const PAGE_SIZE = 50;
-const BOXES = ['late', 'open', 'quiet', 'won'] as const;
+// The boxes answer the field questions first (owner, 21 Dec): whom we have not visited, whom we have, who is
+// interested; then who needs following up. Each counts and filters the list and the map. Four, as P13.S3 allows:
+// signed companies are the stage filter «تعاقد».
+const BOXES = ['notvisited', 'visited', 'interested', 'late'] as const;
 type Box = typeof BOXES[number];
 const EXTRAS = ['stage', 'size', 'region', 'city', 'district', 'owner', 'checked', 'source'] as const;
 const NO_OWNER = 'none';
@@ -134,10 +137,11 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
 
   // Each company's flags once per load, so typing in the search does not recount about 900 rows.
   const flags = useMemo(() => new Map(items.map((row) => [row.id, {
-    late: isLate(row, today), quiet: isQuiet(row, today), open: OPEN_STAGES.includes(row.stage), won: row.stage === 'won',
+    notvisited: !row.lastVisitAt, visited: Boolean(row.lastVisitAt), interested: interested(row),
+    late: isLate(row, today), quiet: isQuiet(row, today),
   }])), [items, today]);
   const counts = useMemo(() => {
-    const result = { late: 0, open: 0, quiet: 0, won: 0 };
+    const result = { notvisited: 0, visited: 0, interested: 0, late: 0 };
     for (const flag of flags.values()) for (const box of BOXES) if (flag[box]) result[box] += 1;
     return result;
   }, [flags]);
@@ -164,9 +168,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     if (view && !flag[view]) return false;
     if (list.filters.includes('nonext') && (!OPEN_STAGES.includes(row.stage) || row.nextStep)) return false;
     if (list.filters.includes('broker') && !(row.brokers && row.brokers.length > 0)) return false;
-    if (list.filters.includes('visited') && !row.lastVisitAt) return false;
-    if (list.filters.includes('notvisited') && row.lastVisitAt) return false;
-    if (list.filters.includes('interested') && !interested(row)) return false;
+    if (list.filters.includes('quiet') && !flag.quiet) return false;
     if (extra('stage') && row.stage !== extra('stage')) return false;
     if (extra('size') && (extra('size') === NO_SIZE ? Boolean(row.size) : row.size !== extra('size'))) return false;
     if (extra('region') && row.regionId !== extra('region')) return false;
@@ -229,7 +231,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
       render: (row) => (row.next ? <bdi>{row.next}{row.nextOn ? ` · ${row.nextOn}` : ''}</bdi> : '—') },
     // In the street the question is whether we have been there: the last visit on the card itself.
     { key: 'lastVisit', label: w.colLastVisit, kind: 'text', phone: 'fact',
-      render: (row) => (row.lastVisit ? <>{w.lastVisit}: {row.lastVisit}</> : '') },
+      render: (row) => (row.lastVisit || '') },
   ] : [
     { key: 'name', label: w.colCompany, kind: 'text', primary: true, render: (row) => <span className="whitespace-nowrap"><bdi>{row.name}</bdi>{plannedMark(row)}</span> },
     { key: 'stage', label: w.colStage, kind: 'status' },
@@ -247,16 +249,13 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
   ];
 
   const figures: KeyFigureItem[] = [
+    { key: 'notvisited', label: w.notVisitedFilter, value: counts.notvisited },
+    { key: 'visited', label: w.visitedFilter, value: counts.visited },
+    { key: 'interested', label: w.interestedFilter, value: counts.interested, hint: w.meetingsThisWeek(String(data.meetingsThisWeek)) },
     { key: 'late', label: w.late, value: counts.late, tone: counts.late > 0 ? 'danger' : 'default' },
-    { key: 'open', label: w.open, value: counts.open, hint: w.meetingsThisWeek(String(data.meetingsThisWeek)) },
-    { key: 'quiet', label: w.quiet, value: counts.quiet, hint: w.quietHint },
-    { key: 'won', label: w.won, value: counts.won },
   ];
-  // The day's questions first: whom we visited, whom not yet, who is interested.
   const quickFilters: QuickFilter[] = [
-    { key: 'visited', label: w.visitedFilter },
-    { key: 'notvisited', label: w.notVisitedFilter },
-    { key: 'interested', label: w.interestedFilter },
+    { key: 'quiet', label: w.quiet },
     { key: 'nonext', label: w.noNextStep },
     ...(brokersVisible ? [{ key: 'broker', label: w.fromBroker }] : []),
   ];
@@ -301,12 +300,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
       searchPlaceholder={w.searchCompanies}
       quickFilters={quickFilters}
       activeFilters={list.filters}
-      onActiveFiltersChange={(next) => {
-        // «زرناها» and «لم نزرها» cannot both hold: the one just chosen replaces the other.
-        const added = next.find((key) => !list.filters.includes(key));
-        const other = added === 'visited' ? 'notvisited' : added === 'notvisited' ? 'visited' : null;
-        list.setFilters(other ? next.filter((key) => key !== other) : next);
-      }}
+      onActiveFiltersChange={list.setFilters}
       extraFilters={extraFilters}
       moreFilters={moreFilters}
       outsideFiltersOn={view ? 1 : 0}

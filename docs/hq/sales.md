@@ -306,9 +306,11 @@ the map out, and the voice notes stayed without text.
   seconds for up to about three minutes (`EdgeRuntime.waitUntil`), so the text is saved whether or not anyone opens
   the company page; the page's own check still finishes a slower one. `FAL_KEY` is set on Control's functions since
   17 Dec 2026 (`wassel/functions.secrets.env` on the stack, from Secret Manager `wd-control-fal-key`).
-- **Visited companies**: `hq_sales_list` gives each company `lastVisitAt`, `lastVisitResult` and `visits`. The list's
-  quick filters «زرناها», «لم نزرها» (one replaces the other) and «مهتمة» (the last visit found it interested and it
-  is still open, or it is at اجتماع, عرض or تجربة) also filter the map; the table has an «آخر زيارة» column (when,
+- **Visited companies**: `hq_sales_list` gives each company `lastVisitAt`, `lastVisitResult` and `visits`. Since
+  21 Dec (owner: he could not find how to see visited companies among the 900) the list's boxes are «لم نزرها»,
+  «زرناها», «مهتمة» (the last visit found it interested and it is still open, or it is at اجتماع, عرض or تجربة; with
+  this week's meetings under it) and «تحتاج متابعة», each with its count; a box filters the list and the map. They
+  replace «قيد المتابعة» (nearly every company) and «تعاقدنا» (the stage filter «تعاقد»); «انقطع التواصل» is a chip; the table has an «آخر زيارة» column (when,
   and how it went), and a phone card says the last visit; a visited pin carries a dark ring (legend «زرناها من قبل», read aloud
   as «…، زرناها من قبل») and its card says the last visit.
 - **The map keeps its view** when only a mark changes (a company planned or visited): it fits the pins again only

@@ -27,7 +27,7 @@ const modelId = (name: string) => {
   return model.id;
 };
 
-export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false, official = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean; official?: boolean } = {}) {
+export function buildChatsFixture({ status = 'ready', now = new Date(), origin = '', many = false, official = false, manyProjects = false }: { status?: ChatsStatus; now?: Date; origin?: string; many?: boolean; official?: boolean; manyProjects?: boolean } = {}) {
   const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
   // Riyadh calendar days (C4), whatever the hour and the machine's time zone: «أمس» is Riyadh's yesterday and the
   // newest messages stay on Riyadh's today, even a minute after midnight.
@@ -44,7 +44,9 @@ export function buildChatsFixture({ status = 'ready', now = new Date(), origin =
 
   row('all_projects', 101, { project_name: 'واحة النرجس (تجريبي)', name_en: 'Narjis Oasis (sample)' });
   row('all_projects', 102, { project_name: 'سكن الملقا 2 (تجريبي)', name_en: 'Malqa Living 2 (sample)' });
-  row('our_projects', 111, { project_name: 'واحة النرجس (تجريبي)', project: id(101) });
+  // ?projects=many: 46 projects in all, as on TEST, so the main project list is long enough to reach the composer.
+  if (manyProjects) for (let n = 1; n <= 44; n += 1) row('all_projects', 4000 + n, { project_name: `مشروع تجريبي ${n}`, name_en: `Sample project ${n}` });
+  row('our_projects', 111,{ project_name: 'واحة النرجس (تجريبي)', project: id(101) });
   row('our_projects', 112, { project_name: 'سكن الملقا 2 (تجريبي)', project: id(102) });
   for (const n of [1, 2]) row('units', 130 + n, { project_id: id(102), unit_number: `A-${n}`, unit_code: `U-013${n}`, unit_type: 'شقة', unit_status: n === 1 ? 'available' : 'sold', bedrooms: 2 + n, bathrooms: 2, unit_area: 120 + n * 10, total_price: 900_000 + n * 50_000 });
 

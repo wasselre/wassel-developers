@@ -1436,7 +1436,8 @@ async function checkMainProject(page, origin, width, lang) {
   const ar = lang === 'ar';
   const label = `chats-main-project-${width}-${lang}`;
   const places = [];
-  await open(page, origin, width, `?open=client&assistant=off${ar ? '' : '&lang=en'}`);
+  // 46 projects, as on TEST, at the short computer window (1366x768) where the composer met the open list (GO 64).
+  await open(page, origin, width, `?open=client&assistant=off&projects=many${ar ? '' : '&lang=en'}`, isPhone(width) ? 844 : 768);
   await settle(page, label);
   if (isPhone(width)) {
     await page.getByRole('button', { name: ar ? 'إجراءات العميل والمشاريع' : 'Client & project actions' }).first().click();
@@ -1466,9 +1467,24 @@ async function checkMainProject(page, origin, width, lang) {
       // Cut by a column: the card's own middle-left and middle-right points must be the card's, not something over it.
       const y = Math.min(r.top + 40, window.innerHeight - 2);
       const atEdge = (x) => card.contains(document.elementFromPoint(x, y));
-      return { inside: r.left >= -0.5 && r.right <= window.innerWidth + 0.5, edges: atEdge(r.left + 4) && atEdge(r.right - 4), search: Boolean(search) };
+      // Cut or covered at the bottom (the chat's scrolling body and its composer, live on TEST 21 Dec): every point down
+      // the card's middle, to its last row, must be the card's own.
+      const covered = [];
+      for (let at = r.top + 8; at < Math.min(r.bottom, window.innerHeight) - 4; at += 24) {
+        const hit = document.elementFromPoint(r.left + r.width / 2, at);
+        if (!card.contains(hit)) covered.push(`${Math.round(at)}:${String(hit?.className ?? '').split(' ')[0]}`);
+      }
+      // Whole choices a person can see and press: inside the card's box and not covered.
+      const rows = [...card.querySelectorAll('.standard-search-picker__option')].filter((option) => {
+        const o = option.getBoundingClientRect();
+        return o.height > 0 && o.top >= r.top - 0.5 && o.bottom <= r.bottom + 0.5 && o.bottom <= window.innerHeight
+          && option.contains(document.elementFromPoint(o.left + o.width / 2, o.top + o.height / 2));
+      }).length;
+      return { inside: r.left >= -0.5 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5, edges: atEdge(r.left + 4) && atEdge(r.right - 4), search: Boolean(search), covered, rows };
     });
     if (!fit.inside || !fit.edges) faults.push(`${place}: the open list is cut off (inside the screen ${fit.inside}, both edges shown ${fit.edges})`);
+    if (fit.covered.length) faults.push(`${place}: something covers the open list (${fit.covered.slice(0, 4).join(', ')})`);
+    if (!isPhone(width) && fit.rows < 6) faults.push(`${place}: only ${fit.rows} choices show in the open list (at least 6)`);
     if (!fit.search) faults.push(`${place}: the open list has no search box`);
     const other = page.locator('.standard-search-picker__option[aria-selected="false"]').locator('visible=true').first();
     if (await other.count()) {
@@ -1483,7 +1499,7 @@ async function checkMainProject(page, origin, width, lang) {
   // The panel remembers its view: put it back on Status, where the later checks expect it.
   if (places.includes('previous')) await page.getByRole('tab', { name: ar ? 'الحالة' : 'Status' }).first().click().catch(() => {});
   if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
-  console.log(`ok ${label}: ${places.join(' + ')}: our search picker, opens whole on the screen with a search box, the save is said under the box`);
+  console.log(`ok ${label}: ${places.join(' + ')}: our search picker, opens whole and uncovered on the screen with a search box and at least 6 choices, the save is said under the box`);
 }
 
 async function main() {

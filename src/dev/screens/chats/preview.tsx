@@ -93,7 +93,7 @@ window.WebSocket = class {
 
 const two = params.get('two');
 const officialLine = params.get('lines') === 'both' || !!two;
-const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine });
+const fixture = buildChatsFixture({ status, origin: window.location.origin, many: params.get('rows') === 'many', official: officialLine, manyProjects: params.get('projects') === 'many' });
 // Sara is at «موعد زيارة» with a late task (the client panel's stage shows its ticks and the red step). The assistant
 // handed her to the team and is answering Noura (the list's groups); ?assistant=off: no feed.
 {

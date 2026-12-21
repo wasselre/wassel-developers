@@ -86,6 +86,24 @@
   overflow-y: auto;
 }
 
+/* A card fixed to the screen (fixedToScreen): room for six choices under the «recent» and «all» headings. */
+.standard-search-picker__panel--tall .standard-search-picker__results {
+  max-height: 380px;
+}
+
+/* Its spacing is a step tighter (rows and the search box keep their sizes), so six choices fit a 768 px window. */
+.standard-search-picker__panel--tall {
+  padding-block-end: var(--standard-space-8);
+}
+
+.standard-search-picker__panel--tall .standard-search-picker__count {
+  margin-block-end: var(--standard-space-4);
+}
+
+.standard-search-picker__panel--tall .standard-search-picker__results h3 {
+  padding-block-start: var(--standard-space-8);
+}
+
 .standard-search-picker__results h3 {
   margin: 0;
   padding: var(--standard-space-12) var(--standard-space-4) var(--standard-space-4);

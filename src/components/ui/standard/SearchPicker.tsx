@@ -58,6 +58,9 @@ export interface SearchPickerProps {
   /** Show the label to screen readers only: a list's filter beside its search box, whose label is hidden the same way,
    *  so both boxes are one height and line up. Say what is chosen in the value itself («كل الأنواع», not «الكل»). */
   hideLabel?: boolean;
+  /** Draw the open card fixed to the screen (PickerPanel), for a box inside a column that scrolls and would cut the
+   *  card's bottom off: the chat header's main project box, above the composer (GO 64, 21 Dec 2026). */
+  fixedToScreen?: boolean;
 }
 
 interface OptionRow {
@@ -91,6 +94,7 @@ export function SearchPicker({
   autoOpen = false,
   labelledBy,
   hideLabel = false,
+  fixedToScreen = false,
 }: SearchPickerProps) {
   const language = useStandardLanguage();
   // Keyed on the signed-in auth user, as drafts are: nothing is kept for a signed-out device or shown to another person.
@@ -445,7 +449,8 @@ export function SearchPicker({
         title={label}
         containerRef={containerRef}
         phonePresentation="full-screen"
-        className="standard-search-picker__panel"
+        fixedToScreen={fixedToScreen}
+        className={`standard-search-picker__panel${fixedToScreen ? ' standard-search-picker__panel--tall' : ''}`}
       >
         {quickAddContent ?? content}
       </PickerPanel>

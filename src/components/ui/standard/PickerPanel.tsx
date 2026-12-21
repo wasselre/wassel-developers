@@ -119,6 +119,9 @@ export interface PickerPanelProps {
   primary?: OverlayAction;
   phonePresentation?: 'sheet' | 'full-screen';
   className?: string;
+  /** Always draw the card fixed to the screen on a computer, as inside a pop-up: for a box in a scrolling column that
+   *  would cut the card's bottom off (the chat header above the composer). */
+  fixedToScreen?: boolean;
 }
 
 export function PickerPanel({
@@ -130,6 +133,7 @@ export function PickerPanel({
   primary,
   phonePresentation = 'sheet',
   className = '',
+  fixedToScreen = false,
 }: PickerPanelProps) {
   const language = useStandardLanguage();
   const text = standardText[language];
@@ -154,7 +158,29 @@ export function PickerPanel({
     // A picker inside another picker's panel (the building picker in a unit's short form) is drawn fixed too: the
     // outer panel's scrolling body would otherwise cut it off and its header cover it (RV6-2).
     const nested = Boolean(containerRef.current?.parentElement?.closest('.standard-picker-panel'));
-    let fixed = insideOverlay || nested;
+    let fixed = insideOverlay || nested || fixedToScreen;
+    // A card fixed to the screen keeps about six choices in view: once, as it opens, a box that sits too low in a
+    // scrolling column (the chat's Previous look) moves up by just the missing room, as far as the column can scroll,
+    // keeping its label in view. Nothing scrolls when the room is already there.
+    if (fixedToScreen) {
+      const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
+      // Title, search, count, a «recent» and an «all» heading, and six choices.
+      const room = 560;
+      const rect = trigger?.getBoundingClientRect();
+      const short = rect ? room - (window.innerHeight - rect.bottom - 16) : 0;
+      let next: HTMLElement | null = rect && short > 0 ? containerRef.current?.parentElement ?? null : null;
+      while (rect && next && next !== document.body) {
+        const node: HTMLElement = next;
+        next = node.parentElement;
+        const style = getComputedStyle(node);
+        if (!/(auto|scroll)/.test(style.overflowY) || node.scrollHeight <= node.clientHeight) continue;
+        const spare = node.scrollHeight - node.clientHeight - node.scrollTop;
+        const labelRoom = rect.top - node.getBoundingClientRect().top - 40;
+        const move = Math.floor(Math.min(short, spare, labelRoom));
+        if (move > 0) node.scrollTop += move;
+        break;
+      }
+    }
     const position = () => {
       const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
       if (!trigger) return;
@@ -214,7 +240,7 @@ export function PickerPanel({
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };
-  }, [containerRef, insideOverlay, narrow, open]);
+  }, [containerRef, fixedToScreen, insideOverlay, narrow, open]);
 
   useEffect(() => {
     if (!open || narrow || !panelRef.current) return;

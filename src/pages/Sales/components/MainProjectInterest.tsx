@@ -17,9 +17,12 @@ type Saved = { kind: 'saving' } | { kind: 'saved' } | { kind: 'queued' } | { kin
 
 const projectName = (project: AppRecord) => String(project.data.project_name ?? project.data.name_ar ?? project.data.name_en ?? project.id);
 
-export default function MainProjectInterest({ client, canEdit }: {
+export default function MainProjectInterest({ client, canEdit, fixedToScreen = false }: {
     client: AppRecord;
     canEdit: boolean;
+    /** The chat: its header and side panel are scrolling columns above the composer, so the open list is drawn on
+     *  the screen and never cut off (live on TEST at 1366x768, 21 Dec 2026). The client page keeps the anchored card. */
+    fixedToScreen?: boolean;
 }) {
     const { models, records, language, saveRecord } = useAppStore();
     const isAr = language === 'ar';
@@ -76,6 +79,7 @@ export default function MainProjectInterest({ client, canEdit }: {
             placeholder={isAr ? 'لم يُحدَّد بعد — يحتاج مراجعة' : 'Not chosen yet — needs review'}
             searchPlaceholder={isAr ? 'ابحث باسم المشروع' : 'Search by project name'}
             recentKey="main-project"
+            fixedToScreen={fixedToScreen}
             disabled={!canEdit || state?.kind === 'saving'}
             onChange={(id) => { if (id !== current) void save(id).catch(() => undefined); }}
         />

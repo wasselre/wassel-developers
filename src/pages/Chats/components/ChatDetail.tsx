@@ -788,7 +788,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine,
       previous={(
         <>
           {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
-          {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+          {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} fixedToScreen /></div>}
           <CrmActions {...crmActionProps} onOpenClient={openClientProfile} layout="sheet" close={() => setShowClientSheet(false)} />
         </>
       )}
@@ -907,7 +907,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine,
           {(prefChips.length > 0 || linkedClient) && (
             <div className="chats-head__profile">
               {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
-              {linkedClient && <div className="chats-head__interest"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+              {linkedClient && <div className="chats-head__interest"><MainProjectInterest client={linkedClient} canEdit={canEditClient} fixedToScreen /></div>}
             </div>
           )}
         </div>
@@ -1007,7 +1007,7 @@ export default function ChatDetail({ recordId, line = null, onePane, onOpenLine,
           )}
           {sheet === 'actions' && (
             <>
-              {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+              {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} fixedToScreen /></div>}
               <CrmActions {...crmActionProps} layout="sheet" close={() => setSheet(null)} />
             </>
           )}

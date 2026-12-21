@@ -310,7 +310,7 @@ the map out, and the voice notes stayed without text.
   21 Dec (owner: he could not find how to see visited companies among the 900) the list's boxes are «لم نزرها»,
   «زرناها», «مهتمة» (the last visit found it interested and it is still open, or it is at اجتماع, عرض or تجربة; with
   this week's meetings under it) and «تحتاج متابعة», each with its count; a box filters the list and the map. They
-  replace «قيد المتابعة» (nearly every company) and «تعاقدنا» (the stage filter «تعاقد»); «انقطع التواصل» is a chip; the table has an «آخر زيارة» column (when,
+  replace «قيد المتابعة» (nearly every company) and «تعاقدنا» (the stage filter, which shows each stage's count, «تعاقد (4)»); «انقطع التواصل» is a chip; on a phone's map the boxes open with the filters from «بحث وتصفية»; an older link's visit chip is ignored; the table has an «آخر زيارة» column (when,
   and how it went), and a phone card says the last visit; a visited pin carries a dark ring (legend «زرناها من قبل», read aloud
   as «…، زرناها من قبل») and its card says the last visit.
 - **The map keeps its view** when only a mark changes (a company planned or visited): it fits the pins again only

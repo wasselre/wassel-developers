@@ -131,6 +131,11 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     for (const row of data.items) counts.set(row.size ?? NO_SIZE, (counts.get(row.size ?? NO_SIZE) ?? 0) + 1);
     return counts;
   }, [data.items]);
+  const stageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of data.items) counts.set(row.stage, (counts.get(row.stage) ?? 0) + 1);
+    return counts;
+  }, [data.items]);
   const { today, items, owners, brokersVisible } = data;
   const view = (BOXES as readonly string[]).includes(list.view) ? list.view as Box : '';
   const extra = (name: typeof EXTRAS[number]) => list.extras[name] ?? '';
@@ -259,10 +264,14 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
     { key: 'nonext', label: w.noNextStep },
     ...(brokersVisible ? [{ key: 'broker', label: w.fromBroker }] : []),
   ];
+  // A filter an older link still carries (the visit chips became boxes on 21 Dec) is dropped: nothing shows it.
+  const activeFilters = list.filters.filter((key) => quickFilters.some((filter) => filter.key === key));
+  const boxes = <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />;
 
   const ownerOptions = [{ value: '', label: w.allOwners }, ...owners.map((owner) => ({ value: owner.id, label: ownerName(owners, owner.id, w.noName) ?? '—' })), { value: NO_OWNER, label: w.noOwner }];
   const choices: Record<typeof EXTRAS[number], { label: string; options: { value: string; label: string }[] }> = {
-    stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.stage[stage] }))] },
+    // Each stage with its count: «تعاقد (4)» says how many signed now that it has no box.
+    stage: { label: w.stageFilter, options: [{ value: '', label: w.allStages }, ...STAGES.map((stage) => ({ value: stage, label: w.sizeOption(w.stage[stage], stageCounts.get(stage) ?? 0) }))] },
     // Each size with how many companies have it, so «لم يُقدَّر» shows how much is still unknown.
     size: { label: w.sizeFilter, options: [{ value: '', label: w.allSizes },
       ...SIZES.map((size) => ({ value: size, label: w.sizeOption(w.sizes[size], sizeCounts.get(size) ?? 0) })),
@@ -299,7 +308,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
       searchLabel={w.searchCompanies}
       searchPlaceholder={w.searchCompanies}
       quickFilters={quickFilters}
-      activeFilters={list.filters}
+      activeFilters={activeFilters}
       onActiveFiltersChange={list.setFilters}
       extraFilters={extraFilters}
       moreFilters={moreFilters}
@@ -312,11 +321,11 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
 
   return (
     <>
-      {/* A phone's map keeps the screen for the map: the boxes stay with the list (UI-M2). */}
-      {!(phone && map) && <KeyFigures label={w.figuresLabel} items={figures} selected={view || null} onSelect={(key) => list.setView(key === view ? '' : key)} />}
+      {/* A phone's map keeps the screen for the map (UI-M2): the boxes and filters open from its «بحث وتصفية». */}
+      {!(phone && map) && boxes}
       {!(phone && map) && controls}
       {map ? <SalesMap rows={matching} data={data} navigate={navigate} focusId={focus} phone={phone} planner={planner}
-        filters={phone ? controls : undefined} filtersOn={list.filters.length + extraFilters.length + (view ? 1 : 0) + (list.search.trim() ? 1 : 0)} /> : <DataList
+        filters={phone ? <>{boxes}{controls}</> : undefined} filtersOn={activeFilters.length + extraFilters.length + (view ? 1 : 0) + (list.search.trim() ? 1 : 0)} /> : <DataList
         rows={rows}
         columns={columns}
         // Several companies into today's or tomorrow's visits at once.

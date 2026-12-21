@@ -85,6 +85,26 @@ describe('Edge Functions bundled for a self-run stack', () => {
     expect(lineServiceSwitches((name) => ({ ROUTER_WORKER_LIMIT_MS: told['line-orders'][0] })[name]).workerLimitMs).toBe(900_000);
   });
 
+  it('gives line-orders a CPU budget of 30 s soft / 60 s hard; every other function keeps edge-runtime\'s own 1 s / 2 s (run 5, 21 Dec 2026)', async () => {
+    // Run 5 was killed by "shutdown (CPUTime)" at 2.3 s: edge-runtime v1.79.2 counts CPU over the worker's whole life
+    // (timers included) against 1 000 ms soft / 2 000 ms hard unless the router passes its own numbers.
+    const cpu = {};
+    let serve;
+    const Deno = { serve: (fn) => { serve = fn; }, env: { toObject: () => ({}) } };
+    const EdgeRuntime = { userWorkers: { create: async (opts) => {
+      cpu[opts.servicePath.split('/').pop()] = [opts.cpuTimeSoftLimitMs, opts.cpuTimeHardLimitMs, 'cpuTimeSoftLimitMs' in opts, 'cpuTimeHardLimitMs' in opts];
+      return { fetch: async () => new Response('ok') };
+    } } };
+    new Function('Deno', 'EdgeRuntime', mainRouter(['line-orders', 'invite-user', 'hq-users']))(Deno, EdgeRuntime);
+    for (const name of ['line-orders', 'invite-user', 'hq-users']) expect((await serve(new Request(`https://stack.test/${name}/x`))).status).toBe(200);
+    expect(cpu).toEqual({
+      'line-orders': [30_000, 60_000, true, true],
+      // Not passed at all (not 0, which would switch the limit off): edge-runtime's defaults apply.
+      'invite-user': [undefined, undefined, false, false],
+      'hq-users': [undefined, undefined, false, false],
+    });
+  });
+
   it('routes only the names it was given', () => {
     const router = mainRouter(['invite-user']);
     expect(router).toContain('new Set(["invite-user"])');

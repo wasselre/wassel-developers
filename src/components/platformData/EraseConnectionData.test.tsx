@@ -6,8 +6,20 @@ vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) 
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/connect/erase' && state.served }));
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'fixture-jwt' } } }) } } }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (select: (value: { language: string }) => unknown) => select({ language: 'en' }) }));
+// The confirmation's red button is the pop-up's own main action (Saad, 21 Dec 2026): the stand-in draws it, with its
+// reason, as the real Overlay does.
 vi.mock('@/components/ui/standard/Overlay', () => ({
-  Overlay: ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? <div>{children}</div> : null,
+  Overlay: ({ open, children, primary }: {
+    open: boolean;
+    children: React.ReactNode;
+    primary?: { label: string; disabledReason?: string; onClick: () => unknown };
+  }) => open ? (
+    <div>
+      {children}
+      {primary && <button onClick={() => primary.onClick()}>{primary.label}</button>}
+      {primary?.disabledReason && <p>{primary.disabledReason}</p>}
+    </div>
+  ) : null,
 }));
 import EraseConnectionData, { EraseConnectionNotice, eraseGoneText } from './EraseConnectionData';
 

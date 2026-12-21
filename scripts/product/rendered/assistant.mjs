@@ -24,6 +24,8 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-assistant-preview.html';
 const SOURCE = '/src/dev/screens/assistant/assistantPreview.tsx';
 const isPhone = (width) => width < 768;
+/** From here «جرّبه» stands beside the cards and the emergency stop sits above its phone (AssistantScreen, assistant.css). */
+const BESIDE_WIDTH = 1100;
 // The try panel says the assistant would not answer only while its replies are off: the code switches in
 // config/whatsapp-agent.json (AI_FACTS.activated, WhatsAppAiPage.tsx), the emergency stop (?stopped=1) or mode off.
 const agent = JSON.parse(readFileSync(new URL('../../../config/whatsapp-agent.json', import.meta.url), 'utf8'));
@@ -215,6 +217,16 @@ async function checkSticky(page, width, label) {
   const total = await page.evaluate(() => document.documentElement.scrollHeight);
   // Two screens are enough to scroll half way and still have the bar and the panel to stick (v3 made the page shorter).
   if (total < height * 2) throw new Error(`${label}: the page is too short to prove sticking (${total})`);
+  // On a computer the bar floats only while there is something to save (Saad, 21 Dec 2026): first nothing, then a change.
+  let undo = null;
+  if (width >= BESIDE_WIDTH) {
+    if (await page.locator('.wa-save').evaluate((e) => getComputedStyle(e).position) !== 'static') throw new Error(`${label}: with nothing to save the save bar still floats over the page`);
+    const mode = page.locator('#wa-when [role="radiogroup"]').first();
+    const was = mode.locator('[role="radio"][aria-checked="true"]');
+    const label0 = (await was.textContent()).trim();
+    await mode.locator('[role="radio"][aria-checked="false"]').first().click();
+    undo = () => mode.getByRole('radio', { name: label0 }).click();
+  }
   await page.evaluate(() => window.scrollTo(0, Math.floor(document.documentElement.scrollHeight / 2)));
   await page.waitForTimeout(100);
   const bar = await page.locator('.wa-save').boundingBox();
@@ -224,6 +236,58 @@ async function checkSticky(page, width, label) {
     if (!aside || aside.y < -1 || aside.y > 120) throw new Error(`${label}: the try panel does not stay on screen beside the cards (${JSON.stringify(aside)})`);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
+  if (undo) await undo();
+}
+
+/** The part of the Try-it phone a person sees, and how much of it the save bar covers; where the emergency stop is. */
+const barAndStop = (page) => page.evaluate(() => {
+  const box = (e) => e && e.getBoundingClientRect();
+  const cut = (a, b) => ({ top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom), left: Math.max(a.left, b.left), right: Math.min(a.right, b.right) });
+  const bar = box(document.querySelector('.wa-save'));
+  const phone = box(document.querySelector('.wa-try__chat'));
+  const seen = cut(phone, { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth });
+  const covered = Math.min(seen.right, bar.right) > Math.max(seen.left, bar.left) ? Math.max(0, Math.min(seen.bottom, bar.bottom) - Math.max(seen.top, bar.top)) : 0;
+  const stopButton = [...document.querySelectorAll('button')].find((b) => /^(Emergency stop|إيقاف طارئ)$/.test(b.textContent.trim()));
+  const stop = box(stopButton);
+  return {
+    covered: Math.round(covered),
+    stopOnScreen: Boolean(stop) && stop.top >= 0 && stop.bottom <= window.innerHeight,
+    stopAbovePhone: Boolean(stop) && stop.bottom <= phone.top && Boolean(stopButton.closest('.wa-assistant__aside')),
+    stopInBar: Boolean(stopButton?.closest('.wa-save')),
+  };
+});
+
+/**
+ * Saad, 21 Dec 2026: the save bar covered the bottom of «جرّبه»'s phone on first open and while scrolling, and the
+ * emergency stop belongs above that phone. At each size, on first open, scrolled, after a change and after a change
+ * scrolled, the bar covers none of the phone; the stop is on the first screen, above the phone where «جرّبه» stands
+ * beside the cards and in the bottom bar where it is under them.
+ */
+async function checkBarAndStop(page, origin, [width, height], lang) {
+  const label = `assistant-bar-${width}x${height}-${lang}`;
+  await page.setViewportSize({ width, height });
+  await page.goto(`${origin}${PREVIEW}${lang === 'en' ? '?lang=en' : ''}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator('#wa-when').waitFor({ state: 'visible' });
+  await settle(page, label);
+  const faults = [];
+  const beside = width >= BESIDE_WIDTH;
+  const look = async (when) => {
+    const m = await barAndStop(page);
+    if (m.covered > 0) faults.push(`${when}: the save bar covers ${m.covered} px of the Try-it phone`);
+    return m;
+  };
+  const first = await look('on first open');
+  if (!first.stopOnScreen) faults.push('the emergency stop is not on the first screen');
+  if (beside && !first.stopAbovePhone) faults.push('the emergency stop is not above the Try-it phone');
+  if (!beside && !first.stopInBar) faults.push('the emergency stop is not in the bottom action bar');
+  const scroll = async (when) => { await page.evaluate(() => window.scrollTo(0, Math.floor(document.documentElement.scrollHeight / 3))); await page.waitForTimeout(150); await look(when); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(150); };
+  await scroll('scrolled');
+  await page.locator('#wa-when [role="radiogroup"]').first().locator('[role="radio"][aria-checked="false"]').first().click();
+  await look('after a change');
+  await scroll('after a change, scrolled');
+  if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
+  console.log(`ok ${label}: the save bar covers none of the Try-it phone (open, scrolled, changed); the emergency stop on the first screen, ${beside ? 'above the phone' : 'in the bottom bar'}`);
 }
 
 async function checkScreen(page, origin, width, lang) {
@@ -251,10 +315,10 @@ async function checkScreen(page, origin, width, lang) {
   if (await page.getByText(/اكتب كلمة أو عبارة أولاً|Type a word or phrase first/).count()) throw new Error(`${label}: the empty-word reason shows before anyone pressed «إضافة»`);
   const aside = await page.locator('.wa-assistant__aside').boundingBox();
   const cards = await page.locator('.wa-assistant__cards').boundingBox();
-  // v3 (P13.S9.2, P13.S1.3): the emergency stop is the secondary button of the action bar fixed at the bottom, so no row
-  // of its own sits above the figures; nothing is above the figures but the notes.
-  const stopBox = await page.locator('.wa-save').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
-  if (!stopBox || stopBox.y + stopBox.height > (isPhone(width) ? 844 : 900) + 1) throw new Error(`${label}: the emergency stop is not in the bottom action bar on screen`);
+  // v3 (P13.S9.2, P13.S1.3): no row of its own sits above the figures; nothing is above the figures but the notes. The
+  // emergency stop is above «جرّبه» where it stands beside the cards (Saad, 21 Dec 2026), else in the bottom action bar.
+  const stopBox = await page.locator(width >= BESIDE_WIDTH ? '.wa-assistant__stop' : '.wa-save').getByRole('button', { name: /^(إيقاف طارئ|Emergency stop)$/ }).boundingBox();
+  if (!stopBox || stopBox.y + stopBox.height > (isPhone(width) ? 844 : 900) + 1) throw new Error(`${label}: the emergency stop is not on screen ${width >= BESIDE_WIDTH ? 'above «جرّبه»' : 'in the bottom action bar'}`);
   if (await page.locator('header.wa-assistant__head').count()) throw new Error(`${label}: the old row of tags above the figures is back`);
   if (isPhone(width)) { if (aside.y < cards.y + cards.height - 1) throw new Error(`${label}: the try panel is not under the cards on a phone`); }
   else if (aside.y > cards.y + 200 || (lang === 'ar' ? aside.x > cards.x : aside.x < cards.x)) throw new Error(`${label}: the try panel is not beside the cards on a computer`);
@@ -412,8 +476,9 @@ async function checkStop(page, origin, width) {
   if (!top.includes('الإيقاف الطارئ مفعّل') || !top.includes('أوقفنا المساعد. ألغينا ردّين مجهزين')) throw new Error('assistant-stop: the top does not say what the stop did');
   console.log(`ok assistant-stop-${width}: ${await checkBasics(page, `assistant-stop-${width}`, width, 1)}`);
   await open(page, origin, width, '?stopped=1&late=2');
-  // Both ways to start again sit in one «إعادة التشغيل» menu in the action bar.
-  await page.locator('.wa-save').getByRole('button', { name: 'إعادة التشغيل' }).click();
+  // Both ways to start again sit in one «إعادة التشغيل» menu where the stop is (above «جرّبه» on a computer, else in
+  // the action bar).
+  await page.locator(width >= BESIDE_WIDTH ? '.wa-assistant__stop' : '.wa-save').getByRole('button', { name: 'إعادة التشغيل' }).click();
   if (!await page.getByRole('menuitem', { name: 'تشغيل وإرسال متابعتين متأخرتين' }).count() || !await page.getByRole('menuitem', { name: 'تشغيل دون المتأخرة' }).count()) throw new Error('assistant-restart: late follow-ups are not asked about');
   await page.keyboard.press('Escape');
   if (!(await topText(page)).includes('كتب عميل واحد أثناء الإيقاف')) throw new Error('assistant-restart: who wrote meanwhile is not said');
@@ -450,6 +515,13 @@ async function main() {
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
+    {
+      const failed = [];
+      for (const size of [[390, 844], [820, 1180], [1366, 768], [1568, 772]]) for (const lang of ['ar', 'en']) await checkBarAndStop(page, server.origin, size, lang).catch((error) => failed.push(error.message));
+      if (failed.length) throw new Error(failed.join('\n'));
+    }
+    // ASSISTANT_ONLY=bar: only the check above (a quick before/after proof).
+    if (process.env.ASSISTANT_ONLY === 'bar') { console.log('Assistant bar checks passed (ASSISTANT_ONLY=bar).'); return; }
     for (const width of [360, 390, 1366]) {
       for (const lang of ['ar', 'en']) await checkScreen(page, server.origin, width, lang);
       await checkTry(page, server.origin, width);

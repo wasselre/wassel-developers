@@ -124,9 +124,6 @@
 }
 
 .wa-save {
-  position: sticky;
-  inset-block-end: 0;
-  z-index: 2;
   display: grid;
   gap: var(--standard-space-8);
   padding: var(--standard-space-12) var(--standard-space-16);
@@ -134,6 +131,17 @@
   border-radius: var(--standard-radius-16);
   background: var(--standard-white);
 }
+/* At the bottom of the screen on a phone and a tablet always (P13.S9.2), on a computer only while there is something to
+   save (Saad, 21 Dec 2026); at the page's end it takes its own place, so it never covers the last settings. */
+.wa-save--floating {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+}
+/* The emergency stop above «جرّبه» and its phone, where they stand beside the cards (Saad, 21 Dec 2026). */
+.wa-assistant__stop { display: grid; margin-block-end: var(--standard-space-12); }
+.wa-assistant__stop > * { width: 100%; }
+.wa-assistant__stop .standard-button { width: 100%; justify-content: center; }
 
 @media (min-width: 768px) {
   .wa-assistant h1 { font-size: var(--standard-text-28); }
@@ -144,6 +152,11 @@
 @media (min-width: 1100px) {
   .wa-assistant__layout { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
   .wa-assistant__aside { position: sticky; inset-block-start: calc(var(--shell-bar-h, 0px) + var(--standard-space-16)); }
+}
+/* The save bar is as wide as the settings' column, so floating or not it never reaches «جرّبه» and its phone beside
+   them (Saad, 21 Dec 2026: it covered the phone's bottom). 340 px is that column (below) and 16 px the gap. */
+@media (min-width: 1100px) {
+  .wa-save { margin-inline-end: calc(340px + var(--standard-space-16)); }
 }
 .wa-list__item > [data-wide] { flex-basis: 100%; min-width: 0; }
 .wa-list__item a { display: inline-flex; min-height: var(--standard-tap-phone); align-items: center; color: var(--standard-earth); font-weight: var(--standard-weight-bold); }

@@ -7,7 +7,7 @@
  * and assistant.try.
  */
 import { riyalAffix } from '@/components/ui/standard/format';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FilterChip } from '@/components/ui/standard/Chips';
@@ -111,6 +111,17 @@ export function arabicCount(n: number, [one, two, few, many]: [string, string, s
 /** What the emergency stop did, for the line under it. */
 export interface EmergencyResult { cancelled_replies?: number; dropped_followups?: number }
 
+/** True where «جرّبه» stands beside the cards: the screen is at least 1100 px wide (assistant.css). */
+const BESIDE = '(min-width: 1100px)';
+const besideQuery = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(BESIDE) : null);
+function useBesideLayout() {
+  return useSyncExternalStore(
+    (change) => { const query = besideQuery(); query?.addEventListener('change', change); return () => query?.removeEventListener('change', change); },
+    () => besideQuery()?.matches ?? false,
+    () => false,
+  );
+}
+
 export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, onSave, onEmergency, onReview, onControl, onResolve, tryRunner }: {
   settings: AgentSettings;
   feed: AgentFeed;
@@ -135,6 +146,8 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const [stopNote, setStopNote] = useState('');
   const [stopError, setStopError] = useState('');
   const [openProject, setOpenProject] = useState('');
+  // Where «جرّبه» sits beside the cards (assistant.css, 1100 px): the emergency stop goes above its phone (Saad, 21 Dec).
+  const beside = useBesideLayout();
   // New settings from the server (after a save or a reload) replace the draft; the first render keeps a restored one.
   const firstLoad = useRef(true);
   useEffect(() => {
@@ -196,6 +209,15 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
   const late = settings.policy.late_followups ?? 0;
   const wroteWhileStopped = settings.policy.stop_handovers ?? 0;
   const readOnly = !canManage && !canRules;
+  // The emergency stop, or its way back once stopped: one control, drawn once, above «جرّبه» or in the action bar.
+  const stopControl = running
+    ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Emergency stop', 'إيقاف طارئ')}</Button>
+    : late > 0
+      ? <ActionsMenu label={t('Start again', 'إعادة التشغيل')} items={[
+        { key: 'send', label: t(`Start and send ${late} late follow-up${late === 1 ? '' : 's'}`, `تشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'send') },
+        { key: 'drop', label: t('Start without them', 'تشغيل دون المتأخرة'), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'drop') },
+      ]} />
+      : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>;
   const hourLabel = (h: number) => {
     const at = h % 24;
     const twelve = at % 12 === 0 ? 12 : at % 12;
@@ -409,14 +431,17 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
       </div>
 
       <aside className="wa-assistant__aside" aria-label={t('Try it', 'جرّبه')}>
+        {beside && <div className="wa-assistant__stop">{stopControl}</div>}
         <RulesTry t={t} ar={ar} model={ai.model} settings={draft.policy} rules={draft.rules} company={settings.company} canTry={settings.can_try} tryRunner={tryRunner} dirty={dirty}
           silent={p.mode === 'off' || !running || !ai.activated} />
       </aside>
     </div>
 
-    {/* The page's action bar, fixed at the bottom on a computer and on a phone (P13.S9.2, P13.S1.2): the save (main),
-        the emergency stop (secondary) and how the assistant works (ⓘ). A role that only sees gets no save. */}
-    <div className="wa-save">
+    {/* The page's action bar (P13.S9.2, P13.S1.2): the save (main), how the assistant works (ⓘ) and, where «جرّبه» is
+        under the cards, the emergency stop (secondary). A role that only sees gets no save. On a computer it stays at the
+        bottom of the screen only while there is something to save, so it never covers the phone or the last settings
+        when nothing changed (Saad, 21 Dec 2026); the save itself never disappears (owner rule 3). */}
+    <div className={`wa-save${!beside || dirty || saveError ? ' wa-save--floating' : ''}`}>
       <div className="wa-save__text">
         {!(canManage || canRules) ? <p className="wa-note">{t('View only.', 'للاطلاع فقط.')}</p>
           : saveError
@@ -439,14 +464,7 @@ export function AssistantSettingsScreen({ settings, feed, ai, ar, busy = false, 
               <div><dt>{t('Look-ups before a reply', 'عمليات البحث قبل الرد')}</dt><dd>{ai.rounds}</dd></div>
             </dl>
           </HelpButton>
-          {running
-            ? <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('The emergency stop needs its own permission.', 'الإيقاف الطارئ يحتاج صلاحية خاصة به.')} onClick={() => emergency(true)}>{t('Emergency stop', 'إيقاف طارئ')}</Button>
-            : late > 0
-              ? <ActionsMenu label={t('Start again', 'إعادة التشغيل')} items={[
-                { key: 'send', label: t(`Start and send ${late} late follow-up${late === 1 ? '' : 's'}`, `تشغيل وإرسال ${arabicCount(late, ['متابعة متأخرة واحدة', 'متابعتين متأخرتين', 'متابعات متأخرة', 'متابعة متأخرة'])}`), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'send') },
-                { key: 'drop', label: t('Start without them', 'تشغيل دون المتأخرة'), disabledReason: settings.can_stop ? undefined : t('Needs the emergency stop permission.', 'يحتاج صلاحية الإيقاف الطارئ.'), onClick: () => emergency(false, 'drop') },
-              ]} />
-              : <Button tone="secondary" busy={busy} disabledReason={settings.can_stop ? undefined : t('Starting it again needs the emergency stop permission.', 'إعادة التشغيل تحتاج صلاحية الإيقاف الطارئ.')} onClick={() => emergency(false)}>{t('Start the assistant again', 'إعادة تشغيل المساعد')}</Button>}
+          {!beside && stopControl}
         {/* One main action: after a failure the same button says «إعادة المحاولة». */}
         {(canManage || canRules) && <Button tone="main" savable disabledReason={saveError ? undefined : saveReason} busy={busy} onClick={save}>{saveError ? t('Try again', 'إعادة المحاولة') : t('Save changes', 'حفظ التغييرات')}</Button>}
       </div>

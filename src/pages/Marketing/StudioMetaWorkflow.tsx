@@ -118,7 +118,8 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
   const pickEnd=Date.parse(settings.endsAt),ended=!Number.isFinite(pickEnd)||pickEnd<=Date.now();
   const blocked=busy?undefined:!selected.length?t('اختر محتوى معتمداً أولاً.','Choose approved content first.'):ended?t('اختر تاريخ انتهاء في المستقبل.','Choose an end date in the future.'):!settings.policyReviewed?t('ضع علامة المراجعة أعلاه أولاً.','Tick the review above first.'):undefined;
   // Written as the date box writes it, in the same (the person's) time zone.
-  const end=view?.plan&&Number.isFinite(Date.parse(view.plan.settings.endsAt))?localDateTime(view.plan.settings.endsAt):'',planEnd=end?formatDateTime(end.slice(0,10),end.slice(11,16),new Date(),p.ar?'ar':'en'):'—';
+  const end=view?.plan&&Number.isFinite(Date.parse(view.plan.settings.endsAt))?localDateTime(view.plan.settings.endsAt):'',planEnd=end?formatDateTime(end.slice(0,10),end.slice(11,16),new Date(),p.ar?'ar':'en').replace(/ (\S+)$/,'\u00A0$1'):'—';
+  // The time and its "م"/"PM" never part at a line end (the campaign page at 820, Arabic): a no-break space joins them.
   // Every ad set and ad of a plan is sent to Meta as PAUSED and read back as PAUSED before it counts as verified (workflowPolicy.ts,
   // workflowRunner.ts). On a campaign that is on, only the unfinished ones are sure to be: someone may have turned the others on.
   const apart=!!p.running&&unfinished;
@@ -128,7 +129,8 @@ export function MetaWorkflowPanel(p:{campaignId:string;objective:string;lifetime
     <div className="campaign-card__head"><h3 id={headingId}>{t('المجموعات والإعلانات في Instagram','Instagram ad sets and ads')}</h3>{!(p.running&&done)&&<StatusChip tone="sand">{apart?t('الإعلانات غير المكتملة متوقفة','Unfinished ads are paused'):t('متوقفة · دون إنفاق','Paused · no spending')}</StatusChip>}</div>
     <p className="campaign-card__text">{both?t('تصميم مستقل للفيد وآخر للستوري والريلز. تُستخدم الملفات والتعليقات المعتمدة فقط.','Separate feed and Stories/Reels exports. Only approved designs and captions are used.'):ad.instagram_feed?t('الفيد فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Feed only. Only approved designs and captions are used.'):t('الستوري والريلز فقط. تُستخدم الملفات والتعليقات المعتمدة فقط.','Stories and Reels only. Only approved designs and captions are used.')}</p>
     {error&&<p role="alert" className="campaign-line campaign-line--danger">{error}</p>}
-    {p.linked&&unfinished&&<p className="campaign-line">{p.running?t('بعض خطوات الإعلانات لم تكتمل. أوقف الحملة أولاً، ثم أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.','Some ad steps are not finished. Pause the campaign first, then retry or recheck them here; the plan is read-only.'):t('بعض خطوات الإعلانات لم تكتمل. أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.','Some ad steps are not finished. Retry or recheck them here; the plan is read-only.')}</p>}
+    {/* A campaign turned on at Meta no longer refuses Retry and Recheck (campaigns.ts): nobody has to pause it first. */}
+    {p.linked&&unfinished&&<p className="campaign-line">{t('بعض خطوات الإعلانات لم تكتمل. أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.','Some ad steps are not finished. Retry or recheck them here; the plan is read-only.')}</p>}
     {!view?.plan||editing?<div className="campaign-form">
       {editing&&<p className="campaign-line">{frozen?t('أضف محتوى معتمداً دون تغيير الإعدادات أو الإعلانات السابقة.','Add approved content while preserving the existing settings and ads.'):t('يمكن تعديل الخطة قبل إرسال أول طلب.','The plan can be changed before the first request is sent.')}</p>}
       <div className="campaign-fields">

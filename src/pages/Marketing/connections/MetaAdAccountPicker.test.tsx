@@ -160,18 +160,26 @@ describe('Meta ad account picker', () => {
     expect(state.chooseIdentity).toHaveBeenCalledWith('page-1', 'ig-1');
     await act(async () => { renderer.unmount(); });
     state.list = listOf([account('101', { chosen: true })], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
-    const chosenRenderer = await render();
+    const chosenRenderer = await render(true, true);
     expect(all(chosenRenderer)).toContain('المستخدمان لحملاتك');
     await act(async () => { chosenRenderer.unmount(); });
   });
 
   it('shows both lists without a Details button while Meta reviews the page, also once both choices are made', async () => {
     state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
-    const renderer = await render();
+    const renderer = await render(true, true);
     expect(buttons(renderer, 'التفاصيل')).toHaveLength(0);
     expect(all(renderer)).toContain('Account 102');
     expect(all(renderer)).toContain('الحساب المستخدم لحملاتك');
     expect(all(renderer)).toContain('المستخدمان لحملاتك');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('folds both lists by default since Meta approved (19 December 2026), when both choices are made and fine', async () => {
+    state.list = listOf([account('101', { chosen: true, chosenHealth: 'connected' }), account('102')], { identities: [{ ...page, chosen: true }, { ...ig, chosen: true }] });
+    const renderer = await render();
+    expect(buttons(renderer, 'التفاصيل')[0]!.props['aria-expanded']).toBe(false);
+    expect(all(renderer)).not.toContain('Account 102');
     await act(async () => { renderer.unmount(); });
   });
 

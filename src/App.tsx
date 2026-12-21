@@ -640,8 +640,6 @@ export default function App() {
             <Route path="/m/market/indicators" element={<RequirePageAccess pageId="marketing_market_indicators"><MarketIndicators /></RequirePageAccess>} />
             <Route path="/m/market/sources" element={<RequirePageAccess pageId="marketing_market_sources"><MarketSources /></RequirePageAccess>} />
             <Route path="/m/competitors" element={<RequirePageAccess pageId="competitor_watch"><RequireService path="/api/marketing"><CompetitorWatchPage /></RequireService></RequirePageAccess>} />
-            {/* `currency-letters`: the five pages Meta reviews (Connections, Campaigns, a campaign, Publishing, Post results) keep SAR and ر.س as letters, as in the videos Meta is reviewing, until Meta answers
-                (13 December 2026). Remove it with the campaign pages' own money change. */}
             <Route path="/m/results" element={<RequirePageAccess pageId="marketing_results"><MarketingResults /></RequirePageAccess>} />
             <Route path="/m/results/sources" element={<RequirePageAccess pageId="marketing_results_sources"><MarketingSources /></RequirePageAccess>} />
             <Route path="/m/results/journeys" element={<RequirePageAccess pageId="marketing_results_journeys"><MarketingJourneys /></RequirePageAccess>} />
@@ -653,17 +651,17 @@ export default function App() {
             <Route path="/m/rules/:ruleId" element={<RequirePageAccess pageId="marketing_rules"><MarketingRule /></RequirePageAccess>} />
             <Route path="/m/clients" element={<RequirePageAccess pageId="marketing_clients"><MarketingClients /></RequirePageAccess>} />
             <Route path="/m/clients/:clientId" element={<RequirePageAccess pageId="marketing_clients"><MarketingClientFile /></RequirePageAccess>} />
-            <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><MarketingCampaigns /></div></RequirePageAccess>} />
-            <Route path="/m/campaigns/new" element={<RequirePageAccess pageId="marketing_ads"><div className="contents currency-letters"><MarketingNewCampaign /></div></RequirePageAccess>} />
-            <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><div className="contents currency-letters"><MarketingCampaign /></div></RequirePageAccess>} />
+            <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><MarketingCampaigns /></RequirePageAccess>} />
+            <Route path="/m/campaigns/new" element={<RequirePageAccess pageId="marketing_ads"><MarketingNewCampaign /></RequirePageAccess>} />
+            <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><MarketingCampaign /></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
             <Route path="/m/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
             <Route path="/m/ad-reviews" element={<Navigate to="/m/campaigns" replace />} />
-            <Route path="/m/connections" element={<RequirePageAccess pageId="marketing_connections"><div className="contents currency-letters"><MarketingConnectionsPage /></div></RequirePageAccess>} />
+            <Route path="/m/connections" element={<RequirePageAccess pageId="marketing_connections"><MarketingConnectionsPage /></RequirePageAccess>} />
             <Route path="/m/social" element={<RequirePageAccess pageId="marketing_accounts"><SocialAccounts /></RequirePageAccess>} />
-            <Route path="/m/publishing" element={<RequirePageAccess pageId="marketing_publishing"><div className="contents currency-letters"><OrganicPublishing /></div></RequirePageAccess>} />
+            <Route path="/m/publishing" element={<RequirePageAccess pageId="marketing_publishing"><OrganicPublishing /></RequirePageAccess>} />
             <Route path="/m/calendar" element={<RequirePageAccess pageId="marketing_calendar"><MarketingCalendar /></RequirePageAccess>} />
-            <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_post_results"><div className="contents currency-letters"><SocialResults /></div></RequirePageAccess>} />
+            <Route path="/m/social/results" element={<RequirePageAccess pageId="marketing_post_results"><SocialResults /></RequirePageAccess>} />
             <Route path="/m/library" element={<RequirePageAccess pageId="marketing_library"><MarketingAssetLibrary /></RequirePageAccess>} />
             <Route path="/m/organic" element={<Navigate to="/m/publishing" replace />} />
             <Route path="/m/content" element={<ContentTasks />} />

@@ -84,6 +84,12 @@ export class MetaDiscoveryError extends Error {
   }
 }
 
+/**
+ * A Page's linked Instagram account with its username (instagram_basic; Meta approved it on 19 December 2026). Before the
+ * approval only the id was read, and the account was named "Instagram business account <number>".
+ */
+export const INSTAGRAM_LINK_FIELDS = 'instagram_business_account{id,username}';
+
 /** The discovery step a Graph path stands for (the address itself is never logged). */
 export function metaDiscoveryStep(path: string, fields: string | null = null): string {
   if (path === 'me') return fields === 'client_business_id' ? 'client_business_id' : 'me';
@@ -91,7 +97,7 @@ export function metaDiscoveryStep(path: string, fields: string | null = null): s
   if (path === 'me/accounts') return 'pages';
   const edge = path.match(/^\d+\/(owned_ad_accounts|client_ad_accounts)$/);
   if (edge) return edge[1]!;
-  if (/^\d+$/.test(path)) return fields === 'instagram_business_account' ? 'instagram_link' : 'business';
+  if (/^\d+$/.test(path)) return fields === INSTAGRAM_LINK_FIELDS ? 'instagram_link' : 'business';
   return 'other';
 }
 
@@ -181,7 +187,7 @@ export function permitsMetaDiscovery(
   const versionPattern = metaAds.graphVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (url.pathname === `${prefix}/me/accounts`) return url.search === '';
   const node = new RegExp(`^/${versionPattern}/\\d+$`).test(url.pathname);
-  if (node && exactQuery(url, { fields: 'instagram_business_account' })) return true;
+  if (node && exactQuery(url, { fields: INSTAGRAM_LINK_FIELDS })) return true;
   // Portfolio and ad-account reads (meta.md §3.1) open only with the picker's own switch.
   if (!metaAdAccountPickerEnabled(capability)) return false;
   if (url.pathname === `${prefix}/me`) return exactQuery(url, { fields: 'client_business_id' });
@@ -295,11 +301,14 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
     const tasks = Array.isArray(page.tasks) ? page.tasks.filter((task): task is string => typeof task === 'string') : [];
     const state = healthFor(missing, tasks);
     let instagramId: string | null = null;
+    let instagramUsername: string | null = null;
     let instagramCheckFailed = false;
     try {
-      const linked = record(await graphGet(token, pageId, 'instagram_business_account', options));
-      const linkedId = record(linked.instagram_business_account).id;
-      instagramId = typeof linkedId === 'string' && /^\d+$/.test(linkedId) ? linkedId : null;
+      const linked = record(await graphGet(token, pageId, INSTAGRAM_LINK_FIELDS, options));
+      const account = record(linked.instagram_business_account);
+      instagramId = typeof account.id === 'string' && /^\d+$/.test(account.id) ? account.id : null;
+      // Instagram usernames are letters, figures, dots and underscores, at most 30.
+      instagramUsername = typeof account.username === 'string' && /^[A-Za-z0-9._]{1,30}$/.test(account.username) ? account.username : null;
     } catch (error) {
       logMetaDiscoveryFailure('Instagram link read', error);
       instagramCheckFailed = true;
@@ -318,7 +327,7 @@ export async function discoverMetaAccounts(token: string, options: MetaDiscovery
     });
     if (instagramId) {
       accounts.push({
-        kind: 'ig_account', externalId: instagramId, displayName: `Instagram business account ${instagramId}`,
+        kind: 'ig_account', externalId: instagramId, displayName: instagramUsername ?? `Instagram business account ${instagramId}`,
         scopes: granted, token: pageToken, expiresAt: options.expiresAt ?? null, parent: pageId,
         health: state.health, healthDetail: state.details.length ? state.details.join(' ') : null,
       });

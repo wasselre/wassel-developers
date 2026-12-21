@@ -46,8 +46,12 @@ export async function runPausedDraft(campaignId: string, action: 'status' | 'cre
   try {
     const matches = await client.findDraft(row.snapshot.name);
     const expected = pausedCampaignPayload(row.snapshot);
-    if (matches.length !== 1 || (row.provider_id && matches[0]!.id !== row.provider_id)
-      || matches[0]!.account_id !== metaAds.adAccountId || matches[0]!.objective !== expected.objective || matches[0]!.status !== 'PAUSED') {
+    const same = matches.length === 1 && (!row.provider_id || matches[0]!.id === row.provider_id)
+      && matches[0]!.account_id === metaAds.adAccountId && matches[0]!.objective === expected.objective;
+    // A campaign already confirmed as created paused stays confirmed when someone has since turned it on at Meta:
+    // a running campaign is not an unknown outcome (its unfinished ad sets and ads are still made paused).
+    if (same && row.status === 'created' && row.provider_id && matches[0]!.status === 'ACTIVE') return present(campaignId, row);
+    if (!same || matches[0]!.status !== 'PAUSED') {
       row = await store.transition('uncertain', { attempt_token: row.attempt_token, reason: 'paused_campaign_not_confirmed' });
     } else row = await store.transition('complete', { attempt_token: row.attempt_token, provider_id: matches[0]!.id, provider_status: 'PAUSED' });
   } catch {

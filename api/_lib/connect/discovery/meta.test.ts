@@ -31,14 +31,15 @@ const page = {
   tasks: ['ANALYZE', 'ADVERTISE', 'MODERATE', 'CREATE_CONTENT'],
 };
 
-function fakeDiscovery(linked = true) {
+function fakeDiscovery(linked = true, username: unknown = 'documented.page') {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     if (url.pathname === `/${metaAds.graphVersion}/me/accounts`) {
       return Response.json({ data: [page] });
     }
-    if (url.pathname === `/${metaAds.graphVersion}/${pageId}` && url.searchParams.get('fields') === 'instagram_business_account') {
-      return Response.json(linked ? { instagram_business_account: { id: instagramId }, id: pageId } : { id: pageId });
+    if (url.pathname === `/${metaAds.graphVersion}/${pageId}` && url.searchParams.get('fields') === 'instagram_business_account{id,username}') {
+      const account = username === null ? { id: instagramId } : { id: instagramId, username };
+      return Response.json(linked ? { instagram_business_account: account, id: pageId } : { id: pageId });
     }
     throw new Error('Unexpected fake Graph path');
   });
@@ -63,11 +64,19 @@ describe('Meta account discovery', () => {
     const accounts = await discoverMetaAccounts('user-token', { fetch: fetcher, grantedScopes: [...META_REQUIRED_SCOPES], expiresAt: null });
     expect(accounts).toEqual([
       expect.objectContaining({ kind: 'page', externalId: pageId, token: 'page_access_token', health: 'connected', parent: null }),
-      expect.objectContaining({ kind: 'ig_account', externalId: instagramId, token: 'page_access_token', health: 'connected', parent: pageId }),
+      expect.objectContaining({ kind: 'ig_account', externalId: instagramId, displayName: 'documented.page', token: 'page_access_token', health: 'connected', parent: pageId }),
     ]);
     expect(vi.mocked(fetcher)).toHaveBeenCalledTimes(2);
     for (const call of vi.mocked(fetcher).mock.calls) {
       expect(call[1]).toMatchObject({ method: 'GET', redirect: 'manual', headers: { Authorization: 'Bearer user-token' } });
+    }
+  });
+
+  it('names the Instagram account by its number when Meta gives no usable username', async () => {
+    // null: Meta sends no username at all.
+    for (const username of [null, '','has space', 'a'.repeat(31), 42]) {
+      const accounts = await discoverMetaAccounts('user-token', { fetch: fakeDiscovery(true, username) });
+      expect(accounts[1]).toMatchObject({ kind: 'ig_account', externalId: instagramId, displayName: `Instagram business account ${instagramId}` });
     }
   });
 
@@ -181,7 +190,9 @@ describe('Meta account discovery', () => {
     socialConnectCapability.connectEnabled = true;
     socialConnectCapability.platforms.meta.enabled = true;
     expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/me/accounts`), 'GET')).toBe(true);
-    expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${pageId}?fields=instagram_business_account`), 'GET')).toBe(true);
+    expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${pageId}?fields=instagram_business_account{id,username}`), 'GET')).toBe(true);
+    expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${pageId}?fields=instagram_business_account`), 'GET')).toBe(false);
+    expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${pageId}?fields=instagram_business_account{id,username,followers_count}`), 'GET')).toBe(false);
     expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}x/me/accounts`), 'GET')).toBe(false);
     expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/me/accounts?fields=instagram_business_account`), 'GET')).toBe(false);
     expect(permitsMetaDiscovery(new URL(`https://graph.facebook.com/${metaAds.graphVersion}/${pageId}?fields=id`), 'GET')).toBe(false);

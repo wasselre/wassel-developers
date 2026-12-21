@@ -250,19 +250,18 @@ describe('What the ad steps say about pausing', () => {
     expect(textOf(tree.root)).not.toMatch(/remain paused|Unfinished ads/);
   });
 
-  it('says to pause a running campaign before its steps are retried, and only then', async () => {
-    const paused = 'Some ad steps are not finished. Retry or recheck them here; the plan is read-only.';
-    const first = 'Some ad steps are not finished. Pause the campaign first, then retry or recheck them here; the plan is read-only.';
-    const on = await render(rejectedAd(), { linked: true, running: true });
-    expect(textOf(on.tree.root)).toContain(first);
-    expect(buttons(on.tree)).toContain('Retry');
-    act(() => on.tree.unmount());
+  it('never asks to pause a running campaign before its unfinished steps are retried', async () => {
+    const line = 'Some ad steps are not finished. Retry or recheck them here; the plan is read-only.';
+    for (const running of [true, false]) {
+      const shown = await render(rejectedAd(), { linked: true, running });
+      expect(textOf(shown.tree.root)).toContain(line);
+      expect(textOf(shown.tree.root)).not.toContain('Pause the campaign first');
+      expect(buttons(shown.tree)).toContain('Retry');
+      act(() => shown.tree.unmount());
+    }
     const arabic = await render(rejectedAd(), { linked: true, running: true, ar: true });
-    expect(textOf(arabic.tree.root)).toContain('أوقف الحملة أولاً، ثم أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.');
-    act(() => arabic.tree.unmount());
-    const off = await render(rejectedAd(), { linked: true });
-    expect(textOf(off.tree.root)).toContain(paused);
-    expect(textOf(off.tree.root)).not.toContain('Pause the campaign first');
+    expect(textOf(arabic.tree.root)).toContain('بعض خطوات الإعلانات لم تكتمل. أعد المحاولة أو أعد الفحص هنا؛ الخطة للقراءة فقط.');
+    expect(textOf(arabic.tree.root)).not.toContain('أوقف الحملة أولاً');
   });
 
   it('keeps Meta’s reviewed words, with the budget as the page writes money, while nothing runs', async () => {

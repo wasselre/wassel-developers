@@ -108,7 +108,7 @@ describe('Meta business portfolios and ad accounts (B7)', () => {
     expect(metaDiscoveryStep('me/businesses', 'id,name')).toBe('businesses');
     expect(metaDiscoveryStep('me/accounts')).toBe('pages');
     expect(metaDiscoveryStep(`${CLIENT_BUSINESS}`, 'id,name')).toBe('business');
-    expect(metaDiscoveryStep('134895793791914', 'instagram_business_account')).toBe('instagram_link');
+    expect(metaDiscoveryStep('134895793791914', 'instagram_business_account{id,username}')).toBe('instagram_link');
     expect(metaDiscoveryStep(`${CLIENT_BUSINESS}/owned_ad_accounts`, META_AD_ACCOUNT_FIELDS)).toBe('owned_ad_accounts');
     expect(metaDiscoveryStep(`${CLIENT_BUSINESS}/client_ad_accounts`, META_AD_ACCOUNT_FIELDS)).toBe('client_ad_accounts');
   });

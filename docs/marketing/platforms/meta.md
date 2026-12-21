@@ -203,9 +203,11 @@ GET /<V>/me/accounts          (or /{user-id}/accounts)   with the user access to
 
 **Page → Instagram account:**
 ```
-GET /<V>/{page-id}?fields=instagram_business_account
-→ { "instagram_business_account": { "id": "17841405822304914" }, "id": "134895793791914" }
+GET /<V>/{page-id}?fields=instagram_business_account{id,username}
+→ { "instagram_business_account": { "id": "17841405822304914", "username": "documented.page" }, "id": "134895793791914" }
 ```
+- Since Meta's approval of 19 December 2026 the app reads the linked account's `username` in the same call (Graph field expansion,
+  `instagram_basic`) and names the account by it. Without a usable username it keeps "Instagram business account <id>". Not yet seen live.
 - `instagram_business_account` is the IG account linked to the Page during the Instagram business conversion flow.
 - `connected_instagram_account` is the IG account connected via Page settings.
 - Reading `instagram_business_account` "requires a User access token from a User who is able to perform appropriate tasks on the Page."

@@ -87,6 +87,21 @@ describe('paused Meta campaign capability', () => {
     if (value === 'wrong_objective') f.remote.objective = 'OUTCOME_TRAFFIC';
     expect((await runPausedDraft(campaignId, 'create', f.store, f.client)).state).toBe('uncertain');
   });
+  it('keeps a confirmed campaign confirmed once someone turns it on at Meta, and only that one', async () => {
+    const f = fixture();
+    expect((await runPausedDraft(campaignId, 'create', f.store, f.client)).state).toBe('created');
+    f.remote.status = 'ACTIVE';
+    const running = await runPausedDraft(campaignId, 'recheck', f.store, f.client);
+    expect(running).toMatchObject({ state: 'created', metaId: f.remote.id });
+    expect(f.transition).not.toHaveBeenCalledWith('uncertain', expect.anything());
+    // Gone, archived, or another campaign under the same name: still an unknown outcome.
+    for (const change of [{ status: 'ARCHIVED' }, { status: 'ACTIVE', id: '999' }, { status: 'ACTIVE', account_id: 'other' }]) {
+      const g = fixture();
+      expect((await runPausedDraft(campaignId, 'create', g.store, g.client)).state).toBe('created');
+      Object.assign(g.remote, change);
+      expect((await runPausedDraft(campaignId, 'recheck', g.store, g.client)).state).toBe('uncertain');
+    }
+  });
   it('records definite provider rejection separately from unknown outcomes', async () => {
     const f = fixture(); f.client.createPausedCampaign.mockRejectedValueOnce(new MetaApiError('secret-value',100,null,null,null,400,{}));
     expect((await runPausedDraft(campaignId, 'create', f.store, f.client)).state).toBe('rejected');

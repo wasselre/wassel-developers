@@ -71,6 +71,6 @@ export async function workflowService(db:SupabaseClient,id:string,action:'status
   const store:WorkflowStore={read,claim:async(key,retry)=>{const r=await rpc('claim',{key,retry});return {receipt:rowReceipt(r),claimed:r.claimed===true};},
     finish:async(key,token,state,providerId,evidence,reason)=>{await rpc('finish',{key,token,state,...(providerId?{provider_id:providerId}:{}),...(evidence?{evidence}:{}),...(reason?{reason}: {})});}};
   if(typeof payload.key!=='string'||payload.key.length>200||typeof payload.retry!=='boolean')throw new AuthError(400,'Choose a saved workflow step.');
-  const parent=await campaignRequest(db,id,'recheck');if(parent.state!=='created')throw new AuthError(409,'The parent campaign is no longer confirmed PAUSED.');
+  const parent=await campaignRequest(db,id,'recheck');if(parent.state!=='created')throw new AuthError(409,'The campaign could not be confirmed at Meta. Recheck the campaign first.');
   return publicWorkflowView(await runWorkflowStep(store,provider,payload.key,payload.retry,async(plan,step)=>{try{return await mediaUploadPayload(db,plan,step);}catch(e){throw new AuthError(400,e instanceof Error?e.message:'Approved media changed.');}}));
 }

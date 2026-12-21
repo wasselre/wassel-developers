@@ -535,23 +535,24 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
       </div>
 
       {showFilters && (
-        <div className="grid grid-cols-2 gap-2 pt-1 md:col-span-2">
-          {/* Never the browser's own list (Saad, 21 Dec 2026): up to 7 choices as chips, more open the search picker. */}
-          <div className="col-span-2">
+        <div className="grid grid-cols-1 items-start gap-2 pt-1 md:col-span-2 md:grid-cols-3">
+          {/* Never the browser's own list (Saad, 21 Dec 2026): up to 7 choices as chips, more open the search picker.
+              Side by side on a computer, one under the other on a phone. */}
+          <div className="min-w-0">
             <SelectField label={L('المدينة', 'City')} value={city} onChange={(next) => { setCity(next); setDistrict(''); }}
               options={[{ value: '', label: L('كل المدن', 'All cities') }, ...cities.map((c) => ({ value: c, label: c }))]} />
           </div>
-          <div className="col-span-2">
+          <div className="min-w-0">
             <SelectField label={L('الحي', 'District')} value={district} onChange={setDistrict}
               options={[{ value: '', label: L('كل الأحياء', 'All districts') }, ...districts.map((d) => ({ value: d, label: d }))]} />
           </div>
-          <div className="col-span-2">
+          <div className="min-w-0">
             <SelectField label={L('نوع الوحدة', 'Unit type')} value={unitType} onChange={setUnitType}
               options={[{ value: '', label: L('كل أنواع الوحدات', 'All unit types') },
                 ...(unitTypeField?.options ?? []).map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }))]} />
           </div>
           {priceBounds && priceBounds.max > priceBounds.min ? (
-            <div className="col-span-2 px-1 pt-1">
+            <div className="px-1 pt-1 md:col-span-3">
               <DualRangeSlider
                 className="riyal-label w-full"
                 isAr={isAr}
@@ -569,7 +570,7 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
               />
             </div>
           ) : null}
-          <label className="col-span-2 flex items-center gap-2 px-1 text-sm text-charcoal/70">
+          <label className="flex items-center gap-2 px-1 text-sm text-charcoal/70 md:col-span-3">
             <input
               type="checkbox"
               checked={availableOnly}

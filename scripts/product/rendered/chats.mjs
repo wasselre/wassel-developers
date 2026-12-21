@@ -1480,6 +1480,8 @@ async function checkMainProject(page, origin, width, lang) {
     } else faults.push(`${place}: no other project to choose`);
     await page.keyboard.press('Escape').catch(() => {});
   }
+  // The panel remembers its view: put it back on Status, where the later checks expect it.
+  if (places.includes('previous')) await page.getByRole('tab', { name: ar ? 'الحالة' : 'Status' }).first().click().catch(() => {});
   if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
   console.log(`ok ${label}: ${places.join(' + ')}: our search picker, opens whole on the screen with a search box, the save is said under the box`);
 }

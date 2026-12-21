@@ -1,0 +1,20 @@
+/* The main project picker (Saad's drop-down list, 21 Dec 2026): the shared SearchPicker with its label above, and the
+   save's result written under the box (P5.1 for 2 seconds; a waiting or failed save stays). */
+.main-project-interest.app-project-interest {
+  display: grid;
+  gap: var(--standard-space-4);
+  width: min(100%, 320px);
+  margin: 0;
+}
+.main-project-interest__status {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+  min-height: 0;
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+.main-project-interest__status svg { width: 16px; height: 16px; color: var(--standard-success); }
+.main-project-interest small { font-size: var(--standard-text-14); color: var(--standard-earth); }

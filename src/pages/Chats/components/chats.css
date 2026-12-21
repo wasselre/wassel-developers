@@ -129,13 +129,11 @@
   border-bottom: 1px solid var(--standard-border-14); flex: none;
 }
 .chats-head__interest { font-size: var(--standard-text-14); color: var(--standard-shade); }
-.chats-head__interest select {
-  min-height: 40px; margin-inline: var(--standard-space-8); padding: 0 var(--standard-space-8);
-  border: 1px solid var(--standard-border-30); border-radius: var(--standard-radius-12); background: var(--standard-white);
-  font: inherit; color: var(--standard-shade);
-}
-.chats-head__interest--sheet label { display: block; font-weight: var(--standard-weight-bold); }
-.chats-head__interest--sheet select { width: 100%; min-height: 48px; margin: var(--standard-space-8) 0; }
+/* The main project is the shared search picker (Saad, 21 Dec 2026: never the browser's own list). In the header it takes
+   up to 320 px; in the sheet and the Previous look the full width. */
+.chats-head__interest { min-width: 220px; flex: 0 1 320px; }
+.chats-head__interest--sheet { flex: none; width: 100%; }
+.chats-head__interest--sheet .main-project-interest.app-project-interest { width: 100%; margin-block: var(--standard-space-8); }
 
 .chats-prefs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--standard-space-4); }
 .chats-prefs--row {
@@ -559,9 +557,7 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 
 /* ── BW-W3A-1: a readable conversation on a laptop ─────────────────── */
 /* The preference chips and the main project share a row under the actions; on a computer it wraps (FCL-UI-3). */
-.chats-head__profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
-.chats-head__profile .chats-head__interest select { margin-inline-end: 0; }
-.chats-head__profile .chats-head__interest { white-space: nowrap; }
+.chats-head__profile { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--standard-space-8); min-width: 0; }
 @media (min-width: 768px) {
   /* The thread keeps at least 280 px of messages (+ its 12 px top padding and 2 px frame). The top section is never
      clipped (FCL-UI-1): when it does not fit beside that, the whole conversation scrolls. */
@@ -610,12 +606,6 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 .chats-open-tasks__type { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 .chats-open-tasks__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); font-size: var(--standard-text-14); color: var(--standard-earth); }
 
-/* The main project picker keeps the standard's sizes where the Sales look (sales.css .app-project-interest, 12 px) is
-   also loaded, as in Sales › WhatsApp. */
-.chats-head__interest .app-project-interest { margin: 0; gap: var(--standard-space-8); }
-.chats-head__interest .app-project-interest label { font-size: var(--standard-text-14); }
-.chats-head__interest .app-project-interest select { font-size: var(--standard-text-14); }
-.chats-head__interest .app-project-interest small { font-size: var(--standard-text-14); color: var(--standard-earth); }
 
 /* DC-UI-1: while a conversation is open the app's alerts (ui/Toast.tsx, fixed at the bottom) move to the top, under
    the bars, so none ever sits over the message box; on a phone they keep inside the screen. */

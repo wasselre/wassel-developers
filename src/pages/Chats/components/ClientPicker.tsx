@@ -3,6 +3,7 @@ import CollectionPager from '@/components/ui/CollectionPager';
 import { useMemo, useState } from 'react';
 import { Search, User } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { collectViewFields, type ExpandedField } from '@/lib/sectionMirrorExpand';
 import {
@@ -149,21 +150,25 @@ export default function ClientPicker({ onPick }: { onPick: (client: PickedClient
     <div className="space-y-2">
       {/* Scope selector + query — same pairing as the table view search. */}
       <div className="flex items-center gap-2">
-        <select
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-          className="form-input text-sm w-auto max-w-40 shrink-0"
-          title={isAr ? 'نطاق البحث' : 'Search scope'}
-          aria-label={isAr ? 'نطاق البحث' : 'Search scope'}
-        >
-          <option value="all">{isAr ? 'كل الحقول' : 'All fields'}</option>
-          {expandedFields.map((ef) => (
-            <option key={ef.id} value={ef.id}>
-              {(isAr ? ef.field.label_ar : ef.field.label_en) +
-                (ef.kind === 'mirrored' ? (isAr ? ' (مرآة)' : ' (mirror)') : '')}
-            </option>
-          ))}
-        </select>
+        {/* Never the browser's own list (Saad, 21 Dec 2026): the shared search picker, its label for screen readers only
+            beside the search box. */}
+        <div className="w-44 shrink-0">
+          <SearchPicker
+            label={isAr ? 'نطاق البحث' : 'Search scope'}
+            hideLabel
+            noRecent
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'all', label: isAr ? 'كل الحقول' : 'All fields' },
+              ...expandedFields.map((ef) => ({
+                value: ef.id,
+                label: (isAr ? ef.field.label_ar : ef.field.label_en) +
+                  (ef.kind === 'mirrored' ? (isAr ? ' (مرآة)' : ' (mirror)') : ''),
+              })),
+            ]}
+          />
+        </div>
         <div className="relative flex-1 min-w-0">
           <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
           <input

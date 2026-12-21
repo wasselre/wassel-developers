@@ -14,6 +14,7 @@ import {
 } from '@/lib/projects/projectView';
 import ProjectCard, { type ProjectCardFacts, type ProjectCardSend } from '@/components/projects/ProjectCard';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { SelectField } from '@/components/ui/standard/SelectField';
 import SendProjectPanel from '@/pages/Followups/components/SendProjectPanel';
 import { followupPreviewApis } from '@/pages/Followups/lib/previewApis';
 import { projectSendApi, type SendContext } from '@/lib/projectSend/client';
@@ -468,7 +469,6 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
   const narrow = useNarrowScreen();
   const chooseInBar = narrow && !!pick?.withUnits && pickedUnitIds.length > 0;
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
-  const selectCls = 'form-input text-sm py-1.5';
   const clientMessage = lastFromClient?.body?.trim() || lastFromClient?.media_caption?.trim();
 
   // Search, list or map, and the filters: in the title's own row on a computer, so the map keeps the height.
@@ -536,20 +536,20 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
 
       {showFilters && (
         <div className="grid grid-cols-2 gap-2 pt-1 md:col-span-2">
-          <select className={selectCls} value={city} onChange={(e) => { setCity(e.target.value); setDistrict(''); }}>
-            <option value="">{L('كل المدن', 'All cities')}</option>
-            {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <select className={selectCls} value={district} onChange={(e) => setDistrict(e.target.value)}>
-            <option value="">{L('كل الأحياء', 'All districts')}</option>
-            {districts.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <select className={`${selectCls} col-span-2`} value={unitType} onChange={(e) => setUnitType(e.target.value)}>
-            <option value="">{L('كل أنواع الوحدات', 'All unit types')}</option>
-            {(unitTypeField?.options ?? []).map((o) => (
-              <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-            ))}
-          </select>
+          {/* Never the browser's own list (Saad, 21 Dec 2026): up to 7 choices as chips, more open the search picker. */}
+          <div className="col-span-2">
+            <SelectField label={L('المدينة', 'City')} value={city} onChange={(next) => { setCity(next); setDistrict(''); }}
+              options={[{ value: '', label: L('كل المدن', 'All cities') }, ...cities.map((c) => ({ value: c, label: c }))]} />
+          </div>
+          <div className="col-span-2">
+            <SelectField label={L('الحي', 'District')} value={district} onChange={setDistrict}
+              options={[{ value: '', label: L('كل الأحياء', 'All districts') }, ...districts.map((d) => ({ value: d, label: d }))]} />
+          </div>
+          <div className="col-span-2">
+            <SelectField label={L('نوع الوحدة', 'Unit type')} value={unitType} onChange={setUnitType}
+              options={[{ value: '', label: L('كل أنواع الوحدات', 'All unit types') },
+                ...(unitTypeField?.options ?? []).map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }))]} />
+          </div>
           {priceBounds && priceBounds.max > priceBounds.min ? (
             <div className="col-span-2 px-1 pt-1">
               <DualRangeSlider

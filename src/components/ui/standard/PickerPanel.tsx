@@ -16,6 +16,18 @@ import { Overlay, OverlayLayerParent, useOverlayContext, useOverlayLayer, type O
 import { useNarrowScreen } from './responsive';
 import './Pickers.css';
 
+/** Whether an ancestor that scrolls or clips cuts the open card off at its left or right edge. */
+function clippedSideways(panel: HTMLElement, container: HTMLElement | null) {
+  const card = panel.getBoundingClientRect();
+  for (let node = container?.parentElement ?? null; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+    const edge = node.getBoundingClientRect();
+    if (card.left < edge.left - 1 || card.right > edge.right + 1) return true;
+  }
+  return false;
+}
+
 export interface PickerTriggerProps {
   label: string;
   value: string;
@@ -142,7 +154,7 @@ export function PickerPanel({
     // A picker inside another picker's panel (the building picker in a unit's short form) is drawn fixed too: the
     // outer panel's scrolling body would otherwise cut it off and its header cover it (RV6-2).
     const nested = Boolean(containerRef.current?.parentElement?.closest('.standard-picker-panel'));
-    const fixed = insideOverlay || nested;
+    let fixed = insideOverlay || nested;
     const position = () => {
       const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
       if (!trigger) return;
@@ -177,6 +189,14 @@ export function PickerPanel({
       const rect = panel.getBoundingClientRect();
       const shift = Math.max(margin - rect.left, Math.min(0, window.innerWidth - margin - rect.right));
       panel.style.insetInlineStart = `${getComputedStyle(panel).direction === 'rtl' ? -shift : shift}px`;
+      // A box in a narrow column that scrolls or clips (the chat's Previous look, 21 Dec 2026) would cut the card at
+      // the column's edge: the card is then drawn fixed to the screen, as inside a pop-up.
+      if (clippedSideways(panel, containerRef.current)) {
+        fixed = true;
+        window.addEventListener('scroll', position, true);
+        position();
+        return;
+      }
       if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
         panel.scrollIntoView({ block: 'nearest' });
       }

@@ -188,8 +188,7 @@ async function checkBasics(page, label, width, expectedMain) {
       return rect.width > 0 && element.scrollWidth > element.clientWidth + 1;
     }).map((element) => element.textContent.trim().slice(0, 40)));
   if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
-  // Sales' MainProjectInterest (not this screen's file) still draws its own select; listed as later work.
-  if (await page.locator('select:not(.app-project-interest select), input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
     throw new Error(`${label}: a browser dropdown or date box is on the screen`);
   }
   if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
@@ -1430,6 +1429,61 @@ async function checkClientPanel(page, origin, width, lang) {
   console.log(`ok ${label}: no text one letter per line; five Stage labels apart; the switch full and centred; every filter whole inside the list with the chat open`);
 }
 
+// Saad, 21 Dec 2026: the client's main project is never the browser's own list. In the chat header and the Previous
+// look (computer) and in the actions sheet (phone) it is the shared search picker: it opens our card with a search box,
+// whole on the screen and not cut by its column, and a choice shows «Saved» under the box, not a toast.
+async function checkMainProject(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `chats-main-project-${width}-${lang}`;
+  const places = [];
+  await open(page, origin, width, `?open=client&assistant=off${ar ? '' : '&lang=en'}`);
+  await settle(page, label);
+  if (isPhone(width)) {
+    await page.getByRole('button', { name: ar ? 'إجراءات العميل والمشاريع' : 'Client & project actions' }).first().click();
+    places.push('sheet');
+  } else {
+    const fold = page.locator('.chats-head__toggle[aria-expanded="false"]').first();
+    if (await fold.count()) await fold.click();
+    places.push('header', 'previous');
+  }
+  const faults = [];
+  for (const place of places) {
+    if (place === 'previous') {
+      await page.getByRole('tab', { name: ar ? 'الشكل السابق' : 'Previous look' }).first().click();
+    }
+    const scope = place === 'header' ? '.chats-head__extra' : '.chats-head__interest--sheet';
+    if (await page.locator(`${scope} select`).count()) { faults.push(`${place}: the browser's own list`); continue; }
+    const trigger = page.locator(`${scope} .main-project-interest .standard-picker-trigger`).locator('visible=true').first();
+    if (!(await trigger.count())) { faults.push(`${place}: no main project picker`); continue; }
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    const panel = page.locator('.standard-search-picker__panel').locator('visible=true').first();
+    await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    if (!(await panel.count())) { faults.push(`${place}: the list did not open`); continue; }
+    const fit = await panel.evaluate((card) => {
+      const r = card.getBoundingClientRect();
+      const search = card.querySelector('input[role="combobox"]');
+      // Cut by a column: the card's own middle-left and middle-right points must be the card's, not something over it.
+      const y = Math.min(r.top + 40, window.innerHeight - 2);
+      const atEdge = (x) => card.contains(document.elementFromPoint(x, y));
+      return { inside: r.left >= -0.5 && r.right <= window.innerWidth + 0.5, edges: atEdge(r.left + 4) && atEdge(r.right - 4), search: Boolean(search) };
+    });
+    if (!fit.inside || !fit.edges) faults.push(`${place}: the open list is cut off (inside the screen ${fit.inside}, both edges shown ${fit.edges})`);
+    if (!fit.search) faults.push(`${place}: the open list has no search box`);
+    const other = page.locator('.standard-search-picker__option[aria-selected="false"]').locator('visible=true').first();
+    if (await other.count()) {
+      await other.click();
+      const status = page.locator(`${scope} .main-project-interest__status`).locator('visible=true').first();
+      const said = await status.innerText({ timeout: 3000 }).catch(() => '');
+      if (!/Saved|تم الحفظ|Saving|جارٍ الحفظ/.test(said)) faults.push(`${place}: a choice shows no save result under the box («${said}»)`);
+      if (await page.locator('.wassel-toasts').locator('visible=true').count()) faults.push(`${place}: the save shows as a toast`);
+    } else faults.push(`${place}: no other project to choose`);
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  if (faults.length) throw new Error(`${label}: ${faults.join('; ')}`);
+  console.log(`ok ${label}: ${places.join(' + ')}: our search picker, opens whole on the screen with a search box, the save is said under the box`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -1458,6 +1512,13 @@ async function main() {
     });
     await warmUp(page, server.origin);
     await appFontsLoaded(page, 'chats');
+    // The main project picker (CHATS_ONLY=project: only this, a quick before/after proof).
+    {
+      const failed = [];
+      for (const width of [PHONE_WIDTH, 1366]) for (const lang of ['ar', 'en']) await checkMainProject(page, server.origin, width, lang).catch((error) => failed.push(error.message));
+      if (failed.length) throw new Error(failed.join('\n'));
+      if (process.env.CHATS_ONLY === 'project') { console.log('Chats main project checks passed (CHATS_ONLY=project).'); return; }
+    }
     // The client panel and the filters with a chat open, at a laptop and at the 1568 px where Saad saw them broken.
     {
       const failed = [];

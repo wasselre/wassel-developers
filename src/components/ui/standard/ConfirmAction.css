@@ -35,6 +35,9 @@
   outline-offset: 2px;
 }
 
-.standard-confirm__action {
-  margin-top: var(--standard-space-16);
+/* On a computer the red button and «إلغاء» stand together at the end of the card's action row (Saad, 21 Dec 2026). */
+@media (min-width: 768px) {
+  .standard-overlay__surface:has(.standard-confirm__action) .standard-overlay__actions {
+    justify-content: flex-end;
+  }
 }

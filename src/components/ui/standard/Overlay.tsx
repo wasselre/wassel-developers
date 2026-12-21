@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
@@ -33,6 +34,9 @@ export interface OverlayAction {
    * several fields). Focus never starts on it, so Enter cannot run it at once.
    */
   tone?: 'main' | 'danger';
+  /** The main action only: a class and a ref for its button (ConfirmAction's red button, which takes focus back after a failure). */
+  className?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
 export interface OverlayProps {
@@ -203,6 +207,8 @@ function ActionButtons({ primary, secondary, fullWidth }: {
     <>
       {primary && (
         <Button
+          ref={primary.buttonRef}
+          className={primary.className}
           tone={primary.tone === 'danger' ? 'danger' : 'main'}
           fullWidth={fullWidth}
           data-overlay-initial-focus={(primary.initialFocus && primary.tone !== 'danger') || undefined}

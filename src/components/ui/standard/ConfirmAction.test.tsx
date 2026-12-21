@@ -6,8 +6,11 @@ import { Overlay } from './Overlay';
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
 }));
+// The red button is the pop-up's own main action (Saad, 21 Dec 2026): the stand-in draws it as the real one does.
 vi.mock('./Overlay', () => ({
-  Overlay: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Overlay: ({ children, primary }: { children: React.ReactNode; primary?: { label: string; className?: string; onClick: () => unknown } }) => (
+    <div>{children}{primary && <button className={primary.className} onClick={() => primary.onClick()}>{primary.label}</button>}</div>
+  ),
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -61,7 +64,8 @@ describe('ConfirmAction', () => {
     });
     const overlay = () => renderer!.root.findByType(Overlay);
     expect(overlay().props.secondary.initialFocus).toBe(true);
-    expect(overlay().props.primary).toBeUndefined();
+    expect(overlay().props.primary.tone).toBe('danger');
+    expect(overlay().props.primary.initialFocus).toBeUndefined();
     expect(renderer!.root.findByProps({ className: 'standard-confirm__action' }).props['data-overlay-initial-focus']).toBeUndefined();
     act(() => renderer!.unmount());
 

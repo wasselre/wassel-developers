@@ -15,7 +15,7 @@ import Teams from './TeamsSection';
 import Roles from './RolesSection';
 vi.mock('@/lib/access/client',()=>({loadWorkspaceConfig:vi.fn(),saveWorkspace:vi.fn()}));
 vi.mock('../components/SettingsSections',()=>({default:({sections}:{sections:Array<{id:string;render:()=>ReactNode}>})=><div>{sections.map(section=><div key={section.id}>{section.render()}</div>)}</div>}));
-vi.mock('@/components/ui/standard/Overlay',async original=>({...await original<typeof import('@/components/ui/standard/Overlay')>(),Overlay:({open,children}:{open:boolean;children:ReactNode})=>open?<div>{children}</div>:null}));
+vi.mock('@/components/ui/standard/Overlay',async original=>({...await original<typeof import('@/components/ui/standard/Overlay')>(),Overlay:({open,children,primary}:{open:boolean;children:ReactNode;primary?:{label:string;className?:string;onClick:()=>unknown}})=>open?<div>{children}{primary&&<button className={primary.className} onClick={()=>primary.onClick()}>{primary.label}</button>}</div>:null}));
 vi.mock('./roleLinks',()=>({useRoleLinks:()=>({follows:[],followed_by:[]}),FollowsLine:()=>null,FollowedByLine:()=>null}));
 vi.mock('./SchedulePanels',()=>({MemberSchedulePanel:()=>null,RoleSchedulePanel:()=>null}));
 vi.mock('./SalesRoutingPanels',()=>({MemberRoutingPanel:()=>null}));

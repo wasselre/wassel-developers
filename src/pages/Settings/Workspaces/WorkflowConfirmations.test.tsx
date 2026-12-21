@@ -12,7 +12,8 @@ const api = vi.hoisted(() => ({ load: vi.fn(), versions: vi.fn(), restore: vi.fn
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (s: { language: string }) => unknown) => selector({ language: 'en' }) }));
 vi.mock('@/components/ui/standard/Overlay', async (original) => ({
   ...await original<typeof import('@/components/ui/standard/Overlay')>(),
-  Overlay: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div>{children}</div> : null,
+  // The confirmation's red button is the pop-up's own main action: the stand-in draws it.
+  Overlay: ({ open, children, primary }: { open: boolean; children: ReactNode; primary?: { label: string; className?: string; onClick: () => unknown } }) => open ? <div>{children}{primary && <button className={primary.className} onClick={() => primary.onClick()}>{primary.label}</button>}</div> : null,
 }));
 vi.mock('./SalesProcessCanvas', () => ({ default: () => null }));
 vi.mock('./SalesJourneyPanels', async (original) => ({

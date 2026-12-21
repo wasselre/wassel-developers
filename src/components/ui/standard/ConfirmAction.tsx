@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button } from './Button';
 import { FailureBanner } from './FailureBanner';
 import { standardText, useStandardLanguage } from './language';
 import { Overlay } from './Overlay';
@@ -104,6 +103,24 @@ export function ConfirmAction({
       replace
       closeBlocked={busy}
       closeDisabledReason={busy ? text.running : undefined}
+      // The red button and «إلغاء» share the pop-up's own action row (Saad, 21 Dec 2026: the red one stretched across
+      // the card with «إلغاء» alone under it): side by side and sized to their words on a computer, stacked full width
+      // on a phone's sheet, as every other pop-up's buttons.
+      primary={{
+        label: actionLabel,
+        tone: 'danger',
+        className: 'standard-confirm__action',
+        buttonRef: actionButton,
+        busy,
+        disabledReason,
+        onClick: async () => {
+          try {
+            await confirm();
+          } catch {
+            return;
+          }
+        },
+      }}
       secondary={{
         label: text.cancel,
         onClick: requestClose,
@@ -135,23 +152,6 @@ export function ConfirmAction({
           />
         </div>
       )}
-      <Button
-        ref={actionButton}
-        tone="danger"
-        fullWidth
-        busy={busy}
-        disabledReason={disabledReason}
-        className="standard-confirm__action"
-        onClick={async () => {
-          try {
-            await confirm();
-          } catch {
-            return;
-          }
-        }}
-      >
-        {actionLabel}
-      </Button>
     </Overlay>
   );
 }

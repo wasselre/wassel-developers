@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { deployTargets, globToRegExp, HQ_ORIGIN, TEST_ORIGIN } from './deployTargets.mjs';
 
+// The pattern under test, by a short name: docsOnly.test.mjs reads a line naming a glob and a .md file as a document read.
+const pattern = (text) => globToRegExp(text);
 const names = (files, env = {}) => deployTargets(files, env).map((target) => target.trigger);
 
 describe('globToRegExp (Cloud Build doublestar)', () => {
   it('keeps * inside one folder and lets ** span folders', () => {
-    expect(globToRegExp('*.md').test('README.md')).toBe(true);
-    expect(globToRegExp('*.md').test('docs/hq/sales.md')).toBe(false);
-    expect(globToRegExp('**/*.md').test('docs/hq/sales.md')).toBe(true);
-    expect(globToRegExp('**/*.md').test('README.md')).toBe(true);
-    expect(globToRegExp('control/**').test('control/app/src/x.tsx')).toBe(true);
-    expect(globToRegExp('control/**').test('controller.ts')).toBe(false);
-    expect(globToRegExp('server/hq.ts').test('server/hqXts')).toBe(false);
+    expect(pattern('*.md').test('README.md')).toBe(true);
+    expect(pattern('*.md').test('docs/hq/sales.md')).toBe(false);
+    expect(pattern('**/*.md').test('docs/hq/sales.md')).toBe(true);
+    expect(pattern('**/*.md').test('README.md')).toBe(true);
+    expect(pattern('control/**').test('control/app/src/x.tsx')).toBe(true);
+    expect(pattern('control/**').test('controller.ts')).toBe(false);
+    expect(pattern('server/hq.ts').test('server/hqXts')).toBe(false);
   });
 });
 

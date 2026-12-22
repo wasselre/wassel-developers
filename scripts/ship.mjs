@@ -4,8 +4,9 @@
 //
 //   node scripts/ship.mjs            rebase, run the checks on GitHub on this exact commit (every check of verify.mjs
 //                                    --full, with the screen checks for the screens the diff edits) and the light local
-//                                    checks meanwhile, push that commit to main, wait for production
-//   node scripts/ship.mjs --no-wait  same, without waiting for production
+//                                    checks meanwhile, push that commit to main, wait for each deployment the push
+//                                    rebuilds (the test company app, HQ, both or none: scripts/ci/deployTargets.mjs)
+//   node scripts/ship.mjs --no-wait  same, without waiting for the deployments
 //   node scripts/ship.mjs --local    the checks on this computer (verify.mjs) instead; ship does this by itself, after
 //                                    a loud notice, while GitHub Actions refuses to run (billing or its spending limit)
 //   node scripts/ship.mjs --recheck  run GitHub's checks again on a commit whose earlier result failed (a result that
@@ -32,6 +33,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsOnlySince, reuseMessage } from './ci/docsOnly.mjs';
+import { deployTargets, TEST_ORIGIN } from './ci/deployTargets.mjs';
 import { CheckTimeout } from './ci/github.mjs';
 import { githubPassOf, nightlyWarning, REFUSED_WHY, sameFilesPassOf, startGitHubChecks } from './ci/githubChecks.mjs';
 import { checksInCloud, SHARED_LOCK } from './ci/switches.mjs';
@@ -41,8 +43,7 @@ import { context, run as session, samePath } from './session.mjs';
 // The two rendered checks GitHub runs when the diff reaches them; locally they can take most of an hour.
 export const LEFT_TO_CLOUD = ['design rendered', 'design screens'];
 
-/** The test company's address: main deploys only there (customers follow `release`, AGENTS.md product rule 8). */
-export const TEST_ORIGIN = 'https://test.app.wassel.re';
+export { TEST_ORIGIN };
 /**
  * The deployment to wait for: APP_ORIGIN when this shell names one, else the test company's. Without it a ship pushed to
  * main and stopped before waiting (pm-money 7 Dec, pm-buildings 14 Dec 2026; coordinator: every ship waits for TEST).
@@ -50,7 +51,6 @@ export const TEST_ORIGIN = 'https://test.app.wassel.re';
 export function productionOrigin(env = process.env) {
   return ((env.APP_ORIGIN ?? '').trim() || TEST_ORIGIN).replace(/\/+$/, '');
 }
-const PRODUCTION = productionOrigin();
 const WAIT_MINUTES = 15;
 const PUSH_ATTEMPTS = 3;
 
@@ -151,26 +151,27 @@ export function localPassed(stamp, head, { local }) {
   return local ? skipped.length === 0 : skipped.every((name) => LEFT_TO_CLOUD.includes(name));
 }
 
-async function waitForProduction(root, head) {
+/** Waits until one deployment serves this commit or a later one containing it; null after WAIT_MINUTES. */
+async function waitForDeployment(root, head, target) {
   const deadline = Date.now() + WAIT_MINUTES * 60_000;
   let last = '';
   let failure = 'no response yet';
   let lastLog = 0;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`${PRODUCTION}/api/version`, { cache: 'no-store', redirect: 'manual' });
+      const response = await fetch(target.url, { cache: 'no-store', redirect: 'manual' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const { sha } = await response.json();
-      if (sha === head.slice(0, 12)) return sha;
+      const sha = target.read(await response.json());
+      if (sha && head.startsWith(sha)) return sha;
       if (sha && sha !== 'unknown' && sha !== last) {
         last = sha;
-        // A later deployment that contains this commit also ships it.
+        // A later deployment that contains this commit also ships it (both report a short sha).
         if (ok(root, 'fetch', 'origin', 'main') && ok(root, 'merge-base', '--is-ancestor', head, sha)) return sha;
       }
     } catch (error) { failure = error.message; /* deployment switching or network blip; keep polling */ }
     if (Date.now() - lastLog > 60_000) {
       lastLog = Date.now();
-      console.log(`Waiting for production to serve ${head.slice(0, 12)} (now ${last || `unreachable: ${failure}`})...`);
+      console.log(`Waiting for ${target.name} to serve ${head.slice(0, 12)} (now ${last || `unreachable: ${failure}`})...`);
     }
     await sleep(10_000);
   }
@@ -204,10 +205,13 @@ async function main(args) {
   const before = git(root, 'rev-parse', 'HEAD');
   let passed;
   let same;
+  // The main commit the pushed one sits on: the push rebuilds what changed since it.
+  let pushedOn;
   for (let attempt = 1; ; attempt++) {
     head = sync(root);
     // The main commit this one sits on: what its checks compare it with (sync and rebase leave it on origin/main).
     const checkedOn = git(root, 'merge-base', 'origin/main', head);
+    pushedOn = checkedOn;
     if (!local && passed === undefined) passed = head === before ? null : await githubPassOf({ root, head: before });
     const reuse = !local && passed && passed.head !== head ? docsOnlySince({ root, checked: passed.head, head, main: git(root, 'rev-parse', 'origin/main'), knownBase: passed.base }) : null;
     if (local) {
@@ -262,13 +266,30 @@ async function main(args) {
   note(root, `Pushed ${head} to main via scripts/ship.mjs (${checked}; no migrations).`);
   if (args.includes('--no-wait')) return;
 
-  const served = await waitForProduction(root, head);
-  if (!served) {
-    note(root, `Production did not serve ${head.slice(0, 12)} within ${WAIT_MINUTES} min; inspect the Cloud Build build for this SHA.`);
-    throw new Stop(`Production did not serve ${head.slice(0, 12)} within ${WAIT_MINUTES} minutes. Inspect the Cloud Build build for this SHA (gcloud builds list --region=me-central2 --project=wassel-ksa-shared); a failed build leaves the previous version live.`);
+  // Each Cloud Build trigger rebuilds only for its own files; waiting for one that never starts would end in a false
+  // failure after WAIT_MINUTES.
+  const files = git(root, 'diff', '--name-only', '--no-renames', pushedOn, head).split('\n').filter(Boolean);
+  const targets = deployTargets(files);
+  if (!targets.length) {
+    note(root, `${head.slice(0, 12)} rebuilds no deployment (only files every build trigger skips); nothing to wait for.`);
+    console.log(`Nothing deploys: no build trigger starts for these files (${files.join(', ')}). Done.`);
+    return;
   }
-  note(root, `Production ${PRODUCTION} serves ${served}, which contains ${head.slice(0, 12)}.`);
-  console.log(`Live: ${PRODUCTION} serves ${served}. Check the changed feature, then mark the session complete.`);
+  console.log(`This push rebuilds ${targets.map((target) => `${target.name} (${target.trigger})`).join(' and ')}; waiting for ${targets.length > 1 ? 'both' : 'it'}.`);
+  const results = await Promise.all(targets.map(async (target) => ({ target, served: await waitForDeployment(root, head, target) })));
+  for (const { target, served } of results) {
+    if (served) {
+      note(root, `${target.origin} serves ${served}, which contains ${head.slice(0, 12)}.`);
+      console.log(`Live: ${target.origin} serves ${served}.`);
+    } else {
+      note(root, `${target.name} did not serve ${head.slice(0, 12)} within ${WAIT_MINUTES} min; inspect the Cloud Build build (${target.trigger}) for this SHA.`);
+    }
+  }
+  const missing = results.filter(({ served }) => !served);
+  if (missing.length) {
+    throw new Stop(`${missing.map(({ target }) => target.name).join(' and ')} did not serve ${head.slice(0, 12)} within ${WAIT_MINUTES} minutes. Inspect the Cloud Build build for this SHA (gcloud builds list --region=me-central2 --project=wassel-ksa-shared); a failed build leaves the previous version live.`);
+  }
+  console.log('Check the changed feature, then mark the session complete.');
 }
 
 if (process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url))) {

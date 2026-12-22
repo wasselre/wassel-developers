@@ -32,7 +32,7 @@ Google **Cloud Build** watches this repository through its GitHub app. A push to
 
 | Trigger | Starts when `main` changes in | Build file | Deploys |
 |---|---|---|---|
-| `test-app-main` | any file | `cloudbuild/app.yaml` | `test-app` (test.app) |
+| `test-app-main` | any file except documentation, tests, `control/**`, `.github/**`, the HQ and relay build files and `scripts/product/**`, `scripts/jobs/**`, `scripts/hq-dev/**` | `cloudbuild/app.yaml` | `test-app` (test.app) |
 | `hq-main` | `control/app/**`, `server/**` (hq, app, build, health), `cloudbuild/hq.*`, the HQ build scripts and bindings, `package*.json` | `cloudbuild/hq.yaml` | `hq` (HQ) |
 | `connect-relay-main` | `infra/connect-relay/**`, `server/relay.ts` and the shared server files, `cloudbuild/relay.*`, `package*.json` | `cloudbuild/relay.yaml` | `connect-relay` |
 | `website-live` (repo `wassel-website`) | branch `codex/jobs-public-20261117`, **then waits for an approval** in Cloud Build | `cloud-run/cloudbuild.yaml` | `website` |
@@ -278,8 +278,13 @@ $930 a month projected with the screen map); they moved to GitHub for that.
 `node scripts/ship.mjs` rebases, runs the checks, pushes that commit to main and waits for production to serve it. The
 checks run on GitHub on that exact commit, with the light local checks meanwhile (above); `--local` runs them on the
 computer (verify.mjs) instead, and ship does that by itself when GitHub refuses to run. When main moves during the
-checks, the rebased commit is checked again. It waits for the test company's address (`https://test.app.wassel.re`)
-unless `APP_ORIGIN` names another (since 14 Dec 2026; before, a ship without it pushed and stopped without waiting):
+checks, the rebased commit is checked again. It then waits for each deployment the push rebuilds, read from the
+trigger file lists above (`scripts/ci/deployTargets.mjs`): the test company's address (`https://test.app.wassel.re`,
+or `APP_ORIGIN` when set), HQ (`https://hq.wassel.re`, or `HQ_ORIGIN`), both, or none when no trigger starts. Since
+22 Dec 2026; before, it always waited for the test company, so an HQ-only ship waited 15 minutes for a build that never
+started and then reported a failure. Keep `deployTargets.mjs` in step when a trigger's file list changes.
+
+To ship:
 
 ```sh
 node scripts/ship.mjs

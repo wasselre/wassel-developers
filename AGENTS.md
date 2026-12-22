@@ -12,6 +12,8 @@ Everyone who works on this repository, on any computer, follows three tracked do
 
 Where older text in this file or another document differs, these win.
 
+Wassel's own logo, app icon, triangle pattern, slogans and how it describes itself: [docs/brand.md](docs/brand.md) (owner, 22 Dec 2026). On the app's screens the design standard wins, and a client company's own brand is never touched.
+
 ## Required design standard — all future UI work (owner instruction, 2026-11-19)
 
 Read this entire file, `README.md`, and `docs/session-process.md` before working; the capability table makes this file longer than some agents' automatic instruction-loading limits.

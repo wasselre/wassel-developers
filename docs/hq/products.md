@@ -1,0 +1,92 @@
+# HQ products
+
+Owner decisions, 2026-12-23. One place in HQ to run the development of every product and talk about it, instead of
+email. It replaces the Goals page, New asks, the daily update form and development tickets as a place of work
+(`goals.md` is the record of the earlier page). Client support tickets stay and can start a goal.
+
+## The pages
+
+| Page | Address | What it answers |
+| --- | --- | --- |
+| My turn | `#/turn` (first page) | who needs my answer (Reply), what I build next (Do), what I must try or agree (Check) |
+| Products | `#/products`, `#/product/<id>` | what we want, where it stands now, the plan, what a client can be told today, its goals |
+| Goal | `#/goal/<id>` | its step, one responsible person, the plan, "Done when", the builder's checklist |
+| Discussion | `#/discussion/<id>` | the only place people talk; the plan opens beside it and chosen lines are commented on |
+| Plan or document | `#/doc/<id>` | the text, its versions, what changed between two of them, who agreed |
+| Dashboard | `#/dashboard` | goals live of the total, product by step, what holds most back; no counts per person |
+| + (every page) | | the quick actions, linked to any product or goal without opening it |
+
+Products have parts, two levels only. A part's product manager and technical lead are its product's unless set.
+
+## Rules the database keeps
+
+All in `control/supabase/migrations/20261223200000_hq_products.sql`, `control_private.hq_pr_run(actor, via, op, args)`.
+
+- **Steps:** Wanted, Planning, Building, On TEST, Live. Building needs a product, a responsible person, an agreed plan
+  and at least one "Done when" line. Live needs every line to work, and a lead marks it. Late, stuck and postponed are
+  separate from the step.
+- **Who checks:** each line is a business need (product manager), technical (technical lead), or the owner's (money,
+  prices, permissions, company access), or a named person. Whoever builds the goal never checks it. A line left with
+  nobody can take an independent Claude review, with its report. A failed line returns to the builder alone.
+- **Plans:** one current version. A change is proposed with its reason, and both leads agree. Writing it counts as the
+  writer's own agreement.
+- **"Now":** at most eight lines that replace the old text. Anyone but the responsible person, and Claude, saves a draft.
+- **Discussions:** a comment keeps the words and version it was written on. Whoever is asked stays "waited on" until
+  they answer or press Seen.
+- **Waiting:** goals and products wait on each other or on an outside party, never in a circle.
+- **Secrets:** text that looks like a key or password is refused.
+
+## Who may do what
+
+Keys, set per person in Users: `hq.products.view`, `.discuss`, `.plan`, `.build`, `.check`, `.dashboard`, `.manage`. The
+migration gives all but `manage` to whoever has `hq.dev.use` or `fleet.release`, and `manage` to active holders of
+`fleet.release` (the owner).
+
+## Claude
+
+Every action has a tool on the person's own `hq-dev` connection (My account → Claude connection), under the same keys:
+`control/supabase/functions/hq-dev/products.mjs`. HQ records it as "via Claude". Claude shows the text and waits for a
+yes before it sends, agrees, decides or deletes. Adding people and changing roles stay in HQ.
+
+## What happens to what was there
+
+- Goals keep their history; done ones are Live. They have no product until a lead gives them one.
+- An ask still waiting becomes an idea in a discussion. The old goals and asks calls only read.
+- An open development ticket becomes a goal; the note stays on the Wassel map, and a new note there makes a goal.
+
+## Notices
+
+The phone gets four things: you were mentioned, your answer or decision is needed, something is ready to check, and what
+you waited for finished or was postponed. The rest is in one morning summary. Email goes out only when the phone is off
+or a notice stays unopened for a day, and an answer to that email lands in the discussion. Quiet hours hold everything.
+
+HQ is a page added to the Home Screen from Safari (iOS 16.4 or later), named "Wassel HQ", with its own icon:
+`control/app/public` (`hq.webmanifest`, `hq-sw.js`, `hq/`). The service worker shows notices only; it stores no data.
+
+### Switching them on (all off until every part is set)
+
+1. Deploy `control/supabase/functions/hq-notify` with the other Control functions, JWT check off (the clock proves itself
+   with a secret, an incoming email with its signature).
+2. Its environment: `HQ_NOTIFY_ENABLED=true`, `HQ_ORIGIN`, `HQ_PUSH_PRIVATE_KEY`, `HQ_PUSH_SUBJECT`, and for email
+   `RESEND_API_KEY`, `HQ_NOTIFY_FROM`, `HQ_NOTIFY_REPLY_DOMAIN`, `HQ_NOTIFY_INBOUND_SECRET`.
+3. `control_settings`: `hq_push_public_key` (the public half of the push key) and `hq_notify` = `on`. Control's vault:
+   `control_origin` and `hq_notify_secret`. The database clock `hq-notify` then posts only when something may be due.
+4. For answers by email: receiving on for the reply domain at the mail provider, and its webhook to `/hq-notify/inbound`.
+
+Built to the published web push and mail provider documents. Not yet seen working with a real phone or mailbox.
+
+## Release order
+
+1. The control migration. Until it is in, HQ's product pages fail and the old pages would still work.
+2. The functions `hq-dev` and `hq-notify`.
+3. HQ itself. Releasing the migration without HQ leaves the old Goals page read-only, so do the three together.
+
+Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page stays read-only until
+`control_private.hq_goals_entry` is restored by a new migration. No goal, ask or ticket is deleted by this one.
+
+## Checks
+
+```bash
+npx vitest run control/test/hq-products.test.mjs control/test/hq-products-view.test.tsx control/test/hq-notify.test.mjs control/test/hq-dev-connector.test.mjs
+node scripts/product/rendered/hq-products.mjs
+```

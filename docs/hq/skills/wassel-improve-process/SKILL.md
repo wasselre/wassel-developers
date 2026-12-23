@@ -200,9 +200,10 @@ it). Muhammad agrees the refined flow: move it to `building`.
    standalone HTML file: `upload_file` (`ownerKind: "ticket"`, role `mockup`), then `save_ticket` with `id` and
    `mockupFile`. When you change a ticket with `save_ticket`, send `targets` only if you mean to: targets that include
    a station (`{kind: "station", id}`) replace the ticket's station links; without stations they leave them.
-3. Order: `reorder_tickets` (`workspace`, `ids` top first) only in the order Muhammad gives.
-4. Saad builds; Muhammad moves a ticket to done after checking it on TEST. You can follow with `list_tickets`,
-   `get_ticket` and the station's tickets in `get_flow`, and comment with `comment_ticket` when asked.
+3. HQ makes a goal from each new ticket (`get_ticket_goals`, `ticketId`). The ticket stays as the note on the map; the
+   work is planned, discussed and checked on the goal. Order: `order_goals` only in the order Muhammad gives.
+4. Saad builds; Muhammad checks the goal's "Done when" lines on TEST (`record_check`). You can follow with `get_goal`
+   and the station's tickets in `get_flow`, and write in the goal's discussion with `post_message` when asked.
 
 ## 5d. Tests and status
 
@@ -257,7 +258,7 @@ was checked, processes whose status or confirmation changed, flows started or mo
 
 Read: `list_workspaces`, `list_board_processes` (`workspace`), `workspaces_overview`, `get_board` (`workspace`), `get_process` (`id`), `list_flows` (`workspace`), `get_flow` (`id`),
 `list_sources` (`kind`, `workspace`, `search`), `get_source` (`id`), `list_tickets` (`workspace`, `status`,
-`assignee`, `whose`), `get_ticket` (`id` or `number`), `list_operators`, `workspace_week` (`workspace`).
+`assignee`, `whose`), `get_ticket` (`id` or `number`), `get_ticket_goals` (`ticketId`), `get_goal` (`id`), `list_operators`, `workspace_week` (`workspace`).
 Code: the repository through GitHub (claude.ai) or the local checkout (Claude Code): read files and search them.
 Flow: `set_flow_stage` (`id`, `stage`, `version`), `mark_in_app` (`kind`, `id`, `index`, `mark`, `note`, `version`),
 `save_station` (`id`, `appExtras`, and the lists 5b changes, `version`), `save_field`, `delete_field`,
@@ -265,7 +266,7 @@ Flow: `set_flow_stage` (`id`, `stage`, `version`), `mark_in_app` (`kind`, `id`, 
 `title`, `problem`, `checkText`), `link_station_ticket` (`stationId`, `ticketId` or `number`, `remove`).
 Write: `save_source` (the step-5 report and the proof report in step 6; `kind`, `title`, `summary`, `details`,
 `links`, `id`, `version`), `save_ticket` (`id`, `assignee`, `mockupFile`, `status`, `version`, on a ticket already
-opened), `comment_ticket` (`ticketId`, `body`), `reorder_tickets` (`workspace`, `ids`), `upload_file`, `save_process`
+opened), `order_goals`, `record_check`, `start_discussion`, `post_message`, `upload_file`, `save_process`
 (`id`, `status`, `statusNote`, `version`), `add_board_box` (a `note` box only, for an open question found while
 testing).
 Not used here: drafting a flow (wassel-design-flow), `set_process_stage` (a process's stage is its map's),

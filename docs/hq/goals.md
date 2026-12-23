@@ -1,5 +1,8 @@
 # HQ development goals
 
+**Replaced on 2026-12-23 by [HQ products](products.md).** This is the record of the earlier page; its data moved there and
+its calls only read.
+
 Owner request and decisions, 2026-11-29 (proposal: https://claude.ai/artifact/9DEEN6iRDRcfAcEjfSz1dk, all twelve
 recommendations agreed). One place in HQ where the team keeps every product it is building, its full end goal and
 what happened on it each day, so goals are not lost between WhatsApp chats and meetings.
@@ -67,7 +70,7 @@ Everyone on the team sees everything (decision 12).
 ## Checks
 
 ```bash
-npx vitest run control/test/hq-goals.test.mjs control/test/hq-goals-view.test.tsx control/test/hq-dev-connector.test.mjs
+npx vitest run control/test/hq-goals.test.mjs control/test/hq-dev-connector.test.mjs
 ```
 
 ## Second deployed review (2026-11-29)

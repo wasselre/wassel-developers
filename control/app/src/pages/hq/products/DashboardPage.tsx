@@ -40,7 +40,7 @@ export default function DashboardPage() {
           { key: 'live', label: t('يعمل من الأهداف', 'Goals live'), value: `${d.live} / ${d.total}`, onOpen: () => open(t('أهداف تعمل', 'Live goals'), d.goals.filter((g) => g.step === 'live')) },
           { key: 'test', label: t('على الاختبار', 'On TEST'), value: String(d.goals.filter((g) => g.step === 'on_test').length), onOpen: () => open(t('على الاختبار', 'On TEST'), d.goals.filter((g) => g.step === 'on_test')) },
           { key: 'late', label: t('متأخرة', 'Late'), value: String(d.late), tone: d.late ? 'danger' : undefined, onOpen: () => open(t('أهداف متأخرة', 'Late goals'), late) },
-          { key: 'waiting', label: t('تنتظر غيرها', 'Waiting on something'), value: String(d.waiting), onOpen: () => open(t('أهداف تنتظر غيرها', 'Goals waiting on something'), waiting) },
+          { key: 'waiting', label: t('تنتظر غيرها', 'Waiting'), value: String(d.waiting), onOpen: () => open(t('أهداف تنتظر غيرها', 'Goals waiting on something'), waiting) },
         ]} />
         {d.total === 0 ? <EmptyState message={t('لا توجد أهداف بعد', 'No goals yet')} action={{ label: t('فتح المنتجات', 'Open products'), onClick: () => navigate({ name: 'products' }) }} /> : (
           <div className="grid items-start gap-4 min-[1200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

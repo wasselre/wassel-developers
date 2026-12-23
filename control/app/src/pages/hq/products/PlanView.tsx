@@ -103,7 +103,7 @@ export function ShortReader({ version, docTitle, onPick, marks, onMark, spot, on
   return (
     <LiveLinks texts={[body, version.brief]}>
       <div className="flex flex-col gap-3">
-        {!all && short && <p className="pr-rich m-0 whitespace-pre-line" dir="auto"><InlineText text={version.brief || start} /></p>}
+        {(version.brief || (!all && short)) && <p className="pr-rich m-0 whitespace-pre-line" dir="auto"><InlineText text={version.brief || start} /></p>}
         {version.change && <p className="m-0 rounded-xl bg-brand-cream px-3 py-2 text-base leading-7" dir="auto"><strong>{t('آخر تغيير:', 'Last change:')}</strong> <InlineText text={version.change} /></p>}
         {version.file && <div><FileOpen file={version.file} /></div>}
         {body && (all || !short || (spot && !spotPart)

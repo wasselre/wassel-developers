@@ -32,6 +32,12 @@ Run the HQ screen checks with:
 npx vitest run control/test/hq-view.test.tsx
 ```
 
+## Products (المنتجات)
+
+My turn (`#/turn`, the first page), Products, goals, discussions, plans and the dashboard: pages in
+`src/pages/hq/products/`, calls in `src/data/products.ts`, sample data in `src/data/productsFake.ts` on the real control
+chain. Details, notices and their set-up: `docs/hq/products.md`.
+
 ## Development space (مساحة التطوير)
 
 `#/dev` (permission `hq.dev.use`): per workspace, the sources, the process board (`@xyflow/react`), the screens

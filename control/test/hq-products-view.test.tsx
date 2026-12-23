@@ -1,0 +1,66 @@
+// HQ's product pages when a read fails or is refused, and what a person without a permission is offered. The full walk
+// through the real database rules is scripts/product/rendered/hq-products.mjs.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { createFakeFleetSource } from '../app/src/data/fake';
+import { createFakeHqSource } from '../app/src/data/fakeHq';
+import type { HqSource } from '../app/src/data/hq';
+import { ControlI18nProvider } from '../app/src/i18n';
+import HqRoot from '../app/src/pages/hq/HqRoot';
+import type { HqRoute } from '../app/src/pages/hq/routes';
+
+const ID = '00000000-0000-4000-8000-0000000000aa';
+const KEYS = ['view', 'discuss', 'plan', 'build', 'check', 'dashboard', 'manage'].map((name) => `hq.products.${name}`);
+let mounted: ReactTestRenderer | null = null;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal('HTMLElement', class {});
+  vi.stubGlobal('document', { documentElement: { lang: '', dir: '', style: { setProperty() {}, removeProperty() {} } }, title: '' });
+  vi.stubGlobal('window', {
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), location: { hash: '' },
+    innerWidth: 1366, innerHeight: 900, scrollY: 0, scrollTo() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms), clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+  });
+});
+afterEach(async () => { if (mounted) await act(async () => mounted!.unmount()); mounted = null; vi.unstubAllGlobals(); });
+
+const text = (node: ReactTestInstance): string => node.children.map((child) => typeof child === 'string' ? child : text(child)).join(' ').replace(/\s+/g, ' ');
+
+/** HQ where the product area answers with `answer`; everything else is the usual sample. */
+async function open(route: HqRoute, answer: (op: string) => unknown, keys = KEYS) {
+  const base = createFakeHqSource();
+  const source: HqSource = { ...base, rpc: (async (name: string, args?: Record<string, unknown>) => {
+    if (name !== 'hq_products') return base.rpc(name as never, args as never);
+    const op = String(args?.p_op);
+    if (op === 'me') return { data: { id: ID, name: 'Sample', keys }, error: null };
+    if (op === 'people') return { data: [], error: null };
+    const reply = answer(op);
+    return reply instanceof Error ? { data: null, error: { message: reply.message, code: (reply as { code?: string }).code } } : { data: reply, error: null };
+  }) as unknown as HqSource['rpc'] };
+  await act(async () => {
+    mounted = create(<ControlI18nProvider initialLanguage="en"><HqRoot hqSource={source} fleetSource={createFakeFleetSource()} fakeMode initialRoute={route} /></ControlI18nProvider>);
+    await new Promise((done) => setTimeout(done, 60));
+  });
+  return mounted!;
+}
+
+describe('HQ product pages when something goes wrong', () => {
+  it('a failed read says so and offers to try again', async () => {
+    let calls = 0;
+    const page = await open({ name: 'products' }, (op) => { if (op === 'products') calls += 1; return new Error('connection lost'); });
+    const again = page.root.findAllByType('button').find((b) => /try again|retry/i.test(text(b)));
+    expect(again, text(page.root)).toBeTruthy();
+    const before = calls;
+    await act(async () => { again!.props.onClick(); await new Promise((done) => setTimeout(done, 30)); });
+    expect(calls).toBeGreaterThan(before);
+  });
+  it('a goal that is gone says so, with a way back', async () => {
+    const page = await open({ name: 'goal', id: ID }, () => Object.assign(new Error('goal_not_found'), { code: 'P0002' }));
+    expect(text(page.root)).toMatch(/not found|no longer|could not find|does not exist/i);
+  });
+  it('without the area’s permission nothing of it is offered', async () => {
+    const page = await open({ name: 'products' }, () => Object.assign(new Error('permission_required'), { code: '42501' }), []);
+    expect(page.root.findAllByType('button').some((b) => text(b).trim() === 'New product')).toBe(false);
+  });
+});

@@ -224,7 +224,7 @@ function CommentCard({ comment, actions, can, open }: { comment: Comment; action
     <li className={`rounded-xl bg-brand-cream p-3 ${comment.settledAt ? 'opacity-80' : ''}`}>
       {comment.replyTo ? <p className="m-0 mb-1 text-sm font-bold text-brand-earth">{t('رداً على تعليق', 'Answer to a comment')} <bdi>{comment.toBy?.name ?? ''}</bdi></p> : (
         <div className="mb-1 flex flex-wrap items-center gap-2 text-sm text-brand-earth">
-          <button type="button" className="min-h-10 rounded-lg px-1 text-start font-bold text-brand-earth hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => actions.openQuote(comment)}>
+          <button type="button" className="min-h-11 rounded-lg px-1 text-start font-bold text-brand-earth hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => actions.openQuote(comment)}>
             <bdi>{comment.docTitle ?? t('رسالة سابقة', 'An earlier message')}</bdi>{comment.versionNo && ` · ${t(`النسخة ${comment.versionNo}`, `version ${comment.versionNo}`)}`}
           </button>
           {comment.changed && <StatusChip tone="sand">{t('تغيّر النص بعده', 'Changed since')}</StatusChip>}

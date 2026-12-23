@@ -35,7 +35,8 @@ export function useProductsArea(source: HqSource, navigate: Navigate, on: boolea
   const reloadTurn = useCallback(() => { setTurn({ kind: 'loading' }); refreshTurn(); }, [refreshTurn]);
   useEffect(() => {
     refreshTurn();
-    if (!on) return;
+    // Tests draw the frame without a browser's events.
+    if (!on || typeof document === 'undefined' || typeof document.addEventListener !== 'function' || typeof window.addEventListener !== 'function') return;
     const visible = () => { if (document.visibilityState === 'visible') refreshTurn(); };
     const timer = setInterval(visible, 60_000);
     document.addEventListener('visibilitychange', visible); window.addEventListener(CHANGED, refreshTurn);

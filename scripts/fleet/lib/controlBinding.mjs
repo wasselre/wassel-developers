@@ -64,7 +64,7 @@ export function functionDeployRefusal(ref, { env = process.env } = {}) {
   return null;
 }
 
-const CONTROL_FUNCTIONS = ['cloud-signup', 'fleet-monitor', 'hq-dev', 'hq-users', 'jobs-intake', 'line-orders'];
+const CONTROL_FUNCTIONS = ['cloud-signup', 'fleet-monitor', 'hq-dev', 'hq-notify', 'hq-users', 'jobs-intake', 'line-orders'];
 const SCANNED = /\.(md|ts|mjs|js|sh|json)$/;
 
 function filesUnder(dir) {

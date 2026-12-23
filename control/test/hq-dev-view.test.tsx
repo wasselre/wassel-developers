@@ -70,11 +70,13 @@ const menuLabels = (renderer: ReactTestRenderer) => renderer.root.findAll((node)
 describe('development space routes', () => {
   it('round-trips every development-space address', () => {
     const routes: HqRoute[] = [
-      { name: 'dev' }, { name: 'dev', ws: 'property' }, { name: 'dev', ws: 'sales', tab: 'tickets' },
+      { name: 'dev' }, { name: 'dev', ws: 'property' }, { name: 'dev', ws: 'sales', tab: 'sources' },
       { name: 'devProcess', id: 'p1' }, { name: 'devSource', id: 's1' },
       { name: 'devTicket', id: 'new', ws: 'property', targets: 'step:00000000-0000-4000-8000-000000000001,process:00000000-0000-4000-8000-000000000002' },
     ];
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
+    // Development tickets became goals (2026-12-23): their old address opens the products.
+    expect(parseRoute('#/dev/sales/tickets')).toEqual({ name: 'products' });
     expect(parseRoute('#/dev/Not-A-Key')).toEqual({ name: 'dev', ws: undefined, tab: undefined });
   });
 });
@@ -85,10 +87,8 @@ describe('development space screens', () => {
     await settle(renderer, 'Property management');
     await settle(renderer, 'تحصيل الإيجار');
     const labels = menuLabels(renderer);
-    // Development goals (2026-11-29) sit right after the development space.
-    expect(labels).toHaveLength(2);
+    expect(labels).toHaveLength(1);
     expect(labels[0]).toContain('Development space');
-    expect(labels[1]).toContain('Goals');
   }, 60_000);
 
   it('keeps the full menu for the owner, with the development space in it', async () => {
@@ -104,12 +104,8 @@ describe('development space screens', () => {
     expect(menuLabels(renderer).join(' ')).not.toContain('Development space');
   }, 60_000);
 
-  it('lists the sample tickets in order and the sources of a workspace, in Arabic', async () => {
+  it('lists the sources of a workspace, in Arabic', async () => {
     const source = createFakeHqSource();
-    const tickets = await render({ name: 'dev', ws: 'property', tab: 'tickets' }, source, 'ar');
-    await settle(tickets, 'تسجيل الدفعة النقدية');
-    const text = JSON.stringify(tickets.toJSON());
-    expect(text.indexOf('تسجيل الدفعة النقدية')).toBeLessThan(text.indexOf('التنبيه قبل انتهاء العقد'));
     const sources = await render({ name: 'dev', ws: 'property', tab: 'sources' }, source, 'ar');
     await settle(sources, 'منافس نموذجي لإدارة الأملاك');
   }, 60_000);

@@ -5,6 +5,8 @@ import { loadTicket, replyTicket, updateTicket, type HqSource, type HqTicketDeta
 import { useHqText } from '../../hqI18n';
 import { formatFleetDate, formatNumber, type Language } from '../../i18n';
 import { useCan } from './access';
+import { AreaProvider, type Area } from './products/parts';
+import { TicketGoals } from './products/TicketGoals';
 import { HqLink, type Navigate } from './routes';
 import { priorityTone, statusTone, unansweredTone } from './TicketsPage';
 import {
@@ -14,7 +16,7 @@ import {
 
 type ReplyKind = 'client' | 'internal' | 'fromClient';
 
-export default function TicketPage({ source, id, navigate }: { source: HqSource; id: string; navigate: Navigate }) {
+export default function TicketPage({ source, id, navigate, products = null }: { source: HqSource; id: string; navigate: Navigate; products?: Area | null }) {
   const { t, language } = useHqText();
   const [state, reload, replace] = useLoad(() => loadTicket(source, id), [source, id]);
   const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
@@ -25,15 +27,15 @@ export default function TicketPage({ source, id, navigate }: { source: HqSource;
       </HqLink>
       <div className="mt-2" aria-live="polite">
         <Loaded state={state} onRetry={reload} missing={<Empty heading="h1" title={t('ticketNotFound')} action={<HqLink to={{ name: 'tickets' }} navigate={navigate} className={mainButton}>{t('navTickets')}</HqLink>} />}>
-          {(detail) => <TicketDetail detail={detail} source={source} language={language} navigate={navigate} refresh={async () => replace(await loadTicket(source, id))} />}
+          {(detail) => <TicketDetail detail={detail} source={source} language={language} navigate={navigate} products={products} refresh={async () => replace(await loadTicket(source, id))} />}
         </Loaded>
       </div>
     </>
   );
 }
 
-function TicketDetail({ detail, source, language, navigate, refresh }: {
-  detail: HqTicketDetail; source: HqSource; language: Language; navigate: Navigate; refresh: () => Promise<void>;
+function TicketDetail({ detail, source, language, navigate, products, refresh }: {
+  detail: HqTicketDetail; source: HqSource; language: Language; navigate: Navigate; products: Area | null; refresh: () => Promise<void>;
 }) {
   const { t } = useHqText();
   const { ticket, messages } = detail;
@@ -80,6 +82,7 @@ function TicketDetail({ detail, source, language, navigate, refresh }: {
           <Fact label={t('firstAnswer')}>{ticket.first_answer_at ? <bdi>{formatFleetDate(ticket.first_answer_at, language)}</bdi> : <Chip tone={ticket.status === 'closed' ? 'neutral' : unansweredTone(ticket.opened_at)}>{t('noAnswerYet')}</Chip>}</Fact>
         </dl>
         {canManage && <TicketControls ticket={ticket} source={source} language={language} onChanged={refresh} />}
+        {products && <AreaProvider value={products}><TicketGoals ticket={ticket} /></AreaProvider>}
       </aside>
     </div>
   );

@@ -116,7 +116,8 @@ describe('HQ sign-in', () => {
     expect(auth.signInWithOtp).not.toHaveBeenCalled();
     const page = text(renderer.root);
     expect(page).not.toContain('authenticator');
-    expect(page).toContain('Sample Developer A');
+    // Whoever works on products starts on My turn (2026-12-23).
+    expect(page).toContain('My turn');
   });
 
   it('does not blame the password when the service cannot be reached or is busy', async () => {

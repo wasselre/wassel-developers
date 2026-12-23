@@ -2045,7 +2045,8 @@ BEGIN
     IF v_channel IS NULL THEN CONTINUE; END IF;
     v_token := NULL;
     IF v_channel = 'email' AND r.discussion_id IS NOT NULL THEN
-      v_token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+      -- 48 characters: with its prefix it still fits the 64 an address may have before the @.
+      v_token := left(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 48);
     END IF;
     UPDATE public.hq_notices SET claimed_at = now(), tries = tries + 1, reply_hash = coalesce(encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), reply_hash) WHERE id = r.id;
     v_out := v_out || jsonb_build_object('id', r.id, 'channel', v_channel, 'kind', r.kind, 'place', r.place, 'data', r.data, 'language', k.language, 'badge', control_private.hq_pr_turn_count(r.user_id),

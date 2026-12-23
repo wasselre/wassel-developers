@@ -1,5 +1,5 @@
-// The Claude connection: personal tokens for the development-space connector (MCP) and API. A token acts as you,
-// can read and change only the development space, and is shown once. Revoke it when it is no longer needed.
+// The Claude connection: personal tokens for HQ's connector (MCP) and API. A token acts as you, reaches only the
+// product area and the development space, each as far as your role allows, and is shown once. Revoke it when it is no longer needed.
 import { Copy, KeyRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { connectorUrls, createToken, loadTokens, revokeToken } from '../../../data/dev';
@@ -47,10 +47,10 @@ export default function Connect({ source }: { source: HqSource }) {
     <div className="space-y-5">
       <Section title={T('ماذا يستطيع Claude', 'What Claude can do')}>
         <p className="max-w-3xl text-base leading-7">
-          {T('بعد الربط يقرأ Claude ويكتب في مساحة التطوير فقط: المصادر والعمليات والخطوات والشاشات والروابط والتذاكر، ويرفع الصور والنماذج. لا يصل إلى العملاء ولا الأسعار ولا الأسطول. كل تغيير يُسجَّل باسمك في سجل التغييرات.', 'Once connected, Claude reads and writes only the development space: sources, processes, steps, screens, links and tickets, and it can upload pictures and mockups. It cannot reach clients, prices or the fleet. Every change is recorded in your name in the change log.')}
+          {T('بعد الربط يعمل Claude في المقر باسمك وبصلاحياتك: يقرأ ما ينتظرك، ويكتب في النقاشات والخطط والأهداف، ويرفع الملفات، ويسجل نتيجة الفحص. يعرض عليك كل رسالة أو موافقة أو قرار قبل أن يرسله، ويُسجَّل ما يفعله باسمك «عبر Claude». إضافة الأشخاص وتغيير الصلاحيات تبقى في المقر وحده.', 'Once connected, Claude works in HQ under your name and your permissions: it reads what waits for you, writes in discussions, plans and goals, uploads files and records checks. It shows you every message, approval and decision before it sends it, and what it does is recorded as yours, “via Claude”. Adding people and changing roles stays in HQ only.')}
         </p>
         <p className="mt-2 max-w-3xl text-base leading-7 text-brand-earth">
-          {T('أمثلة: «أضف خطوة لتحصيل الإيجار»، «حوّل مقابلة الأمس إلى ملاحظات على عملية الودائع»، «افتح تذكرة لهذا النموذج».', 'For example: “add a step to rent collection”, “turn yesterday’s interview into notes on the deposits process”, “open a ticket for this mockup”.')}
+          {T('أمثلة: «ما الذي ينتظرني اليوم؟»، «رد على سؤال خطة الحملات بأننا موافقون»، «ارفع هذا الملف خطةً لهدف الخرائط»، «جربت البند الأول ويعمل».', 'For example: “what waits for me today?”, “answer the question on the campaigns plan: we agree”, “upload this file as the plan of the maps goal”, “I tried the first line and it works”.')}
         </p>
       </Section>
 

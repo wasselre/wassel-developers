@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "مقر وصل | Wassel HQ",
+  "short_name": "Wassel HQ",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8F5E9",
+  "theme_color": "#6B4226",
+  "icons": [
+    { "src": "/hq/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/hq/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

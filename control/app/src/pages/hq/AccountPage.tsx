@@ -5,6 +5,11 @@ import { useState, type FormEvent } from 'react';
 import { HqRefusal, loadMe, type HqMe, type HqSource } from '../../data/hq';
 import { changeMyEmail, saveMyAccount, setPassword } from '../../data/users';
 import { useHqText } from '../../hqI18n';
+import { Tabs, type TabItem } from '@/components/ui/standard/Tabs';
+import { useKeys } from './access';
+import Connect from './dev/Connect';
+import { NotificationSettings } from './products/NotificationSettings';
+import type { AccountTab, Navigate } from './routes';
 import { Busy, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, refusalMessage, useLoad } from './ui';
 
 export const MIN_PASSWORD = 10;
@@ -26,20 +31,34 @@ const focusFirst = (ids: Array<string | false>) => {
 
 type T = (ar: string, en: string) => string;
 
-export default function AccountPage({ source, onSignOut }: { source: HqSource; onSignOut?: () => void | Promise<void> }) {
+export default function AccountPage({ source, tab, navigate, onSignOut }: { source: HqSource; tab?: AccountTab; navigate?: Navigate; onSignOut?: () => void | Promise<void> }) {
   const { language } = useHqText();
   const T: T = (ar, en) => (language === 'ar' ? ar : en);
+  const keys = useKeys();
   const [me, reload] = useLoad(() => loadMe(source), [source]);
+  // Notices belong to the products area; a Claude connection also serves the development space.
+  const details = (
+    <Loaded state={me} onRetry={reload}>{(data) => (
+      <div className="w-full max-w-xl space-y-6">
+        <DetailsForm source={source} me={data} T={T} />
+        <EmailForm source={source} me={data} T={T} />
+        <PasswordForm source={source} T={T} onSignOut={onSignOut} />
+      </div>
+    )}</Loaded>
+  );
+  const products = keys.includes('hq.products.view');
+  const tabs: TabItem[] = [
+    { key: 'details', label: T('بياناتي', 'My details'), content: details },
+    ...(products ? [{ key: 'notifications', label: T('الإشعارات', 'Notifications'), content: <NotificationSettings source={source} /> }] : []),
+    ...(products || keys.includes('hq.dev.use') ? [{ key: 'claude', label: T('اتصال Claude', 'Claude connection'), content: <Connect source={source} /> }] : []),
+  ];
   return (
-    <div className="mx-auto w-full max-w-xl">
-      <PageTitle title={T('حسابي', 'My account')} hint={T('اسمك ورقم جوالك والبريد وكلمة المرور التي تدخل بها مقر وصل.', 'Your name, mobile number, and the email and password you sign in to Wassel HQ with.')} />
-      <Loaded state={me} onRetry={reload}>{(data) => (
-        <div className="mt-6 space-y-6">
-          <DetailsForm source={source} me={data} T={T} />
-          <EmailForm source={source} me={data} T={T} />
-          <PasswordForm source={source} T={T} onSignOut={onSignOut} />
-        </div>
-      )}</Loaded>
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4">
+      <PageTitle title={T('حسابي', 'My account')} />
+      {tabs.length === 1 || !navigate ? details : (
+        <Tabs label={T('حسابي', 'My account')} items={tabs} selectedKey={tabs.some((item) => item.key === tab) ? tab! : 'details'}
+          onChange={(key) => navigate(key === 'details' ? { name: 'account' } : { name: 'account', tab: key as AccountTab })} />
+      )}
     </div>
   );
 }

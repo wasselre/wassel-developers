@@ -1,7 +1,7 @@
 // Shows Markdown text, and lets a person choose lines of it to comment on: drag over words, or press a line and then
 // another one to choose everything between them.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { MessageSquareText } from 'lucide-react';
+import { MessageSquareText, Square, SquareCheck } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import type { Mark } from '../../../data/products';
 import { blocks, sections, type Block, type Section } from './markdown';
@@ -109,7 +109,7 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
     } else if (block.t === 'item') {
       out.push(
         <div key={key} {...attrs(block)} style={{ paddingInlineStart: 6 + block.depth * 20 }}>
-          <div className="pr-item" dir="auto"><span aria-hidden={block.done === null || undefined}>{block.done === null ? block.mark : block.done ? '☑' : '☐'}</span><span className="min-w-0"><InlineText text={block.text} />{margin(block)}</span></div>
+          <div className="pr-item" dir="auto">{block.done === null ? <span aria-hidden>{block.mark}</span> : <span role="img" aria-label={block.done ? t('تم', 'Done') : t('لم يتم', 'Not done')} className="pt-1">{block.done ? <SquareCheck aria-hidden size={18} /> : <Square aria-hidden size={18} />}</span>}<span className="min-w-0"><InlineText text={block.text} />{margin(block)}</span></div>
         </div>,
       );
     } else if (block.t === 'code') out.push(<div key={key} {...attrs(block)}><code className="pr-code">{block.text}</code>{margin(block)}</div>);

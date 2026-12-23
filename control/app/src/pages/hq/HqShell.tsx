@@ -22,6 +22,8 @@ import AccountPage from './AccountPage';
 import { ProductsPages, useProductsArea } from './products/ProductsSection';
 import { AreaProvider } from './products/parts';
 import { QuickAction, quickKeys } from './products/QuickAction';
+import { forgetDevice, listenForNotices, openPlace, renewPush, showBadge } from '../../data/push';
+import { pr } from '../../data/products';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
 import { Briefcase, Building2, CircleUserRound, Handshake, History, Inbox, Languages, LifeBuoy, LayoutDashboard, ListChecks, LogOut, Package, Plus, Server, Tag, UserCog, Workflow, type LucideIcon } from 'lucide-react';
 import type { FrameLink } from '@/components/ui/standard/frameLinks';
@@ -133,6 +135,25 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   const current = section(route);
   const products = useProductsArea(hqSource, navigate, keys.includes('hq.products.view'));
   const [adding, setAdding] = useState(false);
+  // Phone notices: a tap opens its place with My turn behind it, this device stays registered, the icon shows how many
+  // things wait, and opening a page counts its notices as seen.
+  const working = products.area !== null;
+  const { refreshTurn } = products;
+  useEffect(() => {
+    if (!working || typeof window === 'undefined' || !window.location) return;
+    if (new URLSearchParams(window.location.search).has('open')) openPlace(window.location.hash);
+    if (!fakeMode) void renewPush(hqSource).catch(() => undefined); // tried again on the next opening
+    return listenForNotices(refreshTurn);
+  }, [working, fakeMode, hqSource, refreshTurn]);
+  useEffect(() => { if (working && !fakeMode) showBadge(products.count); }, [working, fakeMode, products.count]);
+  const place = routeHref(route);
+  useEffect(() => {
+    if (working && /^#\/(goal|product|discussion|doc)\//.test(place)) void pr(hqSource, 'notice.open', { place }).catch(() => undefined); // seen later instead
+  }, [working, hqSource, place]);
+  const leave = onSignOut && (async () => {
+    if (!fakeMode && working) await forgetDevice(hqSource).catch(() => undefined); // signing out never waits on it
+    await onSignOut();
+  });
   const canAdd = products.area !== null && quickKeys.some((key) => keys.includes(key));
   const requestsChanged = () => setRequestsVersion((value) => value + 1);
 
@@ -154,13 +175,13 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     <div className="flex flex-col items-center gap-1">
       {add}
       <IconButton tone="quiet" label={languageLabel} title={languageLabel} icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')} />
-      {!fakeMode && onSignOut && <IconButton tone="quiet" label={t('signOut')} title={t('signOut')} icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }} />}
+      {!fakeMode && leave && <IconButton tone="quiet" label={t('signOut')} title={t('signOut')} icon={<LogOut aria-hidden size={20} />} onClick={() => { void leave(); }} />}
     </div>
   ) : (
     <div className="flex flex-col items-stretch gap-1">
       {add}
       <Button tone="quiet" className="w-full !justify-start" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
-      {!fakeMode && onSignOut && <Button tone="quiet" className="w-full !justify-start" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
+      {!fakeMode && leave && <Button tone="quiet" className="w-full !justify-start" icon={<LogOut aria-hidden size={20} />} onClick={() => { void leave(); }}>{t('signOut')}</Button>}
     </div>
   );
   const logo = (
@@ -201,7 +222,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'client' && <ClientPage key={route.slug} source={hqSource} slug={route.slug} navigate={navigate} />}
         {(route.name === 'sales' || route.name === 'salesCompany' || route.name === 'salesBroker') && <SalesSection source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'tickets' && <TicketsPage source={hqSource} navigate={navigate} />}
-        {route.name === 'ticket' && <TicketPage key={route.id} source={hqSource} id={route.id} navigate={navigate} />}
+        {route.name === 'ticket' && <TicketPage key={route.id} source={hqSource} id={route.id} navigate={navigate} products={products.area} />}
         {route.name === 'requests' && <RequestsPage source={hqSource} navigate={navigate} filter={route.status} focusRequestId={returnRequestId} deleted={requestDeleted} />}
         {route.name === 'request' && (
           <RequestPage
@@ -225,7 +246,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
         {route.name === 'fleet' && <FleetPage source={fleetSource} fakeMode={fakeMode} embedded />}
         {route.name === 'users' && <UsersPage source={hqSource} />}
-        {route.name === 'account' && <AccountPage source={hqSource} onSignOut={fakeMode ? undefined : onSignOut} />}
+        {route.name === 'account' && <AccountPage source={hqSource} tab={route.tab} navigate={navigate} onSignOut={fakeMode ? undefined : leave} />}
       </StandardFrame>
       {adding && products.area && <AreaProvider value={products.area}><QuickAction route={route} onClose={() => setAdding(false)} /></AreaProvider>}
     </StandardLanguageProvider>

@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import type { WebsiteRequestFilter } from '../../data/hq';
 
+export type AccountTab = 'notifications' | 'claude';
 export type DevTab = 'board' | 'map' | 'list' | 'sources' | 'screens' | 'connect';
 export const DEV_TABS: DevTab[] = ['board', 'map', 'list', 'sources', 'screens', 'connect'];
 
@@ -35,7 +36,7 @@ export type HqRoute =
   | { name: 'audit' }
   | { name: 'fleet' }
   | { name: 'users' }
-  | { name: 'account' };
+  | { name: 'account'; tab?: AccountTab };
 
 const requestFilters: WebsiteRequestFilter[] = ['new', 'contacted', 'meeting_set', 'closed', 'spam', 'all'];
 
@@ -97,7 +98,7 @@ export function parseRoute(hash: string): HqRoute {
   if (parts[0] === 'audit') return { name: 'audit' };
   if (parts[0] === 'fleet') return { name: 'fleet' };
   if (parts[0] === 'users') return { name: 'users' };
-  if (parts[0] === 'account') return { name: 'account' };
+  if (parts[0] === 'account') return parts[1] === 'notifications' || parts[1] === 'claude' ? { name: 'account', tab: parts[1] } : { name: 'account' };
   return { name: 'clients' };
 }
 
@@ -112,6 +113,7 @@ export function routeHref(route: HqRoute): string {
   if (route.name === 'goal') return `#/goal/${encodeURIComponent(route.id)}${asked({ tab: route.tab, line: route.line })}`;
   if (route.name === 'discussion') return `#/discussion/${encodeURIComponent(route.id)}${asked({ m: route.message })}`;
   if (route.name === 'doc') return `#/doc/${encodeURIComponent(route.id)}${asked({ v: route.version, section: route.section })}`;
+  if (route.name === 'account') return `#/account${route.tab ? `/${route.tab}` : ''}`;
   if (route.name === 'devOverview') return '#/dev-overview';
   if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
   if (route.name === 'devFlow') return `#/dev-flow/${encodeURIComponent(route.id)}${route.station ? `?station=${encodeURIComponent(route.station)}` : ''}`;

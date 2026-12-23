@@ -18,7 +18,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+import { openSteadyPage, settle } from '../../../scripts/product/check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const shots = process.env.HQ_SHOTS;
@@ -54,7 +54,7 @@ async function open(where, size, language) {
   page.on('request', (request) => { const url = request.url(); if (!url.startsWith(origin) && !/^(data|blob|about):/.test(url)) fail(where.name, `request left the preview: ${new URL(url).origin}`); });
   // Drawn before React mounts, so the sample opens in the asked language.
   await page.goto(`${origin}/#/turn`);
-  await page.getByRole('heading', { name: 'دوري', level: 1 }).waitFor({ timeout: 90_000 });
+  await page.getByRole('heading', { name: 'المطلوب مني', level: 1 }).waitFor({ timeout: 90_000 });
   if (language === 'en') {
     if (size[0] < 768) await page.getByRole('button', { name: 'المزيد' }).last().click();
     await page.getByRole('button', { name: 'English' }).last().click();
@@ -121,16 +121,16 @@ async function walk() {
   });
   await step('building, then sent for checking', page, async () => {
     await button('Start building').click();
-    await button('Ready to check').click();
+    await button('Send for checking').click();
     await write('Link on TEST', 'https://example.test/walk'); await write('How to try it', 'Open it and press the button');
-    await inside('Ready to check').click(); await gone();
+    await inside('Send for checking').click(); await gone();
     await closed('Mark it live');
   });
   await step('a line that does not work goes back, then works', page, async () => {
     await button('Doesn’t work').click(); await write('What happened?', 'The button does nothing');
     await inside('Return to the builder').click(); await gone();
     await page.getByText('The button does nothing').first().waitFor(); await shot('failed-line');
-    await button('Ready to check').first().click(); await inside('Ready to check').click(); await gone();
+    await button('Send for checking').first().click(); await inside('Send for checking').click(); await gone();
     await button('Works').click(); await button('Mark it live').click(); await inside(/Yes|live/i, false).last().click(); await gone();
     await page.getByText('Live', { exact: true }).first().waitFor();
   });
@@ -161,7 +161,7 @@ async function walk() {
     await go(page, '#/products'); await heading('Products');
     const target = await page.evaluate(() => [...document.querySelectorAll('a[href^="#/goal/"]')].map((a) => a.getAttribute('href'))[0]);
     await go(page, target ?? '#/turn'); if (!target) await page.locator('a[href^="#/goal/"]').first().click();
-    await button('Ready to check').or(button('Mark it live')).or(button('Start building')).or(button('Start planning')).first().waitFor();
+    await button('Send for checking').or(button('Mark it live')).or(button('Start building')).or(button('Start planning')).first().waitFor();
     await menu(/Change state or postpone/); await dialog().getByText('Postponed').click(); await shot('postpone');
     await write('Reason', 'Waiting for the walk'); await inside('Save').click(); await gone();
     await page.getByText('Postponed').first().waitFor();
@@ -216,8 +216,10 @@ async function sweep(size, language) {
 }
 
 try {
-  await walk();
-  if (!process.env.HQ_WALK_ONLY) for (const size of [[1366, 900], [390, 844]]) for (const language of ['ar', 'en']) await sweep(size, language);
+  // Each part has a browser context, and so a sample database, of its own: they run side by side.
+  const sweeps = process.env.HQ_WALK_ONLY ? [] : [[1366, 900], [390, 844]].flatMap((size) => ['ar', 'en'].map((language) => sweep(size, language)));
+  const ended = await Promise.allSettled([walk(), ...sweeps]);
+  for (const part of ended) if (part.status === 'rejected') fail('run', String(part.reason?.message ?? part.reason).split('\n')[0]);
 } finally {
   await browser.close();
   vite?.kill();

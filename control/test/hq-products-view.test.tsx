@@ -1,5 +1,5 @@
 // HQ's product pages when a read fails or is refused, and what a person without a permission is offered. The full walk
-// through the real database rules is scripts/product/rendered/hq-products.mjs.
+// through the real database rules is control/test/rendered/hq-products.mjs.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeFleetSource } from '../app/src/data/fake';

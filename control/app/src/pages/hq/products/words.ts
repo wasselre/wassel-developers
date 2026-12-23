@@ -7,10 +7,10 @@ export type T = (ar: string, en: string) => string;
 type Words = [ar: string, en: string];
 
 export const stepWords: Record<Step, Words> = {
-  wanted: ['مطلوب', 'Wanted'], planning: ['تخطيط', 'Planning'], building: ['بناء', 'Building'], on_test: ['على الاختبار', 'On TEST'], live: ['يعمل', 'Live'],
+  wanted: ['مطلوب', 'Wanted'], planning: ['تخطيط', 'Planning'], building: ['بناء', 'Building'], on_test: ['قيد الاختبار', 'On TEST'], live: ['أُطلق', 'Live'],
 };
 export const healthWords: Record<Health, Words> = {
-  on_track: ['على المسار', 'On track'], at_risk: ['قد يتأخر', 'At risk'], stuck: ['متوقف', 'Stuck'], paused: ['مؤجَّل', 'Postponed'], ready_to_check: ['جاهز للفحص', 'Ready to check'], done: ['منجز', 'Done'], dropped: ['أُلغي', 'Dropped'],
+  on_track: ['يسير كما خُطط له', 'On track'], at_risk: ['قد يتأخر', 'At risk'], stuck: ['متوقف', 'Stuck'], paused: ['مؤجَّل', 'Postponed'], ready_to_check: ['جاهز للفحص', 'Ready to check'], done: ['منجز', 'Done'], dropped: ['أُلغي', 'Dropped'],
 };
 export const needWords: Record<Need, Words> = {
   business: ['حاجة العمل', 'Business need'], technical: ['تقني أو أمني', 'Technical or safety'], owner: ['سعر أو صلاحية أو بيانات عميل', 'Price, permission or client data'],
@@ -41,6 +41,10 @@ export function count(n: number, language: 'ar' | 'en', ar: [one: string, two: s
 export const daysWords = (n: number, language: 'ar' | 'en') => (n <= 0 ? (language === 'ar' ? 'اليوم' : 'today') : count(n, language, ['يوم', 'يومان', 'أيام', 'يوماً'], ['day', 'days']));
 /** «متأخر 3 أيام»; the count drives the Arabic form. */
 export const lateWords = (daysLeft: number | null | undefined, language: 'ar' | 'en') => { const n = Math.max(1, Math.abs(daysLeft ?? 1)); return language === 'ar' ? `متأخر ${n === 1 ? 'يوماً' : n === 2 ? 'يومين' : daysWords(n, 'ar')}` : `${daysWords(n, 'en')} late`; };
+/** «منذ يومين»: the count after a preposition. */
+export const sinceWords = (n: number, language: 'ar' | 'en') => (language === 'ar' ? (n <= 0 ? 'منذ اليوم' : `منذ ${n === 1 ? 'يوم' : n === 2 ? 'يومين' : daysWords(n, 'ar')}`) : n <= 0 ? 'since today' : `for ${daysWords(n, 'en')}`);
+/** «يعطّل هدفين»: how many goals something holds up. */
+export const holdsWords = (n: number, language: 'ar' | 'en') => (language === 'ar' ? `يعطّل ${n === 1 ? 'هدفاً واحداً' : n === 2 ? 'هدفين' : goalsWords(n, 'ar')}` : `holds up ${goalsWords(n, 'en')}`);
 export const goalsWords = (n: number, language: 'ar' | 'en') => (n === 0 ? (language === 'ar' ? 'لا أهداف' : 'No goals') : count(n, language, ['هدف واحد', 'هدفان', 'أهداف', 'هدفاً'], ['goal', 'goals']));
 export const linesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['بند واحد', 'بندان', 'بنود', 'بنداً'], ['line', 'lines']);
 export const commentsWords = (n: number, language: 'ar' | 'en') => count(n, language, ['تعليق واحد', 'تعليقان', 'تعليقات', 'تعليقاً'], ['comment', 'comments']);
@@ -89,8 +93,8 @@ export function noticeText(n: NoticeRow, t: T, language: 'ar' | 'en'): string {
     case 'postponed': return t(`تأجل ما تنتظره: ${title}`, `What you wait for is postponed: ${title}`);
     default: {
       const what: Record<string, Words> = {
-        plan_agreed: [`اتُّفق على الخطة ${title}`, `The plan ${title} is agreed`], plan_refused: [`لم يُوافَق على تعديل الخطة ${title}`, `The change to the plan ${title} was not agreed`],
-        decided: [`قرار: ${title}`, `Decided: ${title}`], given: [`أُسند إليك الهدف ${title}`, `You are responsible for the goal ${title}`], live: [`${title} صار يعمل`, `${title} is live`],
+        plan_agreed: [`تمت الموافقة على الخطة ${title}`, `The plan ${title} is agreed`], plan_refused: [`لم يُوافَق على تعديل الخطة ${title}`, `The change to the plan ${title} was not agreed`],
+        decided: [`قرار: ${title}`, `Decided: ${title}`], given: [`أُسند إليك الهدف ${title}`, `You are responsible for the goal ${title}`], live: [`أُطلق ${title}`, `${title} is live`],
         waited_on: [`هدف آخر ينتظر ${title}`, `Another goal waits on ${title}`],
       };
       return t(...(what[n.data.what ?? ''] ?? [title, title]));
@@ -99,28 +103,28 @@ export function noticeText(n: NoticeRow, t: T, language: 'ar' | 'en'): string {
 }
 
 const REFUSALS: Record<string, Words> = {
-  lead_required: ['هذا لمدير المنتج أو المسؤول التقني.', 'This is for the product manager or the technical lead.'],
-  builder_required: ['هذا للمسؤول عن الهدف أو من يساعده.', 'This is for the goal’s responsible person or a helper.'],
+  lead_required: ['هذا الإجراء لمدير المنتج أو المسؤول التقني.', 'This is for the product manager or the technical lead.'],
+  builder_required: ['هذا الإجراء للمسؤول عن الهدف أو من يساعده.', 'This is for the goal’s responsible person or a helper.'],
   checker_built_it: ['من بنى الهدف لا يفحصه. اختر شخصاً آخر.', 'Whoever built the goal cannot check it. Choose someone else.'],
   not_your_check: ['هذا البند ينتظر شخصاً آخر ليفحصه.', 'This line waits for someone else to check it.'],
   not_your_answer: ['هذه الخطة لا تنتظر ردك.', 'This plan does not wait for your answer.'],
-  not_your_message: ['تعدّل رسائلك فقط.', 'You can edit only your own messages.'],
+  not_your_message: ['يمكنك تعديل رسائلك فقط.', 'You can edit only your own messages.'],
   looks_like_secret: ['في النص مفتاح أو كلمة مرور. احذفها ثم أرسل: ما يُكتب هنا يقرؤه الجميع.', 'The text holds a key or a password. Remove it, then send: everyone reads what is written here.'],
   version_conflict: ['تغيّر هذا بعد أن فتحته. انسخ نصك، ثم حدّث الصفحة واكتب على النسخة الجديدة.', 'This changed after you opened it. Copy your text, reload, and write on the new version.'],
-  proposal_waiting: ['هناك تعديل آخر ينتظر الموافقة. أجيبوا عليه أولاً.', 'Another change is waiting to be agreed. Answer it first.'],
-  goal_needs_checks: ['لا يصير الهدف يعمل قبل أن تنجح كل بنوده.', 'A goal goes live only when all its lines work.'],
+  proposal_waiting: ['هناك تعديل آخر ينتظر الموافقة. يجب البت فيه أولاً.', 'Another change is waiting to be agreed. Answer it first.'],
+  goal_needs_checks: ['لا يُطلق الهدف قبل أن تنجح جميع بنوده.', 'A goal goes live only when all its lines work.'],
   goal_needs_done_when: ['اكتب بنود «متى يُعد منجزاً» أولاً.', 'Write the “done when” lines first.'],
   goal_needs_owner: ['حدد المسؤول عن الهدف أولاً.', 'Choose the responsible person first.'],
-  goal_needs_plan: ['اتفقوا على خطة الهدف أولاً.', 'Agree the goal’s plan first.'],
+  goal_needs_plan: ['يجب أن تُعتمد خطة الهدف أولاً.', 'Agree the goal’s plan first.'],
   goal_needs_product: ['ضع الهدف تحت منتج أولاً.', 'Put the goal under a product first.'],
   goal_not_building: ['الهدف ليس قيد البناء.', 'The goal is not being built.'],
   goal_finished: ['انتهى هذا الهدف، فلا يتغير.', 'This goal is finished and cannot change.'],
-  nothing_to_check: ['كل البنود تعمل، فلا شيء للفحص.', 'Every line works, so there is nothing to check.'],
+  nothing_to_check: ['جميع البنود تعمل، فلا شيء للفحص.', 'Every line works, so there is nothing to check.'],
   step_needs_reason: ['اكتب السبب.', 'Write the reason.'],
   result_needs_note: ['اكتب ما الذي لم يعمل.', 'Write what did not work.'],
   now_too_long: ['«الآن» ثمانية أسطر على الأكثر.', '“Now” is eight lines at most.'],
   already_waiting: ['هذا الانتظار مسجل من قبل.', 'This wait is already recorded.'],
-  already_live: ['هذا الهدف يعمل، فلا حاجة لانتظاره.', 'That goal is live, so there is nothing to wait for.'],
+  already_live: ['أُطلق هذا الهدف، فلا حاجة إلى انتظاره.', 'That goal is live, so there is nothing to wait for.'],
   waits_in_a_circle: ['لا يصح: الهدف الآخر ينتظر هذا الهدف.', 'Not possible: the other goal already waits for this one.'],
   product_has_goals: ['انقل أهداف المنتج المفتوحة أولاً.', 'Move the product’s open goals first.'],
   too_many_checks: ['عشرون بنداً على الأكثر.', 'Twenty lines at most.'],
@@ -129,8 +133,8 @@ const REFUSALS: Record<string, Words> = {
   invalid_want: ['اكتب ماذا نريد في 10 أحرف على الأقل.', 'Write what we want, 10 characters at least.'],
   invalid_change: ['اكتب ما الذي تغيّر ولماذا.', 'Write what changed and why.'],
   invalid_lines: ['هذه السطور لم تعد موجودة. اخترها من جديد.', 'Those lines are no longer there. Choose them again.'],
-  invalid_person: ['لم يعد هذا الشخص يستخدم المنتجات. اختر غيره.', 'That person no longer uses products. Choose someone else.'],
-  already_answered: ['أُجيب على هذا من قبل. حدّث الصفحة.', 'This was already answered. Reload the page.'],
+  invalid_person: ['لم تعد لهذا الشخص صلاحية على المنتجات. اختر غيره.', 'That person no longer uses products. Choose someone else.'],
+  already_answered: ['سبق الرد على هذا. حدّث الصفحة.', 'This was already answered. Reload the page.'],
   upload_failed: ['لم يُرفع الملف. جرّب مرة أخرى.', 'The file was not uploaded. Try again.'],
   file_too_large: ['الملف أكبر من 50 ميجابايت.', 'The file is larger than 50 MB.'],
 };

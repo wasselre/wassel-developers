@@ -111,7 +111,7 @@ function DetailsForm({ source, me, T }: { source: HqSource; me: HqMe; T: T }) {
         prefix={international(phone) ? undefined : '+966'} invalid={(tried || phoneRefused) && phoneBad}
         hint={(tried || phoneRefused) && phoneBad
           ? T('اكتب رقم جوال سعودياً من 9 أرقام يبدأ بـ 5، أو رقماً دولياً يبدأ بـ +.', 'Enter a 9-digit Saudi mobile starting with 5, or an international number starting with +.')
-          : T('مثل 551234567 بعد ‎+966. لرقم خارج السعودية اكتبه كاملاً يبدأ بـ +.', 'For example 551234567 after +966. For a number outside Saudi Arabia, type it in full starting with +.')}
+          : T('مثل 551234567 بعد ‎+966. أما الرقم من خارج السعودية فاكتبه كاملاً مبتدئاً بـ +.', 'For example 551234567 after +966. For a number outside Saudi Arabia, type it in full starting with +.')}
         onChange={(v) => { setPhone(v); setPhoneRefused(false); setSaved(false); }} />
       <button type="submit" className={`${mainButton} w-full sm:w-auto`} aria-disabled={busy || undefined}>
         <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ البيانات', busy ? 'Saving…' : 'Save my details')}</Busy>
@@ -207,7 +207,7 @@ function PasswordForm({ source, T, onSignOut }: { source: HqSource; T: T; onSign
       {error && <Notice tone="danger">{error}</Notice>}
       {saved && (
         <div className="space-y-3">
-          <Notice tone="success">{T('حُفظت كلمة المرور الجديدة. أُنهي دخولك الحالي لحمايتك، فادخل من جديد بكلمة المرور الجديدة.', 'New password saved. Your current sign-in has ended to keep your account safe, so sign in again with the new password.')}</Notice>
+          <Notice tone="success">{T('حُفظت كلمة المرور الجديدة. سُجّل خروجك لحمايتك، فادخل من جديد بكلمة المرور الجديدة.', 'New password saved. Your current sign-in has ended to keep your account safe, so sign in again with the new password.')}</Notice>
           {onSignOut && <button type="button" className={`${outlineButton} min-h-12 w-full sm:w-auto sm:min-h-10`} onClick={() => { void onSignOut(); }}>{T('الدخول من جديد', 'Sign in again')}</button>}
         </div>
       )}
@@ -215,7 +215,7 @@ function PasswordForm({ source, T, onSignOut }: { source: HqSource; T: T; onSign
         hint={tried && short ? T('كلمة المرور من 10 إلى 72 حرفاً.', 'The password must be 10 to 72 characters.') : T('من 10 إلى 72 حرفاً.', '10 to 72 characters.')}
         invalid={tried && short} value={password} onChange={(v) => { setPw(v); setSaved(false); }} />
       <TextField id="account-password-again" type="password" autoComplete="new-password" dir="ltr" label={T('أعد كتابتها', 'Type it again')}
-        hint={tried && differs && !short ? T('الكلمتان غير متطابقتين. اكتبها مرة أخرى.', 'The two do not match. Type it again.') : undefined}
+        hint={tried && differs && !short ? T('كلمتا المرور غير متطابقتين. أعد كتابتها.', 'The two do not match. Type it again.') : undefined}
         invalid={tried && differs && !short} value={again} onChange={(v) => { setAgain(v); setSaved(false); }} />
       <button type="submit" className={`${outlineButton} min-h-12 w-full sm:w-auto sm:min-h-10`} aria-disabled={busy || undefined}>
         <Busy busy={busy}>{T(busy ? 'جارٍ الحفظ…' : 'حفظ كلمة المرور', busy ? 'Saving…' : 'Save the password')}</Busy>

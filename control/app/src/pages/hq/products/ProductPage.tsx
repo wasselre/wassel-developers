@@ -48,7 +48,7 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
       <Card title={t('ماذا نقول للعميل اليوم', 'What we can tell a client today')}>{product.clientCan ? <Fold><Rich text={product.clientCan} /></Fold> : <EmptyLine message={t('لم يُكتب بعد', 'Not written yet')} />}</Card>
       <Card title={t('المسؤولون', 'Who leads it')}>
         <Pairs items={[
-          { label: t('مدير المنتج: ماذا ولماذا', 'Product manager: what and why'), value: personName(product.manager, t) }, { label: t('المسؤول التقني: كيف', 'Technical lead: how'), value: personName(product.lead, t) },
+          { label: t('مدير المنتج: ما نبنيه ولماذا', 'Product manager: what and why'), value: personName(product.manager, t) }, { label: t('المسؤول التقني: كيف نبنيه', 'Technical lead: how'), value: personName(product.lead, t) },
           ...(product.outside ? [{ label: t('الجهة الخارجية', 'Outside party'), value: <bdi>{product.outside}</bdi> }, { label: t('من يتابع معها', 'Who talks to them'), value: personName(product.contact, t) }] : []),
         ]} />
       </Card>
@@ -64,17 +64,17 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
         <PageTop title={nameOf(product, language)} kind={product.parentId ? t('جزء من منتج', 'Part of a product') : t('منتج', 'Product')} phone={phone}
           breadcrumb={[{ label: product.parentId ? (language === 'ar' ? product.parentAr : product.parentEn) ?? '' : t('المنتجات', 'Products'), href: routeHref(up), onClick: () => navigate(up) }]}
-          tags={product.archivedAt ? [{ key: 'away', label: t('محفوظ جانباً', 'Put away'), tone: 'quiet' }] : undefined}
-          primary={{ label: t('هدف جديد', 'New goal'), onClick: () => setOpen('goal'), disabledReason: product.archivedAt ? t('المنتج محفوظ جانباً', 'The product is put away') : plans ? undefined : t('تحتاج صلاحية التخطيط', 'You need permission to plan') }}
+          tags={product.archivedAt ? [{ key: 'away', label: t('مؤرشف', 'Put away'), tone: 'quiet' }] : undefined}
+          primary={{ label: t('هدف جديد', 'New goal'), onClick: () => setOpen('goal'), disabledReason: product.archivedAt ? t('المنتج مؤرشف', 'The product is put away') : plans ? undefined : t('تحتاج صلاحية التخطيط', 'You need permission to plan') }}
           menu={[
             { key: 'edit', label: t('تعديل المنتج', 'Edit the product'), onClick: () => setOpen('edit'), disabledReason: product.canLead ? undefined : none },
-            ...(may(MANAGE) ? [{ key: 'away', label: product.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('حفظه جانباً', 'Put away'), onClick: () => setOpen('away'), disabledReason: product.goals.some((g) => g.step !== 'live' && g.health !== 'dropped') ? t('انقل أهدافه المفتوحة أولاً', 'Move its open goals first') : undefined }] : []),
+            ...(may(MANAGE) ? [{ key: 'away', label: product.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('away'), disabledReason: product.goals.some((g) => g.step !== 'live' && g.health !== 'dropped') ? t('انقل أهدافه المفتوحة أولاً', 'Move its open goals first') : undefined }] : []),
           ]} />
         <RecordLayout main={main} side={side} />
         {open === 'edit' && <ProductForm product={product} onClose={() => setOpen(null)} onSaved={refresh} />}
         {open === 'part' && <ProductForm parent={product} onClose={() => setOpen(null)} onSaved={refresh} />}
         {open === 'goal' && <GoalForm place={subject} onClose={() => setOpen(null)} onSaved={(goal) => navigate({ name: 'goal', id: goal.id })} />}
-        <ConfirmAction open={open === 'away'} onClose={() => setOpen(null)} title={product.archivedAt ? t('إعادة المنتج للقائمة؟', 'Bring the product back?') : t('حفظ المنتج جانباً؟', 'Put the product away?')} actionLabel={product.archivedAt ? t('إعادته', 'Bring back') : t('حفظه جانباً', 'Put away')}
+        <ConfirmAction open={open === 'away'} onClose={() => setOpen(null)} title={product.archivedAt ? t('إعادة المنتج للقائمة؟', 'Bring the product back?') : t('أرشفة المنتج؟', 'Put the product away?')} actionLabel={product.archivedAt ? t('إعادته', 'Bring back') : t('أرشفته', 'Put away')}
           consequence={product.archivedAt ? t('سيظهر من جديد بين المنتجات.', 'It will show among the products again.') : t('يختفي من القائمة ويبقى محفوظاً بكل ما فيه.', 'It leaves the list and is kept with everything in it.')}
           onConfirm={async () => { await pr(source, 'product.save', { id: product.id, version: product.version, archived: !product.archivedAt }); setOpen(null); refresh(); }} />
       </div>
@@ -103,13 +103,13 @@ export function GoalList({ goals, canLead, onAdd, onChanged }: { goals: Goal[]; 
         <Rows label={t('الأهداف المفتوحة', 'Open goals')}>{open.map((goal, i) => (
           <li key={goal.id} className="flex items-center">
             <div className="min-w-0 flex-1"><GoalRow goal={goal} /></div>
-            {sorting && <><IconButton label={`${t('تقديم', 'Move up')}: ${goal.title}`} icon={<ArrowUp aria-hidden="true" size={18} />} disabled={i === 0 || busy !== null} onClick={() => { void move(i, -1); }} /><IconButton label={`${t('تأخير', 'Move down')}: ${goal.title}`} icon={<ArrowDown aria-hidden="true" size={18} />} disabled={i === open.length - 1 || busy !== null} onClick={() => { void move(i, 1); }} /></>}
+            {sorting && <><IconButton label={`${t('نقل لأعلى', 'Move up')}: ${goal.title}`} icon={<ArrowUp aria-hidden="true" size={18} />} disabled={i === 0 || busy !== null} onClick={() => { void move(i, -1); }} /><IconButton label={`${t('نقل لأسفل', 'Move down')}: ${goal.title}`} icon={<ArrowDown aria-hidden="true" size={18} />} disabled={i === open.length - 1 || busy !== null} onClick={() => { void move(i, 1); }} /></>}
           </li>
         ))}</Rows>
       )}
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         {canLead && open.length > 1 && <FilterChip pressed={sorting} onChange={setSorting}>{t('ترتيب الأهداف', 'Reorder goals')}</FilterChip>}
-        {rest.length > 0 && <FilterChip pressed={all} onChange={setAll}>{t(`أظهر المنتهية (${rest.length})`, `Show finished (${rest.length})`)}</FilterChip>}
+        {rest.length > 0 && <FilterChip pressed={all} onChange={setAll}>{t(`إظهار المنتهية (${rest.length})`, `Show finished (${rest.length})`)}</FilterChip>}
       </div>
       {all && <Rows label={t('الأهداف المنتهية', 'Finished goals')}>{rest.map((goal) => <li key={goal.id}><GoalRow goal={goal} /></li>)}</Rows>}
     </div>

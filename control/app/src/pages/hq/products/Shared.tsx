@@ -11,7 +11,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { DecisionForm, DocForm, NowForm, StartForm, WaitForm, type Subject } from './forms';
 import { Card, InlineText, PageState, Row, Rows, stepTone, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
 import { Rich } from './Rich';
-import { daysWords, docWords, fullName, messagesWords, stepWords, talkWords, viaWords } from './words';
+import { docWords, fullName, messagesWords, sinceWords, stepWords, talkWords, viaWords } from './words';
 
 export type SharedTab = 'discussions' | 'decisions' | 'documents' | 'relations';
 
@@ -36,7 +36,7 @@ export function NowCard({ now, subject, mine, waits, onChanged }: { now: Now; su
             {mine && <div className="mt-2 flex flex-wrap gap-2"><Button tone="secondary" busy={busy === 'yes'} onClick={() => { void answer(true); }}>{t('اعتمادها', 'Approve it')}</Button><Button tone="quiet" busy={busy === 'no'} onClick={() => { void answer(false); }}>{t('تجاهلها', 'Drop it')}</Button></div>}
           </div>
         )}
-        {waits.length > 0 && <ul className="m-0 flex list-none flex-col gap-1 p-0 text-base leading-7">{waits.map((w) => <li key={w.id}><strong>{t('ننتظر', 'Waiting on')}</strong> <bdi>{waitName(w, language)}</bdi>{w.contact && ` (${t('يتابعه', 'with')} ${w.contact.name})`} · {t('منذ', 'for')} {daysWords(w.days, language)}</li>)}</ul>}
+        {waits.length > 0 && <ul className="m-0 flex list-none flex-col gap-1 p-0 text-base leading-7">{waits.map((w) => <li key={w.id}><strong>{t('ننتظر', 'Waiting on')}</strong> <bdi>{waitName(w, language)}</bdi>{w.contact && ` (${t('يتابعه', 'with')} ${w.contact.name})`} · {sinceWords(w.days, language)}</li>)}</ul>}
       </div>
       {open && <NowForm subject={subject} body={now?.draft && mine ? now.draft : now?.body ?? ''} mine={mine} onClose={() => setOpen(null)} onSaved={onChanged} />}
     </Card>
@@ -79,7 +79,7 @@ function TalkList({ subject }: { subject: Subject }) {
           ))}</Rows>
         </>
       )}
-      {state.kind === 'ready' && state.data.some((talk) => talk.closedAt) && <FilterChip pressed={closed} onChange={setClosed}>{t('أظهر النقاشات المغلقة', 'Show closed discussions')}</FilterChip>}
+      {state.kind === 'ready' && state.data.some((talk) => talk.closedAt) && <FilterChip pressed={closed} onChange={setClosed}>{t('إظهار النقاشات المغلقة', 'Show closed discussions')}</FilterChip>}
       {open && <StartForm subject={subject} onClose={() => setOpen(false)} onSaved={(id) => navigate({ name: 'discussion', id })} />}
     </div>
   );
@@ -142,11 +142,11 @@ function DocList({ subject, onChanged }: { subject: Subject; onChanged: () => vo
           <Rows label={t('المستندات', 'Documents')}>{state.data.map((doc) => {
             const v = doc.current ?? doc.proposed;
             return <li key={doc.id}><Row to={{ name: 'doc', id: doc.id }} title={<bdi>{doc.title}</bdi>} note={v ? `${t(`النسخة ${v.no}`, `Version ${v.no}`)} · ${v.by?.name ?? ''} · ${whenWords(v.at, language, new Date(), true)}${v.file ? ` · ${v.file.name}` : ''}` : ''}
-              end={<><StatusChip>{t(...docWords[doc.type])}</StatusChip>{doc.kind === 'plan' && doc.proposed && <StatusChip tone="sand">{t('ينتظر الموافقة', 'Waits to be agreed')}</StatusChip>}{doc.archivedAt && <StatusChip>{t('محفوظ جانباً', 'Put away')}</StatusChip>}</>} /></li>;
+              end={<><StatusChip>{t(...docWords[doc.type])}</StatusChip>{doc.kind === 'plan' && doc.proposed && <StatusChip tone="sand">{t('ينتظر الموافقة', 'Waits to be agreed')}</StatusChip>}{doc.archivedAt && <StatusChip>{t('مؤرشف', 'Put away')}</StatusChip>}</>} /></li>;
           })}</Rows>
         </>
       )}
-      <FilterChip pressed={away} onChange={setAway}>{t('أظهر ما حُفظ جانباً', 'Show what was put away')}</FilterChip>
+      <FilterChip pressed={away} onChange={setAway}>{t('إظهار المؤرشف', 'Show what was put away')}</FilterChip>
       {open && <DocForm subject={subject} onClose={() => setOpen(false)} onSaved={(doc) => { onChanged(); navigate({ name: 'doc', id: doc.id }); }} />}
     </div>
   );
@@ -180,8 +180,8 @@ export function RelationsList({ about, onChanged, canAdd }: { about: Subject & {
             <ul className="pr-rows m-0 list-none p-0">{waiting.map((w) => (
               <li key={w.id} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1"><Row to={w.onGoalId ? { name: 'goal', id: w.onGoalId } : w.onProduct ? { name: 'product', id: w.onProduct.id } : undefined} title={<bdi>{waitName(w, language)}</bdi>}
-                  note={[w.why, w.contact && `${t('يتابعه', 'with')} ${w.contact.name}`, `${t('منذ', 'for')} ${daysWords(w.days, language)}`].filter(Boolean).join(' · ')} end={w.onStep && <StatusChip tone={stepTone(w.onStep)}>{t(...stepWords[w.onStep])}</StatusChip>} /></div>
-                {writes && <Button tone="quiet" onClick={() => { void end(w); }}>{t('انتهى', 'Done')}</Button>}
+                  note={[w.why, w.contact && `${t('يتابعه', 'with')} ${w.contact.name}`, `${sinceWords(w.days, language)}`].filter(Boolean).join(' · ')} end={w.onStep && <StatusChip tone={stepTone(w.onStep)}>{t(...stepWords[w.onStep])}</StatusChip>} /></div>
+                {writes && <Button tone="quiet" onClick={() => { void end(w); }}>{t('انتهى الانتظار', 'Waiting is over')}</Button>}
               </li>
             ))}</ul>
           )}
@@ -189,8 +189,8 @@ export function RelationsList({ about, onChanged, canAdd }: { about: Subject & {
       )}
       {canAdd && (
         <section>
-          <h3 className="m-0 mb-1 text-lg font-bold">{t('يعطّل', 'Holding up')}</h3>
-          {holding.length === 0 ? <EmptyLine message={t('لا أحد ينتظر هذا', 'Nobody waits on this')} /> : <Rows label={t('يعطّل', 'Holding up')}>{holding.map((w) => <li key={w.id}><Row to={w.goalId ? { name: 'goal', id: w.goalId } : { name: 'product', id: w.productId! }} title={<bdi>{w.title ?? fullName(w.product, language)}</bdi>} note={[w.title && fullName(w.product, language), w.why, `${t('منذ', 'for')} ${daysWords(w.days, language)}`].filter(Boolean).join(' · ')} /></li>)}</Rows>}
+          <h3 className="m-0 mb-1 text-lg font-bold">{t('ما ينتظره', 'Waiting on it')}</h3>
+          {holding.length === 0 ? <EmptyLine message={t('لا شيء ينتظره', 'Nothing waits on it')} /> : <Rows label={t('ما ينتظره', 'Waiting on it')}>{holding.map((w) => <li key={w.id}><Row to={w.goalId ? { name: 'goal', id: w.goalId } : { name: 'product', id: w.productId! }} title={<bdi>{w.title ?? fullName(w.product, language)}</bdi>} note={[w.title && fullName(w.product, language), w.why, `${sinceWords(w.days, language)}`].filter(Boolean).join(' · ')} /></li>)}</Rows>}
         </section>
       )}
       <section>

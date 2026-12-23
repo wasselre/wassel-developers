@@ -88,5 +88,5 @@ Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page s
 
 ```bash
 npx vitest run control/test/hq-products.test.mjs control/test/hq-products-view.test.tsx control/test/hq-notify.test.mjs control/test/hq-dev-connector.test.mjs
-node scripts/product/rendered/hq-products.mjs
+node control/test/rendered/hq-products.mjs
 ```

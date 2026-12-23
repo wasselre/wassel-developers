@@ -16,7 +16,7 @@ export default function TurnPage({ state, reload, refresh }: { state: LoadState<
   const { t } = useWords();
   const phone = useNarrowScreen();
   const { report, banner } = useFail();
-  const top = <PageTop title={t('دوري', 'My turn')} phone={phone} help={{ topic: t('دوري', 'My turn'), content: t('كل ما ينتظرك من جميع المنتجات: ما يحتاج ردك، وما عليك إنجازه، وما ينتظر فحصك.', 'Everything that waits for you across all products: what needs your answer, what you have to do, and what waits for your check.') }} refresh={{ onClick: refresh }} />;
+  const top = <PageTop title={t('المطلوب مني', 'My turn')} phone={phone} help={{ topic: t('المطلوب مني', 'My turn'), content: t('كل ما ينتظرك من جميع المنتجات: ما يحتاج ردك، وما عليك إنجازه، وما ينتظر فحصك.', 'Everything that waits for you across all products: what needs your answer, what you have to do, and what waits for your check.') }} refresh={{ onClick: refresh }} />;
   if (state.kind !== 'ready') return <>{top}<PageState state={state} onRetry={reload} variant="list" /></>;
   const { reply, check } = state.data; const work = state.data.do;
   const empty = reply.length + work.length + check.length === 0;
@@ -57,8 +57,8 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
     now: [language === 'ar' ? item.titleAr ?? item.title : item.title, t(`كتب ${by} مسودة «الآن» وتنتظر اعتمادك`, `${by} drafted “Now”; it waits for your approval`)],
     goal: [item.title, ''],
     lines: [item.title, `${linesWords(item.lines?.length ?? 0, language)}: ${item.lines?.map((line) => line.title).join(t('، ', ', ')) ?? ''}`],
-    plan: [item.title, item.disagreed ? t('اختلفوا عليها، والقرار لك', 'They disagree; the decision is yours') : `${t('خطة تنتظر موافقتك', 'A plan waits for your agreement')}${item.text ? `: ${item.text}` : ''}`],
-    live: [item.title, t('كل البنود تعمل. أطلقه للعملاء ثم سجّله «يعمل»', 'Every line works. Release it, then mark it live')],
+    plan: [item.title, item.disagreed ? t('لم يتفق المراجعون على الخطة، والقرار لك', 'They disagree; the decision is yours') : `${t('خطة تنتظر موافقتك', 'A plan waits for your agreement')}${item.text ? `: ${item.text}` : ''}`],
+    live: [item.title, t('جميع البنود تعمل. أطلقه للعملاء ثم سجّل إطلاقه', 'Every line works. Release it, then mark it live')],
   };
   const [title, note] = words[item.type];
   // Something that only names me is finished once I have seen it; a question stays until I answer or say I saw it.

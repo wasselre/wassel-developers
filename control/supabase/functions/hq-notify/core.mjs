@@ -34,7 +34,7 @@ export function summaryWords(data = {}, language = 'ar') {
   const t = (ar, en) => (language === 'en' ? en : ar);
   return [
     data.reply > 0 && t(`للرد: ${data.reply}`, `To answer: ${data.reply}`),
-    data.do > 0 && t(`للعمل: ${data.do}`, `To do: ${data.do}`),
+    data.do > 0 && t(`للإنجاز: ${data.do}`, `To do: ${data.do}`),
     data.check > 0 && t(`للفحص: ${data.check}`, `To check: ${data.check}`),
     data.news > 0 && t(`جديد: ${data.news}`, `New: ${data.news}`),
   ].filter(Boolean).join(' · ');

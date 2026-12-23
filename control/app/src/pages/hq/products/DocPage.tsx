@@ -39,7 +39,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
   const subject: Subject = doc.goalId ? { goalId: doc.goalId, label: doc.goalTitle ?? '' } : { productId: doc.productId, label: fullName(doc.product, language) };
   const up: HqRoute = doc.goalId ? { name: 'goal', id: doc.goalId } : { name: 'product', id: doc.productId! };
   const writes = may(PLAN) || may(BUILD);
-  const stateWords = (v: Version) => (v.state === 'current' ? t('الحالية', 'Current') : v.state === 'proposed' ? t('تنتظر الموافقة', 'Waiting to be agreed') : v.state === 'refused' ? t('لم يُتفق عليها', 'Not agreed') : t('سابقة', 'Earlier'));
+  const stateWords = (v: Version) => (v.state === 'current' ? t('الحالية', 'Current') : v.state === 'proposed' ? t('تنتظر الموافقة', 'Waiting to be agreed') : v.state === 'refused' ? t('لم يوافَق عليها', 'Not agreed') : t('سابقة', 'Earlier'));
   const after = () => { refresh(); reloadTurn(); };
   const answering = version?.state === 'proposed' && doc.myAnswer;
 
@@ -51,8 +51,8 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
         {version.change && <p className="m-0 rounded-xl bg-brand-cream px-3 py-2 text-base leading-7" dir="auto"><strong>{t('ما الذي تغيّر:', 'What changed:')}</strong> {version.change}</p>}
         {version.comment && <div><Button tone="quiet" onClick={() => navigate({ name: 'discussion', id: version.comment!.discussionId, message: version.comment!.messageId })}>{t('فتح التعليق الذي جاء منه', 'Open the comment it came from')}</Button></div>}
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          {before && <FilterChip pressed={changes} onChange={setChanges}>{t(`أظهر الفرق عن النسخة ${before.no}`, `Show what changed from version ${before.no}`)}</FilterChip>}
-          {doc.marks.some((m) => m.versionId === version.id) && !changes && <FilterChip pressed={marks} onChange={setMarks}>{t('أظهر علامات التعليقات', 'Show comment marks')}</FilterChip>}
+          {before && <FilterChip pressed={changes} onChange={setChanges}>{t(`إظهار الفرق عن النسخة ${before.no}`, `Show what changed from version ${before.no}`)}</FilterChip>}
+          {doc.marks.some((m) => m.versionId === version.id) && !changes && <FilterChip pressed={marks} onChange={setMarks}>{t('إظهار علامات التعليقات', 'Show comment marks')}</FilterChip>}
         </div>
         <WithBody version={version}>{(whole) => (before && changes
           ? <WithBody version={before}>{(old) => <Changes before={old.body ?? ''} after={whole.body ?? ''} />}</WithBody>
@@ -87,20 +87,20 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
     <LiveLinks texts={[]}>
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
         <PageTop title={doc.title} kind={t(...docWords[doc.type])} phone={phone} breadcrumb={[{ label: doc.goalTitle ?? fullName(doc.product, language), href: routeHref(up), onClick: () => navigate(up) }]}
-          tags={doc.archivedAt ? [{ key: 'away', label: t('محفوظ جانباً', 'Put away'), tone: 'quiet' }] : undefined}
+          tags={doc.archivedAt ? [{ key: 'away', label: t('مؤرشف', 'Put away'), tone: 'quiet' }] : undefined}
           primary={answering ? { label: t('موافقة', 'Agree'), busy: agreeing, onClick: () => { setAgreeing(true); pr(source, 'plan.answer', { versionId: version.id, agree: true }).then(after, () => setOpen('disagree')).finally(() => setAgreeing(false)); } }
             : { label: plan ? t('اقتراح تعديل', 'Propose a change') : t('نسخة جديدة', 'New version'), onClick: () => setOpen('edit'), disabledReason: !writes ? t('تحتاج صلاحية كتابة الخطط', 'You need permission to write plans') : undefined }}
           secondaryButton={answering ? { label: t('عدم موافقة', 'Don’t agree'), onClick: () => setOpen('disagree') } : undefined}
           menu={[
             ...(answering ? [{ key: 'edit', label: t('اقتراح تعديل', 'Propose a change'), onClick: () => setOpen('edit') }] : []),
-            ...(!plan ? [{ key: 'away', label: doc.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('حفظه جانباً', 'Put away'), onClick: () => setOpen('archive'), disabledReason: writes ? undefined : t('تحتاج صلاحية', 'You need permission') }] : []),
+            ...(!plan ? [{ key: 'away', label: doc.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('archive'), disabledReason: writes ? undefined : t('تحتاج صلاحية', 'You need permission') }] : []),
           ]} />
         <RecordLayout main={main} side={side} />
         {picked && <CommentWhere picked={picked} subject={subject} onClose={() => setPicked(null)} />}
         {open === 'edit' && <WithEdit doc={doc} subject={subject} onClose={() => setOpen(null)} onSaved={() => { setChosen(null); after(); }} />}
         {open === 'disagree' && version && <Disagree versionId={version.id} onClose={() => setOpen(null)} onSaved={after} />}
-        <ConfirmAction open={open === 'archive'} onClose={() => setOpen(null)} title={doc.archivedAt ? t('إعادة المستند للقائمة؟', 'Bring the document back?') : t('حفظ المستند جانباً؟', 'Put the document away?')}
-          consequence={doc.archivedAt ? t('سيظهر من جديد في قائمة المستندات.', 'It will show in the list of documents again.') : t('يختفي من القائمة ويبقى محفوظاً بكل نسخه وروابطه.', 'It leaves the list and is kept with all its versions and links.')} actionLabel={doc.archivedAt ? t('إعادته', 'Bring back') : t('حفظه جانباً', 'Put away')}
+        <ConfirmAction open={open === 'archive'} onClose={() => setOpen(null)} title={doc.archivedAt ? t('إعادة المستند للقائمة؟', 'Bring the document back?') : t('أرشفة المستند؟', 'Put the document away?')}
+          consequence={doc.archivedAt ? t('سيظهر من جديد في قائمة المستندات.', 'It will show in the list of documents again.') : t('يختفي من القائمة ويبقى محفوظاً بكل نسخه وروابطه.', 'It leaves the list and is kept with all its versions and links.')} actionLabel={doc.archivedAt ? t('إعادته', 'Bring back') : t('أرشفته', 'Put away')}
           onConfirm={async () => { await pr(source, 'doc.save', { id: doc.id, archived: !doc.archivedAt }); setOpen(null); refresh(); }} />
       </div>
     </LiveLinks>
@@ -143,7 +143,7 @@ function Changes({ before, after }: { before: string; after: string }) {
         const head = name !== said && line.t !== 'del'; if (head) said = name;
         return (
           <div key={i} style={{ whiteSpace: 'normal' }}>
-            {gap > 0 && <p className="m-0 py-1 text-sm text-brand-earth">{t(`… ${gap} سطر لم يتغير`, `… ${gap} unchanged lines`)}{head && name ? ` · ${name}` : ''}</p>}
+            {gap > 0 && <p className="m-0 py-1 text-sm text-brand-earth">{t(`… أسطر لم تتغير: ${gap}`, `… ${gap} unchanged lines`)}{head && name ? ` · ${name}` : ''}</p>}
             <div className={line.t === 'add' ? 'pr-add' : line.t === 'del' ? 'pr-del' : ''} style={{ whiteSpace: 'pre-wrap', padding: '1px 8px' }}><span className="standard-visually-hidden">{line.t === 'add' ? t('أُضيف: ', 'Added: ') : line.t === 'del' ? t('حُذف: ', 'Removed: ') : ''}</span>{line.text || ' '}</div>
           </div>
         );

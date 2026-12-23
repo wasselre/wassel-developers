@@ -506,7 +506,7 @@ const ar: Record<HqKey, string> = {
   navAudit: 'سجل التغييرات',
   navFleet: 'أسطول الشركات',
   navDev: 'مساحة التطوير',
-  navTurn: 'دوري',
+  navTurn: 'المطلوب مني',
   navProducts: 'المنتجات',
   navDashboard: 'اللوحة',
   navAdd: 'إضافة',

@@ -98,7 +98,7 @@ async function seed(db: Db, owner: string, lead: string, manager: string) {
   await run(lead, 'goal.step', { id: pay.id, step: 'planning' });
   await run(manager, 'goal.save', { title: 'توزيع العملاء على فريق المبيعات', productId: id('CRM'), want: 'كل عميل جديد يصل إلى البائع المناسب فوراً حسب القواعد التي تختارها الشركة.', ownerId: owner, targetOn: day(20), versionOne: true });
 
-  const idea = await run(manager, 'discussion.start', { productId: id('Competitors'), kind: 'idea', title: 'تنبيه حين ينزل منافس أسعاره', body: 'لو عرف العميل في اليوم نفسه أن مشروعاً قريباً خفّض أسعاره لاستطاع أن يرد بسرعة. ما رأيكم؟', needsReply: [owner] });
+  const idea = await run(manager, 'discussion.start', { productId: id('Competitors'), kind: 'idea', title: 'تنبيه حين يخفّض منافس أسعاره', body: 'لو عرف العميل في اليوم نفسه أن مشروعاً قريباً خفّض أسعاره لاستطاع أن يرد بسرعة. ما رأيكم؟', needsReply: [owner] });
   await run(lead, 'message.post', { discussionId: idea.id, body: `يمكن بعد أن ننتهي من [قراءة قوائم الأسعار](hq:goal/${prices.id}).` });
   await run(lead, 'decision.save', { goalId: whats.id, body: 'نبدأ برقم واحد لكل شركة، ونضيف الأرقام الأخرى لاحقاً.' }, 'connector');
   await run(lead, 'discussion.start', { kind: 'problem', title: 'زر الحفظ لا يظهر على الجوال', body: 'في صفحة الوحدة على شاشة صغيرة يختفي الزر خلف القائمة.' });

@@ -21,7 +21,7 @@ import { Fold, LiveLinks, PageState, useArea, useBusy, useFail, useKept, useMay,
 import { FileOpen, FullReader, MoveTalk, ShortReader, VersionLine, WithBody, draftKey, linesText, newDraft, type Held, type PickedLines, type TalkDraft } from './PlanView';
 import { Rich } from './Rich';
 import { EMPTY, Writer, type Written } from './Writer';
-import { fullName, messagesWords, talkWords, viaWords } from './words';
+import { fullName, talkWords, viaWords } from './words';
 
 type Actions = {
   reply: (comment: Comment) => void; settle: (comment: Comment, settled: boolean) => void; apply: (comment: Comment) => void; quote: (message: Message, lines: { from: number; to: number }) => void;
@@ -87,7 +87,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
   };
   const composer = can && !talk.closedAt ? (
     <Composer draft={draft} setDraft={setDraft} files={files} setFiles={setFiles} attaching={attaching} setAttaching={setAttaching} send={send} busy={busy === 'send'} ready={ready} />
-  ) : <p className="m-0 text-base text-brand-earth">{talk.closedAt ? t('هذا النقاش مغلق. افتحه من جديد لتكتب فيه.', 'This discussion is closed. Open it again to write.') : t('تقرأ هذا النقاش فقط. الكتابة تحتاج صلاحية.', 'You can read this discussion. Writing needs permission.')}</p>;
+  ) : <p className="m-0 text-base text-brand-earth">{talk.closedAt ? t('هذا النقاش مغلق. افتحه من جديد لتكتب فيه.', 'This discussion is closed. Open it again to write.') : t('يمكنك قراءة هذا النقاش فقط، والكتابة فيه تحتاج إلى صلاحية.', 'You can read this discussion. Writing needs permission.')}</p>;
   const planId = beside ?? talk.planId;
   const closer = talk.mine || talk.canLead;
   const notCloser = t('لمن بدأ النقاش أو مدير المنتج', 'For whoever started it or the product manager');
@@ -106,10 +106,10 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
     <LiveLinks texts={talk.list.flatMap((m) => [m.body, ...m.comments.map((c) => c.body)])}>
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
         <PageTop title={talk.title} kind={t(...talkWords[talk.kind])} phone={phone}
-          breadcrumb={[{ label: talk.goalTitle ?? (talk.product ? fullName(talk.product, language) : t('دوري', 'My turn')), onClick: back, href: routeHref(talk.goalId ? { name: 'goal', id: talk.goalId } : talk.productId ? { name: 'product', id: talk.productId } : { name: 'turn' }) }]}
+          breadcrumb={[{ label: talk.goalTitle ?? (talk.product ? fullName(talk.product, language) : t('المطلوب مني', 'My turn')), onClick: back, href: routeHref(talk.goalId ? { name: 'goal', id: talk.goalId } : talk.productId ? { name: 'product', id: talk.productId } : { name: 'turn' }) }]}
           tags={[...(talk.closedAt ? [{ key: 'closed', label: t('مغلق', 'Closed'), tone: 'quiet' as const }] : []), ...(talk.waitingOn.length ? [{ key: 'wait', label: `${t('ننتظر', 'Waiting on')} ${talk.waitingOn.map((p) => (p.id === me.id ? t('ردك', 'you') : p.name)).join(t('، ', ', '))}`, tone: 'sand' as const }] : [])]}
           primary={can ? { label: t('حفظ قرار', 'Save a decision'), onClick: () => setWindow('decision') } : undefined}
-          secondaryButton={planId ? { label: beside ? t('إخفاء الخطة', 'Hide the plan') : t('فتح الخطة بجانبه', 'Plan beside it'), onClick: () => { setBeside(beside ? null : planId); setBesideVersion(null); } } : undefined} menu={menu} />
+          secondaryButton={planId ? { label: beside ? t('إخفاء الخطة', 'Hide the plan') : t('عرض الخطة بجانب النقاش', 'Plan beside it'), onClick: () => { setBeside(beside ? null : planId); setBesideVersion(null); } } : undefined} menu={menu} />
         {banner}
         {talk.closedNote && <p className="m-0 text-base leading-7"><strong>{t('أُغلق:', 'Closed:')}</strong> <bdi>{talk.closedNote}</bdi></p>}
         <Decisions talk={talk} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
@@ -153,7 +153,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
 // The messages ---------------------------------------------------------------------------------------------------------
 
 function Thread({ talk, every, actions, jump, can }: { talk: TalkDetail; every: boolean; actions: Actions; jump?: string; can: boolean }) {
-  const { t, language } = useWords();
+  const { t } = useWords();
   const [all, setAll] = useState(every);
   // What was unread when the page opened stays shown, though reading it marks it read.
   const readAt = useRef(talk.readAt);
@@ -168,7 +168,7 @@ function Thread({ talk, every, actions, jump, can }: { talk: TalkDetail; every: 
         if (!isShown(message, i)) {
           if (told) return null;
           told = true;
-          return <li key="more"><Button tone="quiet" onClick={() => setAll(true)}>{t(`${messagesWords(hidden, language)} سابقة`, `${hidden} earlier message${hidden === 1 ? '' : 's'}`)}</Button></li>;
+          return <li key="more"><Button tone="quiet" onClick={() => setAll(true)}>{t(`رسائل سابقة: ${hidden}`, `${hidden} earlier message${hidden === 1 ? '' : 's'}`)}</Button></li>;
         }
         return <MessageCard key={message.id} message={message} actions={actions} jump={message.id === jump} can={can && !talk.closedAt} />;
       })}
@@ -197,7 +197,7 @@ function MessageCard({ message, actions, jump, can, open, inFull }: { message: M
   return (
     <li id={inFull ? undefined : `m-${message.id}`} className={`rounded-2xl border bg-white p-4 ${message.myTurn ? 'border-brand-copper' : 'border-brand-earth/15'} ${jump ? 'pr-spot' : ''}`}>
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6 text-brand-earth">
-        <strong className="text-base text-brand-shade"><bdi>{message.by?.name ?? t('شخص غادر', 'Someone who left')}</bdi></strong>
+        <strong className="text-base text-brand-shade"><bdi>{message.by?.name ?? t('عضو سابق', 'Someone who left')}</bdi></strong>
         {message.via !== 'app' && <span>{viaWords(message.via, t)}</span>}
         <span>{whenWords(message.at, language)}</span>
         {message.editedAt && <span>({t('عُدّلت', 'edited')})</span>}
@@ -210,7 +210,7 @@ function MessageCard({ message, actions, jump, can, open, inFull }: { message: M
       {can && (
         <div className="mt-2 flex flex-wrap gap-1">
           {message.myTurn && <Button tone="secondary" icon={<CheckCheck aria-hidden="true" size={18} />} busy={actions.toggleTurn === `seen:${message.id}`} onClick={() => actions.seen(message)}>{t('اطّلعت', 'Seen')}</Button>}
-          {message.body && <Button tone="quiet" aria-pressed={picking} onClick={() => setPicking(!picking)}>{picking ? t('إلغاء', 'Cancel') : t('علّق على جزء', 'Comment on a part')}</Button>}
+          {message.body && <Button tone="quiet" aria-pressed={picking} onClick={() => setPicking(!picking)}>{picking ? t('إلغاء', 'Cancel') : t('التعليق على جزء', 'Comment on a part')}</Button>}
           {message.mine && message.body && <Button tone="quiet" onClick={() => actions.edit(message)}>{t('تعديل', 'Edit')}</Button>}
         </div>
       )}
@@ -227,8 +227,8 @@ function CommentCard({ comment, actions, can, open }: { comment: Comment; action
           <button type="button" className="min-h-11 rounded-lg px-1 text-start font-bold text-brand-earth hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => actions.openQuote(comment)}>
             <bdi>{comment.docTitle ?? t('رسالة سابقة', 'An earlier message')}</bdi>{comment.versionNo && ` · ${t(`النسخة ${comment.versionNo}`, `version ${comment.versionNo}`)}`}
           </button>
-          {comment.changed && <StatusChip tone="sand">{t('تغيّر النص بعده', 'Changed since')}</StatusChip>}
-          {comment.appliedNo ? <StatusChip tone="success">{t(`صار في النسخة ${comment.appliedNo}`, `In version ${comment.appliedNo}`)}</StatusChip> : comment.settledAt && <StatusChip tone="success">{t('حُسم', 'Settled')}</StatusChip>}
+          {comment.changed && <StatusChip tone="sand">{t('تغيّر النص بعد التعليق', 'Changed since')}</StatusChip>}
+          {comment.appliedNo ? <StatusChip tone="success">{t(`أُدرج في النسخة ${comment.appliedNo}`, `In version ${comment.appliedNo}`)}</StatusChip> : comment.settledAt && <StatusChip tone="success">{t('حُسم', 'Settled')}</StatusChip>}
         </div>
       )}
       {comment.quote && <blockquote className="pr-quote m-0 mb-2 whitespace-pre-line text-base leading-7" dir="auto">{plain(comment.quote)}</blockquote>}
@@ -236,8 +236,8 @@ function CommentCard({ comment, actions, can, open }: { comment: Comment; action
       {can && (
         <div className="mt-1 flex flex-wrap gap-1">
           <Button tone="quiet" icon={<MessageSquareReply aria-hidden="true" size={18} />} onClick={() => actions.reply(comment)}>{t('رد', 'Answer')}</Button>
-          {!comment.replyTo && <Button tone="quiet" busy={actions.toggleTurn === `settle:${comment.id}`} onClick={() => actions.settle(comment, !comment.settledAt)}>{comment.settledAt ? t('إعادة فتحه', 'Open again') : t('حُسم', 'Settle')}</Button>}
-          {!comment.replyTo && comment.docId && !comment.appliedId && <Button tone="quiet" onClick={() => actions.apply(comment)}>{t('تعديل الخطة به', 'Update the plan')}</Button>}
+          {!comment.replyTo && <Button tone="quiet" busy={actions.toggleTurn === `settle:${comment.id}`} onClick={() => actions.settle(comment, !comment.settledAt)}>{comment.settledAt ? t('إعادة فتحه', 'Open again') : t('اعتباره محسوماً', 'Settle')}</Button>}
+          {!comment.replyTo && comment.docId && !comment.appliedId && <Button tone="quiet" onClick={() => actions.apply(comment)}>{t('تعديل الخطة بناءً عليه', 'Update the plan')}</Button>}
         </div>
       )}
     </li>
@@ -362,7 +362,7 @@ function Decisions({ talk, onChanged, report }: { talk: TalkDetail; onChanged: (
           </li>
         ))}
       </ul>
-      <ConfirmAction open={refusing !== null} onClose={() => setRefusing(null)} title={t('إلغاء هذا الاقتراح؟', 'Drop this suggestion?')} consequence={t('لن يصير قراراً. يمكن اقتراحه من جديد.', 'It will not become a decision. It can be suggested again.')} actionLabel={t('إلغاء الاقتراح', 'Drop it')}
+      <ConfirmAction open={refusing !== null} onClose={() => setRefusing(null)} title={t('سحب هذا الاقتراح؟', 'Drop this suggestion?')} consequence={t('لن يصير قراراً. يمكن اقتراحه من جديد.', 'It will not become a decision. It can be suggested again.')} actionLabel={t('سحب الاقتراح', 'Drop it')}
         onConfirm={async () => { await pr(source, 'decision.answer', { id: refusing, accept: false }); setRefusing(null); onChanged(); }} />
     </Card>
   );
@@ -376,7 +376,7 @@ function Beside({ docs, id, version, onChoose, onPick, onFull, onClose }: {
   return (
     <section aria-label={t('الخطة', 'The plan')} className="min-w-0 rounded-2xl border border-brand-earth/15 bg-white p-4">
       <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
-        {docs.length > 1 ? <div className="min-w-0 flex-1"><SelectField label={t('المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.title }))} onChange={onChoose} /></div>
+        {docs.length > 1 ? <div className="min-w-0 flex-1"><SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.title }))} onChange={onChoose} /></div>
           : <h2 className="m-0 text-xl font-bold leading-8"><bdi>{docs[0]?.title ?? t('الخطة', 'The plan')}</bdi></h2>}
         <Button tone="quiet" icon={<PanelRightOpen aria-hidden="true" size={18} />} onClick={onClose}>{t('إخفاء', 'Hide')}</Button>
       </div>

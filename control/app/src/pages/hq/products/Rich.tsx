@@ -76,7 +76,7 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
   const bar = (block: Block) => picked && onPick && picked.to >= block.from && picked.to <= block.to && (
     <div key={`bar-${block.from}`} className="my-2 flex flex-wrap items-center gap-2 rounded-xl bg-brand-cream p-2" role="group" aria-label={t('السطور المختارة', 'Chosen lines')}>
       <Button tone="secondary" icon={<MessageSquareText aria-hidden="true" size={18} />} onClick={() => { onPick(picked); setPicked(null); window.getSelection?.()?.removeAllRanges(); }}>
-        {pickLabel ?? t('علّق على هذا', 'Comment on this')}
+        {pickLabel ?? t('التعليق على هذا', 'Comment on this')}
       </Button>
       <Button tone="quiet" onClick={() => setPicked(null)}>{t('إلغاء الاختيار', 'Clear')}</Button>
     </div>

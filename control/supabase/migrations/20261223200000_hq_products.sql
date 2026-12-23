@@ -11,7 +11,7 @@ INSERT INTO public.fleet_permission_catalog(key, label_en, label_ar) VALUES
   ('hq.products.view', 'See products, goals, plans and discussions', 'الاطلاع على المنتجات والأهداف والخطط والنقاشات'),
   ('hq.products.discuss', 'Write in discussions and add ideas and decisions', 'الكتابة في النقاشات وإضافة الأفكار والقرارات'),
   ('hq.products.plan', 'Write goals, plans and documents', 'كتابة الأهداف والخطط والمستندات'),
-  ('hq.products.build', 'Move the work of a goal and send it for checking', 'تحريك العمل في الهدف وإرساله للفحص'),
+  ('hq.products.build', 'Move the work of a goal and send it for checking', 'نقل الهدف بين مراحله وإرساله للفحص'),
   ('hq.products.check', 'Check finished work and agree plans', 'فحص العمل المنجز والموافقة على الخطط'),
   ('hq.products.manage', 'Set products, their leads and the direction', 'إدارة المنتجات ومسؤوليها والاتجاه العام'),
   ('hq.products.dashboard', 'See the development dashboard', 'الاطلاع على لوحة سير التطوير')
@@ -315,17 +315,25 @@ CREATE TABLE public.hq_push_devices (
 );
 CREATE INDEX hq_push_devices_user ON public.hq_push_devices(user_id);
 
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['hq_products', 'hq_goal_tasks', 'hq_product_now', 'hq_product_docs', 'hq_product_doc_versions',
-    'hq_product_plan_answers', 'hq_product_discussions', 'hq_product_messages', 'hq_product_comments', 'hq_product_mentions',
-    'hq_product_reads', 'hq_product_refs', 'hq_product_waits', 'hq_product_decisions', 'hq_notices', 'hq_notice_prefs', 'hq_push_devices'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
-    EXECUTE format('GRANT ALL ON public.%I TO service_role', t);
-  END LOOP;
-END $$;
+ALTER TABLE public.hq_products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_goal_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_now ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_docs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_doc_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_plan_answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_discussions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_comments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_mentions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_reads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_refs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_waits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_product_decisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_notices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_notice_prefs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hq_push_devices ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.hq_products, public.hq_goal_tasks, public.hq_product_now, public.hq_product_docs, public.hq_product_doc_versions, public.hq_product_plan_answers, public.hq_product_discussions, public.hq_product_messages, public.hq_product_comments, public.hq_product_mentions, public.hq_product_reads, public.hq_product_refs, public.hq_product_waits, public.hq_product_decisions, public.hq_notices, public.hq_notice_prefs, public.hq_push_devices FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.hq_products, public.hq_goal_tasks, public.hq_product_now, public.hq_product_docs, public.hq_product_doc_versions, public.hq_product_plan_answers, public.hq_product_discussions, public.hq_product_messages, public.hq_product_comments, public.hq_product_mentions, public.hq_product_reads, public.hq_product_refs, public.hq_product_waits, public.hq_product_decisions, public.hq_notices, public.hq_notice_prefs, public.hq_push_devices TO service_role;
 
 -- Files of a document, a message or a check result live in the private hq-dev bucket.
 ALTER TABLE public.hq_dev_files DROP CONSTRAINT hq_dev_files_owner_kind_check;
@@ -348,7 +356,7 @@ BEGIN
     ('إدارة الأملاك', 'Property Management', 'property',
       ARRAY[ARRAY['وكيل الأملاك', 'Property agent'], ARRAY['إيجار', 'Ejar']]),
     ('المنصة', 'Platform', 'technical',
-      ARRAY[ARRAY['الأساس', 'Foundation'], ARRAY['الربط مع الأنظمة', 'Connections'], ARRAY['المدفوعات', 'Payments'],
+      ARRAY[ARRAY['الأساس', 'Foundation'], ARRAY['الربط بالأنظمة', 'Connections'], ARRAY['المدفوعات', 'Payments'],
         ARRAY['قواعد البيانات والاستضافة', 'Databases and hosting'], ARRAY['الإصدارات والاختبار', 'Releases and testing'],
         ARRAY['الأمان والصلاحيات', 'Security and permissions']])
   ) AS x(ar, en, ws, parts) LOOP

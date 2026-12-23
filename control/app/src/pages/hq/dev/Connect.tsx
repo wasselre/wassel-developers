@@ -47,7 +47,7 @@ export default function Connect({ source }: { source: HqSource }) {
     <div className="space-y-5">
       <Section title={T('ماذا يستطيع Claude', 'What Claude can do')}>
         <p className="max-w-3xl text-base leading-7">
-          {T('بعد الربط يعمل Claude في المقر باسمك وبصلاحياتك: يقرأ ما ينتظرك، ويكتب في النقاشات والخطط والأهداف، ويرفع الملفات، ويسجل نتيجة الفحص. يعرض عليك كل رسالة أو موافقة أو قرار قبل أن يرسله، ويُسجَّل ما يفعله باسمك «عبر Claude». إضافة الأشخاص وتغيير الصلاحيات تبقى في المقر وحده.', 'Once connected, Claude works in HQ under your name and your permissions: it reads what waits for you, writes in discussions, plans and goals, uploads files and records checks. It shows you every message, approval and decision before it sends it, and what it does is recorded as yours, “via Claude”. Adding people and changing roles stays in HQ only.')}
+          {T('بعد الربط يعمل Claude في المقر باسمك وبصلاحياتك: يقرأ ما ينتظرك، ويكتب في النقاشات والخطط والأهداف، ويرفع الملفات، ويسجل نتيجة الفحص. يعرض عليك كل رسالة أو موافقة أو قرار قبل أن يرسله، ويُسجَّل ما يفعله باسمك «عبر Claude». أما إضافة الأشخاص وتغيير الصلاحيات فمن المقر وحده.', 'Once connected, Claude works in HQ under your name and your permissions: it reads what waits for you, writes in discussions, plans and goals, uploads files and records checks. It shows you every message, approval and decision before it sends it, and what it does is recorded as yours, “via Claude”. Adding people and changing roles stays in HQ only.')}
         </p>
         <p className="mt-2 max-w-3xl text-base leading-7 text-brand-earth">
           {T('أمثلة: «ما الذي ينتظرني اليوم؟»، «رد على سؤال خطة الحملات بأننا موافقون»، «ارفع هذا الملف خطةً لهدف الخرائط»، «جربت البند الأول ويعمل».', 'For example: “what waits for me today?”, “answer the question on the campaigns plan: we agree”, “upload this file as the plan of the maps goal”, “I tried the first line and it works”.')}
@@ -59,7 +59,7 @@ export default function Connect({ source }: { source: HqSource }) {
           <Field label={T('اسم الاتصال', 'Connection name')} hint={T('مثلاً: Claude على جهاز محمد', 'For example: Claude on Muhammad’s computer')} htmlFor="token-label">
             <input id="token-label" className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
           </Field>
-          <Choices label={T('يعمل لمدة', 'Valid for')} value={days} onChange={setDays} options={[
+          <Choices label={T('مدة الاتصال', 'Valid for')} value={days} onChange={setDays} options={[
             { value: '30', label: T('30 يوماً', '30 days') }, { value: '90', label: T('90 يوماً', '90 days') }, { value: '365', label: T('سنة', 'A year') },
           ]} />
           {error && <Notice tone="danger">{error}</Notice>}
@@ -77,7 +77,7 @@ export default function Connect({ source }: { source: HqSource }) {
             {copied && <p className="text-sm">{copied === 'token' ? T('نُسخ المفتاح.', 'Key copied.') : T('نُسخ العنوان.', 'Address copied.')}</p>}
             <div className="space-y-2 text-base leading-7">
               <p className="font-bold">{T('في Claude (claude.ai أو تطبيق سطح المكتب):', 'In Claude (claude.ai or the desktop app):')}</p>
-              <p>{T('الإعدادات ← الموصلات ← إضافة موصل مخصص، والصق «عنوان الموصل بالمفتاح». عامله ككلمة سر.', 'Settings → Connectors → Add custom connector, and paste the “connector address with the key”. Treat it like a password.')}</p>
+              <p>{T('الإعدادات ← الموصلات ← إضافة موصل مخصص، والصق «عنوان الموصل بالمفتاح». احفظه كما تحفظ كلمة المرور.', 'Settings → Connectors → Add custom connector, and paste the “connector address with the key”. Treat it like a password.')}</p>
               <p className="font-bold">{T('في Claude Code:', 'In Claude Code:')}</p>
               <code dir="ltr" className="block break-all rounded-lg bg-white p-3 text-sm">{`claude mcp add --transport http wassel-hq ${urls?.mcp ?? '<address>'} --header "Authorization: Bearer ${made.token}"`}</code>
             </div>

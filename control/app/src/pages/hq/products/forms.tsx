@@ -109,7 +109,7 @@ export function GoalForm({ goal, place, from, onClose, onSaved }: {
       )}
       {!goal && <TextField label={t('متى يُعد منجزاً؟ (كل بند في سطر)', 'Done when (one line each)')} textarea rows={4} optional value={form.doneWhen} onChange={(doneWhen) => set({ doneWhen })}
         hint={t('ما سيُجرَّب قبل أن يصل الهدف للعملاء. يمكن كتابته لاحقاً في مرحلة التخطيط.', 'What will be tried before the goal reaches clients. You can write it later, during planning.')} />}
-      <Tick label={t('ضمن النسخة الأولى', 'Part of Version 1')} checked={form.versionOne} onChange={(versionOne) => set({ versionOne })} />
+      <Tick label={t('ضمن الإصدار الأول', 'Part of Version 1')} checked={form.versionOne} onChange={(versionOne) => set({ versionOne })} />
     </FormWindow>
   );
 }
@@ -177,15 +177,15 @@ export function ReadyForm({ goal, onClose, onSaved }: { goal: GoalDetail; onClos
   const open = goal.lines.filter((line) => line.result !== 'works');
   const undone = goal.taskList.filter((task) => !task.done).length;
   return (
-    <FormWindow title={t('إرسال للفحص', 'Send for checking')} saveLabel={t('جاهز للفحص', 'Ready to check')} onClose={onClose}
+    <FormWindow title={t('إرسال للفحص', 'Send for checking')} saveLabel={t('إرسال للفحص', 'Send for checking')} onClose={onClose}
       blocked={!/^https:\/\/\S+$/.test(form.testUrl.trim()) ? t('اكتب رابط التجربة كاملاً', 'Write the full test link') : stored(form.how).length < 3 ? t('اكتب كيف يُجرَّب', 'Write how to try it') : undefined}
       save={async () => { const saved = await pr<GoalDetail>(source, 'goal.ready', { id: goal.id, testUrl: form.testUrl.trim(), how: stored(form.how) }); clear(); onSaved(saved); }}>
-      <TextField label={t('رابط التجربة على الاختبار', 'Link on TEST')} type="url" dir="ltr" required value={form.testUrl} onChange={(testUrl) => setForm((now) => ({ ...now, testUrl }))} />
+      <TextField label={t('رابط التجربة في بيئة الاختبار', 'Link on TEST')} type="url" dir="ltr" required value={form.testUrl} onChange={(testUrl) => setForm((now) => ({ ...now, testUrl }))} />
       <Writer label={t('كيف يُجرَّب؟', 'How to try it')} required value={form.how} onChange={(how) => setForm((now) => ({ ...now, how }))} />
       <div className="text-base leading-7">
         <p className="m-0 font-bold">{t('يصل التنبيه إلى:', 'These people will be asked:')}</p>
         <ul className="m-0 list-disc ps-5">{open.map((line) => <li key={line.id}><bdi>{line.checker?.name ?? t('لا أحد: اختر من يفحصه', 'Nobody: choose who checks it')}</bdi>: <bdi>{line.title}</bdi></li>)}</ul>
-        {undone > 0 && <p className="m-0 text-brand-earth">{t(`بقي ${undone} من قائمة العمل لم يُنجز.`, `${undone} still open on the checklist.`)}</p>}
+        {undone > 0 && <p className="m-0 text-brand-earth">{t(`خطوات لم تُنجز بعد في قائمة العمل: ${undone}`, `${undone} still open on the checklist.`)}</p>}
       </div>
     </FormWindow>
   );
@@ -268,7 +268,7 @@ export function NowForm({ subject, body, mine, onClose, onSaved }: { subject: Su
     <FormWindow title={t('تحديث «الآن»', 'Update “Now”')} onClose={onClose} blocked={text.length < 3 ? t('اكتب أين وصلنا', 'Write where things stand') : lines > 8 ? t('ثمانية أسطر على الأكثر', 'Eight lines at most') : undefined}
       save={async () => { await pr(source, 'now.save', { ...subjectArgs(subject), body: text }); clear(); onSaved(); }}>
       <Writer label={t('أين وصلنا الآن؟', 'Where do things stand?')} rows={6} value={form.now} autoFocus onChange={(now) => setForm((held) => ({ ...held, now }))}
-        hint={t('نحو خمسة أسطر تحل محل النص السابق: ما الذي يعمل، وما الذي نعمل عليه، وما الذي يوقفنا.', 'About five lines that replace the old text: what works, what we are on, what stops us.')} />
+        hint={t('نحو خمسة أسطر تحل محل النص السابق: ما الذي يعمل، وما الذي نعمل عليه، وما الذي يعطّلنا.', 'About five lines that replace the old text: what works, what we are on, what stops us.')} />
       {!mine && <p className="m-0 text-base leading-7 text-brand-earth">{t('يُحفظ مسودة حتى يعتمده المسؤول.', 'Saved as a draft until the responsible person approves it.')}</p>}
     </FormWindow>
   );
@@ -277,7 +277,7 @@ export function NowForm({ subject, body, mine, onClose, onSaved }: { subject: Su
 export function ProductForm({ product, parent, onClose, onSaved }: { product?: Product; parent?: Label | null; onClose: () => void; onSaved: (product: Product) => void }) {
   const { source, me } = useArea();
   const { t, language } = useWords();
-  const people = usePeopleOptions(product?.parentId || parent ? t('كما في المنتج الأعلى', 'As in the product above') : t('يُحدد لاحقاً', 'Decide later'));
+  const people = usePeopleOptions(product?.parentId || parent ? t('كما في المنتج الذي يتبعه', 'As in the product above') : t('يُحدد لاحقاً', 'Decide later'));
   const contacts = usePeopleOptions(t('لا أحد بعد', 'Nobody yet'));
   const manages = me.keys.includes('hq.products.manage');
   const [form, setForm] = useState({
@@ -323,7 +323,7 @@ export function DecisionForm({ subject, discussionId, canLead, onClose, onSaved,
   const place = pick ? form.place : subject;
   const missing = !discussionId && !place.goalId && !place.productId;
   return (
-    <FormWindow title={t('حفظ قرار', 'Save a decision')} saveLabel={canLead === false ? t('إرسال كاقتراح', 'Send as a suggestion') : t('حفظ القرار', 'Save the decision')} onClose={onClose}
+    <FormWindow title={t('حفظ قرار', 'Save a decision')} saveLabel={canLead === false ? t('إرساله اقتراحاً', 'Send as a suggestion') : t('حفظ القرار', 'Save the decision')} onClose={onClose}
       blocked={missing ? t('اختر المنتج أو الهدف', 'Choose the product or goal') : stored(form.body).length < 3 ? t('اكتب القرار', 'Write the decision') : undefined}
       save={async () => { await pr(source, 'decision.save', { ...(discussionId ? { discussionId } : subjectArgs(place)), body: stored(form.body) }); clear(); onSaved(); }}>
       {pick && <PlacePicker label={t('المنتج أو الهدف', 'Product or goal')} required value={form.place} onChange={(next) => setForm((now) => ({ ...now, place: next }))} />}

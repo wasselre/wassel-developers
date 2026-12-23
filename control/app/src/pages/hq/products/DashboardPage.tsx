@@ -10,7 +10,7 @@ import { ViewSwitch } from '@/components/ui/standard/ViewSwitch';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { STEPS, type Dashboard, type Goal, type Step } from '../../../data/products';
 import { Card, GoalRow, PageState, Row, Rows, useArea, useOne, useWords } from './parts';
-import { daysWords, fullName, goalsWords, nameOf, stepWords } from './words';
+import { fullName, goalsWords, holdsWords, nameOf, sinceWords, stepWords } from './words';
 
 export default function DashboardPage() {
   const { navigate } = useArea();
@@ -34,18 +34,18 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {top}
-      <ViewSwitch id="dash" panelId="dash-panel" label={t('ما يُحسب', 'What is counted')} value={everything ? 'all' : 'v1'} onChange={(key) => setEverything(key === 'all')} items={[{ key: 'v1', label: t('النسخة الأولى', 'Version 1') }, { key: 'all', label: t('كل الأهداف', 'Everything') }]} />
+      <ViewSwitch id="dash" panelId="dash-panel" label={t('ما يُحسب', 'What is counted')} value={everything ? 'all' : 'v1'} onChange={(key) => setEverything(key === 'all')} items={[{ key: 'v1', label: t('الإصدار الأول', 'Version 1') }, { key: 'all', label: t('كل الأهداف', 'Everything') }]} />
       <div id="dash-panel" role="tabpanel" className="flex flex-col gap-4">
         <KeyFigures label={t('الأرقام الرئيسية', 'Key figures')} items={[
-          { key: 'live', label: t('يعمل من الأهداف', 'Goals live'), value: `${d.live} / ${d.total}`, onOpen: () => open(t('أهداف تعمل', 'Live goals'), d.goals.filter((g) => g.step === 'live')) },
-          { key: 'test', label: t('على الاختبار', 'On TEST'), value: String(d.goals.filter((g) => g.step === 'on_test').length), onOpen: () => open(t('على الاختبار', 'On TEST'), d.goals.filter((g) => g.step === 'on_test')) },
+          { key: 'live', label: t('أهداف أُطلقت', 'Goals live'), value: `${d.live} / ${d.total}`, onOpen: () => open(t('أهداف أُطلقت', 'Live goals'), d.goals.filter((g) => g.step === 'live')) },
+          { key: 'test', label: t('قيد الاختبار', 'On TEST'), value: String(d.goals.filter((g) => g.step === 'on_test').length), onOpen: () => open(t('قيد الاختبار', 'On TEST'), d.goals.filter((g) => g.step === 'on_test')) },
           { key: 'late', label: t('متأخرة', 'Late'), value: String(d.late), tone: d.late ? 'danger' : undefined, onOpen: () => open(t('أهداف متأخرة', 'Late goals'), late) },
           { key: 'waiting', label: t('تنتظر غيرها', 'Waiting'), value: String(d.waiting), onOpen: () => open(t('أهداف تنتظر غيرها', 'Goals waiting on something'), waiting) },
         ]} />
         {d.total === 0 ? <EmptyState message={t('لا توجد أهداف بعد', 'No goals yet')} action={{ label: t('فتح المنتجات', 'Open products'), onClick: () => navigate({ name: 'products' }) }} /> : (
           <div className="grid items-start gap-4 min-[1200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-4">
-              <Card title={t('كل هدف حسب المنتج والخطوة', 'Every goal by product and step')}>
+              <Card title={t('الأهداف حسب المنتج والمرحلة', 'Every goal by product and step')}>
                 <div className="overflow-x-auto">
                   <table role="table" className="pr-steps">
                     <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{t('المنتج', 'Product')}</th>{STEPS.map((step) => <th role="columnheader" key={step} scope="col">{t(...stepWords[step])}</th>)}</tr></thead>
@@ -60,13 +60,13 @@ export default function DashboardPage() {
                 {d.blockers.length === 0 ? <EmptyLine message={t('لا شيء يعطّل هدفاً الآن', 'Nothing holds a goal back now')} /> : <Rows label={t('أكثر ما يعطّل العمل', 'What holds the most back')}>{d.blockers.slice(0, 6).map((b, i) => {
                   const name = b.title ?? (b.product ? fullName(b.product, language) : b.outside);
                   return <li key={i}><Row onClick={() => open(`${t('ينتظر', 'Waiting on')}: ${name}`, pick(b.goals.map((g) => g.id)))} title={<bdi>{name}</bdi>}
-                    note={[`${t('يعطّل', 'holds up')} ${goalsWords(b.holds, language)}`, `${t('منذ', 'for')} ${daysWords(b.days, language)}`, b.owner && `${t('عند', 'with')} ${b.owner.name}`].filter(Boolean).join(' · ')} /></li>;
+                    note={[`${holdsWords(b.holds, language)}`, `${sinceWords(b.days, language)}`, b.owner && `${t('عند', 'with')} ${b.owner.name}`].filter(Boolean).join(' · ')} /></li>;
                 })}</Rows>}
               </Card>
             </div>
             <div className="flex min-w-0 flex-col gap-4">
               <Card title={t('الأقرب إلى الإطلاق', 'Next to go live')}>{d.next.length === 0 ? <EmptyLine message={t('لا شيء قيد البناء', 'Nothing is being built')} /> : <Rows label={t('الأقرب إلى الإطلاق', 'Next to go live')}>{pick(d.next).map((g) => <li key={g.id}><GoalRow goal={g} showProduct /></li>)}</Rows>}</Card>
-              <Card title={t('صار يعمل هذا الأسبوع', 'Went live this week')}>{d.liveWeek.length === 0 ? <EmptyLine message={t('لا شيء هذا الأسبوع بعد', 'Nothing this week yet')} /> : <Rows label={t('صار يعمل هذا الأسبوع', 'Went live this week')}>{pick(d.liveWeek).map((g) => <li key={g.id}><GoalRow goal={g} showProduct /></li>)}</Rows>}</Card>
+              <Card title={t('أُطلق هذا الأسبوع', 'Went live this week')}>{d.liveWeek.length === 0 ? <EmptyLine message={t('لا شيء هذا الأسبوع بعد', 'Nothing this week yet')} /> : <Rows label={t('أُطلق هذا الأسبوع', 'Went live this week')}>{pick(d.liveWeek).map((g) => <li key={g.id}><GoalRow goal={g} showProduct /></li>)}</Rows>}</Card>
             </div>
           </div>
         )}

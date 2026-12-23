@@ -14,7 +14,7 @@ import { DocForm, FormWindow, PlacePicker, StartForm, type Subject } from './for
 import { InlineText, LiveLinks, PageState, useArea, useFail, useOne, useWords, whenWords } from './parts';
 import { Rich, SectionNames, sections, type Picked } from './Rich';
 import { EMPTY } from './Writer';
-import { viaWords } from './words';
+import { count, viaWords } from './words';
 import type { Talk } from '../../../data/products';
 
 export const linesText = (body: string, lines: Picked) => body.split('\n').slice(lines.from - 1, lines.to).join('\n').trim();
@@ -125,7 +125,7 @@ export function ShortReader({ version, docTitle, onPick, marks, onMark, spot, on
 
 /** The whole text with its parts beside it and a search inside it. */
 export function FullReader({ version, docTitle, onPick, marks, onMark }: ReaderProps) {
-  const { t } = useWords();
+  const { t, language } = useWords();
   const body = version.body ?? '';
   const list = useMemo(() => sections(body), [body]);
   const [spot, setSpot] = useState<Picked | null>(null);
@@ -138,7 +138,7 @@ export function FullReader({ version, docTitle, onPick, marks, onMark }: ReaderP
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox label={t('بحث في النص', 'Search the text')} placeholder={t('بحث في النص', 'Search the text')} value={query} onChange={(next) => { setQuery(next); setAt(-1); setSpot(null); }} className="min-w-0 flex-1" />
-          {query.trim().length > 1 && <span className="text-base text-brand-earth" role="status">{hits.length === 0 ? t('لا نتائج', 'Nothing found') : t(`${hits.length} نتيجة`, `${hits.length} found`)}</span>}
+          {query.trim().length > 1 && <span className="text-base text-brand-earth" role="status">{hits.length === 0 ? t('لا نتائج', 'Nothing found') : count(hits.length, language, ['نتيجة واحدة', 'نتيجتان', 'نتائج', 'نتيجة'], ['found', 'found'])}</span>}
           {hits.length > 0 && <Button onClick={() => go(at + 1)}>{t('التالي', 'Next')}</Button>}
         </div>
         <div className={list.length > 1 ? 'grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]' : ''}>

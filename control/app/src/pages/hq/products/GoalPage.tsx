@@ -51,8 +51,8 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
   const next: OverlayAction | undefined = finished ? undefined
     : goal.step === 'wanted' ? { label: t('بدء التخطيط', 'Start planning'), onClick: () => { void go('planning'); }, busy: busy === 'step', disabledReason: works ? undefined : notMine }
       : goal.step === 'planning' ? { label: t('بدء البناء', 'Start building'), onClick: () => { void go('building'); }, busy: busy === 'step', disabledReason: works ? buildBlock(goal, t) || undefined : notMine }
-        : goal.step === 'building' || returned ? { label: t('جاهز للفحص', 'Ready to check'), onClick: () => setOpen({ kind: 'ready' }), disabledReason: !works ? notMine : goal.health === 'paused' ? t('الهدف مؤجَّل', 'The goal is postponed') : undefined }
-          : { label: t('صار يعمل', 'Mark it live'), onClick: () => setOpen({ kind: 'live' }), disabledReason: !goal.canLead ? t('لمدير المنتج أو المسؤول التقني', 'For the product manager or the technical lead') : allWork ? undefined : t('ينتظر الفحص', 'Waiting for the check') };
+        : goal.step === 'building' || returned ? { label: t('إرسال للفحص', 'Send for checking'), onClick: () => setOpen({ kind: 'ready' }), disabledReason: !works ? notMine : goal.health === 'paused' ? t('الهدف مؤجَّل', 'The goal is postponed') : undefined }
+          : { label: t('تسجيل الإطلاق', 'Mark it live'), onClick: () => setOpen({ kind: 'live' }), disabledReason: !goal.canLead ? t('لمدير المنتج أو المسؤول التقني', 'For the product manager or the technical lead') : allWork ? undefined : t('ينتظر الفحص', 'Waiting for the check') };
   const at = STEPS.indexOf(goal.step);
   const back = (['wanted', 'planning', 'building'] as const).filter((step) => STEPS.indexOf(step) < at);
 
@@ -73,7 +73,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
         <Pairs items={[
           { label: t('المسؤول', 'Responsible'), value: personName(goal.owner, t) }, { label: t('من يساعد', 'Helpers'), value: goal.helpers.map((p) => p.name).join(t('، ', ', ')) || t('لا أحد', 'Nobody') },
           { label: t('مدير المنتج', 'Product manager'), value: personName(goal.manager, t) }, { label: t('المسؤول التقني', 'Technical lead'), value: personName(goal.lead, t) },
-          { label: t('تاريخ الإنجاز', 'Target date'), value: goal.targetOn ? formatDate(goal.targetOn, new Date(), language) : t('غير محدد', 'Not set') }, { label: t('النسخة', 'Version'), value: goal.versionOne ? t('الأولى', 'Version 1') : t('لاحقة', 'Later') },
+          { label: t('تاريخ الإنجاز', 'Target date'), value: goal.targetOn ? formatDate(goal.targetOn, new Date(), language) : t('غير محدد', 'Not set') }, { label: t('الإصدار', 'Version'), value: goal.versionOne ? t('الأول', 'Version 1') : t('لاحق', 'Later') },
           ...(goal.supportTicket ? [{ label: t('تذكرة العميل', 'Client’s ticket'), wide: true, value: <Button tone="quiet" onClick={() => navigate({ name: 'ticket', id: goal.supportTicket!.id })}><bdi>{`#${goal.supportTicket.number} ${goal.supportTicket.title}`}</bdi></Button> }] : []),
         ]} />
         {goal.links.length > 0 && <ul className="m-0 mt-3 flex list-none flex-col gap-1 p-0">{goal.links.map((link) => (
@@ -91,13 +91,13 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
           tags={[...(goal.health === 'dropped' || goal.health === 'paused' ? [{ key: 'health', label: t(...healthWords[goal.health]), tone: 'quiet' as const }] : goal.health === 'stuck' || goal.health === 'at_risk' ? [{ key: 'health', label: t(...healthWords[goal.health]), tone: 'danger' as const }] : []), ...(goal.late ? [{ key: 'late', label: lateWords(goal.daysLeft, language), tone: 'danger' as const }] : [])]}
           primary={next}
           menu={[
-            { key: 'health', label: t('تغيير الحالة أو التأجيل', 'Change state or postpone'), onClick: () => setOpen({ kind: 'health' }), disabledReason: goal.step === 'live' ? t('الهدف يعمل', 'The goal is live') : works ? undefined : notMine },
+            { key: 'health', label: t('تغيير الحالة أو التأجيل', 'Change state or postpone'), onClick: () => setOpen({ kind: 'health' }), disabledReason: goal.step === 'live' ? t('أُطلق الهدف', 'The goal is live') : works ? undefined : notMine },
             { key: 'edit', label: t('تعديل الهدف', 'Edit the goal'), onClick: () => setOpen({ kind: 'edit' }), disabledReason: goal.canLead || goal.mine ? undefined : notMine },
             ...back.map((step) => ({ key: `back-${step}`, label: `${t('إرجاعه إلى', 'Move back to')} «${t(...stepWords[step])}»`, onClick: () => setOpen({ kind: 'back', step }), disabledReason: goal.health === 'dropped' ? t('الهدف أُلغي', 'The goal was dropped') : (goal.step === 'live' ? goal.canLead : works) ? undefined : notMine })),
             ...(may(MANAGE) ? [{ key: 'delete', label: t('حذف الهدف', 'Delete the goal'), onClick: () => setOpen({ kind: 'delete' }) }] : []),
           ]} />
         {banner}
-        <div className="rounded-2xl border border-brand-earth/15 bg-white px-4 py-3"><StepBar label={t('خطوة الهدف', 'The goal’s step')} steps={STEPS.map((step) => t(...stepWords[step]))} current={at} /></div>
+        <div className="rounded-2xl border border-brand-earth/15 bg-white px-4 py-3"><StepBar label={t('مرحلة الهدف', 'The goal’s step')} steps={STEPS.map((step) => t(...stepWords[step]))} current={at} /></div>
         <RecordLayout main={main} side={side} />
         {open?.kind === 'edit' && <GoalForm goal={goal} onClose={close} onSaved={saved} />}
         {open?.kind === 'health' && <HealthForm goal={goal} onClose={close} onSaved={saved} />}
@@ -106,7 +106,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
         {open?.kind === 'editLine' && <LineForm goal={goal} line={open.line} onClose={close} onSaved={saved} />}
         {open?.kind === 'fails' && <ResultForm line={open.line} onClose={close} onSaved={() => { refresh(); reloadTurn(); }} />}
         {open?.kind === 'back' && <StepForm goal={goal} step={open.step} onClose={close} onSaved={saved} />}
-        <ConfirmAction open={open?.kind === 'live'} onClose={close} title={t('الهدف صار يعمل لدى العملاء؟', 'Is this live for clients?')} consequence={t('سجّله بعد الإطلاق فقط. يصل من كان ينتظره تنبيه.', 'Mark it only after the release. Whoever waited on it is told.')} actionLabel={t('نعم، يعمل', 'Yes, it is live')}
+        <ConfirmAction open={open?.kind === 'live'} onClose={close} title={t('هل أُطلق الهدف للعملاء؟', 'Is this live for clients?')} consequence={t('سجّله بعد الإطلاق فقط. يصل من كان ينتظره تنبيه.', 'Mark it only after the release. Whoever waited on it is told.')} actionLabel={t('نعم، أُطلق', 'Yes, it is live')}
           onConfirm={async () => { saved(await pr<GoalDetail>(source, 'goal.step', { id: goal.id, step: 'live' })); close(); }} />
         <ConfirmAction open={open?.kind === 'removeLine'} onClose={close} title={t('حذف هذا البند؟', 'Remove this line?')} consequence={t('لن يُفحص بعد الآن. يبقى ذكره في سجل الهدف.', 'It will no longer be checked. The goal’s history keeps it.')} actionLabel={t('حذف', 'Remove')}
           onConfirm={async () => { if (open?.kind === 'removeLine') saved(await pr<GoalDetail>(source, 'line.delete', { id: open.line.id })); close(); }} />
@@ -133,7 +133,7 @@ function LinesCard({ goal, spot, onOpen, onChanged, report }: { goal: GoalDetail
     <Card title={t('متى يُعد منجزاً؟', 'Done when')} help={t('ما يجب أن يعمل قبل أن يصل الهدف للعملاء. يُكتب في مرحلة التخطيط، ولكل بند شخص يجربه، ولا يفحص أحد ما بناه بنفسه.', 'What must work before the goal reaches clients. Written during planning; someone tries each line, and nobody checks what they built.')}
       actions={<Button tone="secondary" onClick={() => onOpen({ kind: 'line' })} disabledReason={edits ? undefined : reason}>{t('إضافة بند', 'Add a line')}</Button>}>
       {goal.step === 'on_test' && goal.testUrl && (
-        <div className="mb-3 rounded-xl bg-brand-cream p-3"><div className="mb-1"><ButtonLink outside href={goal.testUrl}>{t('فتحه على الاختبار', 'Open it on TEST')}</ButtonLink></div><Fold surface="var(--color-brand-cream)"><Rich text={goal.testHow} /></Fold></div>
+        <div className="mb-3 rounded-xl bg-brand-cream p-3"><div className="mb-1"><ButtonLink outside href={goal.testUrl}>{t('فتحه في بيئة الاختبار', 'Open it on TEST')}</ButtonLink></div><Fold surface="var(--color-brand-cream)"><Rich text={goal.testHow} /></Fold></div>
       )}
       {goal.lines.length === 0 ? <EmptyLine message={t('لا توجد بنود بعد، ولا يبدأ البناء قبل كتابتها', 'No lines yet; building cannot start without them')} /> : (
         <ul ref={box} className="pr-rows m-0 list-none p-0">{goal.lines.map((line) => {
@@ -206,7 +206,7 @@ function HistoryRows({ id }: { id: string }) {
   const [state, reload] = useOne<History>('history', { goalId: id });
   if (state.kind !== 'ready') return <PageState state={state} onRetry={reload} variant="list" />;
   return <ul className="pr-rows m-0 list-none p-0 text-base leading-7">{state.data.log.map((row) => (
-    <li key={`${row.kind}${row.id}`} className="py-2"><span dir="auto">{row.kind === 'event' ? eventText(row.text, t) : row.text}</span>{row.blocked && <span className="block" dir="auto">{t('يوقفنا', 'Blocked by')}: {row.blocked}</span>}{row.next && <span className="block" dir="auto">{t('التالي', 'Next')}: {row.next}</span>}
+    <li key={`${row.kind}${row.id}`} className="py-2"><span dir="auto">{row.kind === 'event' ? eventText(row.text, t) : row.text}</span>{row.blocked && <span className="block" dir="auto">{t('ما يعطّلنا', 'Blocked by')}: {row.blocked}</span>}{row.next && <span className="block" dir="auto">{t('التالي', 'Next')}: {row.next}</span>}
       <span className="block text-sm text-brand-earth">{row.by?.name ?? ''} {viaWords(row.via, t)} · {whenWords(row.at, language)}</span></li>
   ))}</ul>;
 }

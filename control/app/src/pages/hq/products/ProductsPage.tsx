@@ -18,9 +18,9 @@ export default function ProductsPage() {
   const [state, reload] = useOne<ProductRow[]>('products', { archived: away });
   const [adding, setAdding] = useState(false);
   const top = <PageTop title={t('المنتجات', 'Products')} phone={phone}
-    help={{ topic: t('المنتجات', 'Products'), content: t('كل منتج نبنيه وأجزاؤه. لكل واحد مدير منتج يقرر ماذا ولماذا، ومسؤول تقني يقرر كيف. الجزء يتبع المنتج الأعلى ما لم يُحدد غيره.', 'Every product we build and its parts. Each has a product manager who decides what and why, and a technical lead who decides how. A part follows the product above it unless someone else is chosen.') }}
+    help={{ topic: t('المنتجات', 'Products'), content: t('كل منتج نبنيه وأجزاؤه. لكل منتج مدير يقرر ما نبنيه ولماذا، ومسؤول تقني يقرر كيف نبنيه. ومسؤولا الجزء هما مسؤولا المنتج الذي يتبعه، ما لم يُحدد غيرهما.', 'Every product we build and its parts. Each has a product manager who decides what and why, and a technical lead who decides how. A part follows the product above it unless someone else is chosen.') }}
     primary={may(MANAGE) ? { label: t('منتج جديد', 'New product'), onClick: () => setAdding(true) } : undefined}
-    menu={[{ key: 'away', label: away ? t('إخفاء المنتجات المحفوظة جانباً', 'Hide products put away') : t('إظهار المنتجات المحفوظة جانباً', 'Show products put away'), onClick: () => setAway(!away) }]} />;
+    menu={[{ key: 'away', label: away ? t('إخفاء المنتجات المؤرشفة', 'Hide products put away') : t('إظهار المنتجات المؤرشفة', 'Show products put away'), onClick: () => setAway(!away) }]} />;
   const open = (id: string): HqRoute => ({ name: 'product', id });
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
@@ -30,7 +30,7 @@ export default function ProductsPage() {
           {state.data.filter((p) => !p.parentId).map((product) => {
             const parts = state.data.filter((p) => p.parentId === product.id);
             return (
-              <Card key={product.id} title={nameOf(product, language)} actions={product.archivedAt ? <StatusChip>{t('محفوظ جانباً', 'Put away')}</StatusChip> : undefined}>
+              <Card key={product.id} title={nameOf(product, language)} actions={product.archivedAt ? <StatusChip>{t('مؤرشف', 'Put away')}</StatusChip> : undefined}>
                 <Rows label={nameOf(product, language)}>
                   <li><ProductLine product={product} to={open(product.id)} whole /></li>
                   {parts.map((part) => <li key={part.id}><ProductLine product={part} to={open(part.id)} /></li>)}
@@ -53,6 +53,6 @@ function ProductLine({ product, to, whole }: { product: ProductRow; to: HqRoute;
   return (
     <Row to={to} title={whole ? t('المنتج كاملاً', 'The whole product') : <bdi>{nameOf(product, language)}</bdi>}
       note={<>{product.now && <span className="line-clamp-2" dir="auto">{product.now}</span>}<span className="block">{[people || t('بلا مسؤول بعد', 'No lead yet'), total ? steps : goalsWords(0, language)].join(' · ')}</span></>}
-      end={<>{product.late > 0 && <StatusChip tone="danger">{t(`متأخر ${product.late}`, `${product.late} late`)}</StatusChip>}{product.waiting > 0 && <StatusChip tone="sand">{t(`ينتظر ${product.waiting}`, `${product.waiting} waiting`)}</StatusChip>}</>} />
+      end={<>{product.late > 0 && <StatusChip tone="danger">{t(`أهداف متأخرة: ${product.late}`, `${product.late} late`)}</StatusChip>}{product.waiting > 0 && <StatusChip tone="sand">{t(`أهداف تنتظر غيرها: ${product.waiting}`, `${product.waiting} waiting`)}</StatusChip>}</>} />
   );
 }

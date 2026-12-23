@@ -1,0 +1,6 @@
+{
+  "repository": "wasselre/wassel-developers",
+  "baseBranch": "main",
+  "refreshSeconds": 300,
+  "trackerIssues": [10]
+}

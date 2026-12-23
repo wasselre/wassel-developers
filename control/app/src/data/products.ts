@@ -75,7 +75,7 @@ export type Comment = {
   changed: boolean; settledAt: string | null; settledBy: Person | null; appliedId: string | null; appliedNo: number | null; toBy: Person | null;
 };
 export type Message = {
-  id: string; by: Person | null; via: Via; at: string; editedAt: string | null; body: string; mine: boolean; files: StoredFile[]; asks: (Person & { answered: boolean })[]; myTurn: string | null; comments: Comment[];
+  id: string; by: Person | null; via: Via; at: string; editedAt: string | null; broughtAt?: string | null; body: string; mine: boolean; files: StoredFile[]; asks: (Person & { answered: boolean })[]; myTurn: string | null; comments: Comment[];
 };
 export type TalkDetail = Talk & {
   canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document' }[]; decisions: Decision[]; list: Message[];
@@ -101,7 +101,7 @@ export type Dashboard = {
   everything: boolean; total: number; live: number; late: number; waiting: number; stuck: number; paused: number; unplaced: number; products: (Label & { steps: Partial<Record<Step, number>> })[]; goals: Goal[];
   blockers: Blocker[]; liveWeek: string[]; next: string[];
 };
-export type NoticeKind = 'mention' | 'reply' | 'decide' | 'agree' | 'check' | 'returned' | 'unblocked' | 'postponed' | 'news';
+export type NoticeKind = 'mention' | 'reply' | 'decide' | 'agree' | 'check' | 'returned' | 'ready' | 'unblocked' | 'postponed' | 'news';
 export type NoticeRow = { id: string; kind: NoticeKind; place: string; data: { title?: string; text?: string; by?: string; what?: string; goal?: string; line?: string; lines?: number; again?: boolean }; at: string; seenAt: string | null };
 export type Prefs = {
   language: 'ar' | 'en'; pushOn: boolean; emailOn: boolean; quietFrom: string; quietTo: string; morningOn: boolean; morningAt: string; publicKey: string | null; devices: { id: string; label: string; renewedAt: string }[];

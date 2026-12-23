@@ -175,7 +175,13 @@ function TicketView({ source, ticket, navigate, reload, onSaved }: { source: HqS
       )}
       <Concerns source={source} ticket={ticket} navigate={navigate} onSaved={onSaved} />
       {(ticket.stepDetails.length > 0 || ticket.screenDetails.length > 0) && <BuilderDetails source={source} ticket={ticket} navigate={navigate} />}
-      <form onSubmit={submit} noValidate>
+      {/* Its words now live in the goal: one place to change them. */}
+      {goal ? (
+        <Section title={T('الملاحظة كما كُتبت', 'The note as written')}>
+          <p className="whitespace-pre-line text-base leading-7" dir="auto">{ticket.problem}</p>
+          {ticket.checkText && <p className="mt-3 whitespace-pre-line text-base leading-7" dir="auto"><strong>{T('كيف نتحقق أنها حُلّت', 'How to check it is fixed')}:</strong> {ticket.checkText}</p>}
+        </Section>
+      ) : <form onSubmit={submit} noValidate>
         <Section title={T('الملاحظة', 'The note')}>
           <div>
             <div className="space-y-4">
@@ -187,7 +193,7 @@ function TicketView({ source, ticket, navigate, reload, onSaved }: { source: HqS
           {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
           <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الملاحظة', 'Save the note')}</button>
         </Section>
-      </form>
+      </form>}
       <Mockup source={source} ticket={ticket} reload={reload} />
       <Media source={source} ticket={ticket} reload={reload} />
       <Comments ticket={ticket} />

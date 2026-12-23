@@ -172,7 +172,11 @@ CREATE TABLE public.hq_product_messages (
   body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 100000),
   client_key text CHECK (client_key IS NULL OR char_length(client_key) BETWEEN 8 AND 80),
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  edited_at timestamptz
+  edited_at timestamptz,
+  -- Written by email before HQ held discussions, and brought in later: its real writer (author when they have an
+  -- account, otherwise their name here) and its real time (at).
+  brought_at timestamptz,
+  written_by text NOT NULL DEFAULT '' CHECK (char_length(written_by) <= 120)
 );
 CREATE INDEX hq_product_messages_discussion ON public.hq_product_messages(discussion_id, at);
 CREATE UNIQUE INDEX hq_product_messages_once ON public.hq_product_messages(author, client_key) WHERE client_key IS NOT NULL;
@@ -273,7 +277,7 @@ CREATE INDEX hq_product_decisions_product ON public.hq_product_decisions(product
 CREATE TABLE public.hq_notices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.fleet_operators(user_id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('mention', 'reply', 'decide', 'agree', 'check', 'returned', 'unblocked', 'postponed', 'news', 'summary')),
+  kind text NOT NULL CHECK (kind IN ('mention', 'reply', 'decide', 'agree', 'check', 'returned', 'ready', 'unblocked', 'postponed', 'news', 'summary')),
   push boolean NOT NULL,
   source_key text NOT NULL,
   place text NOT NULL CHECK (place ~ '^#/[A-Za-z0-9/?=&_.-]*$'),
@@ -372,7 +376,8 @@ END $$;
 -- Goals written before products: their product comes from their workspace, their step from where they stood.
 UPDATE public.hq_dev_goals g SET
   product_id = (SELECT p.id FROM public.hq_products p WHERE p.workspace = g.workspace AND p.parent_id IS NULL),
-  step = CASE WHEN g.status = 'done' THEN 'live' WHEN g.status = 'ready_to_check' THEN 'on_test'
+  -- One that was ready to check goes back to Building: its builder sends it with a TEST address, so its checkers are asked.
+  step = CASE WHEN g.status = 'done' THEN 'live' WHEN g.status = 'ready_to_check' THEN 'building'
     WHEN EXISTS (SELECT 1 FROM public.hq_dev_goal_updates u WHERE u.goal_id = g.id AND u.kind = 'update') THEN 'building' ELSE 'wanted' END,
   status = CASE WHEN g.status = 'ready_to_check' THEN 'on_track' ELSE g.status END;
 UPDATE public.hq_dev_goal_checks SET result = 'works', result_at = done_at, result_by = done_by WHERE done_at IS NOT NULL;
@@ -498,7 +503,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_
 BEGIN
   IF p_user IS NULL OR p_user IS NOT DISTINCT FROM p_actor OR NOT control_private.hq_goals_can(p_user, 'hq.products.view') THEN RETURN; END IF;
   INSERT INTO public.hq_notices(user_id, kind, push, source_key, place, discussion_id, data)
-  VALUES (p_user, p_kind, p_kind IN ('mention', 'reply', 'decide', 'agree', 'check', 'unblocked', 'postponed'), p_key, p_place, p_discussion,
+  VALUES (p_user, p_kind, p_kind IN ('mention', 'reply', 'decide', 'agree', 'check', 'returned', 'ready', 'unblocked', 'postponed'), p_key, p_place, p_discussion,
     coalesce(p_data, '{}'::jsonb) || jsonb_build_object('by', control_private.hq_pr_name(p_actor)))
   ON CONFLICT (user_id, source_key) DO NOTHING;
 END $$;
@@ -626,12 +631,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, contr
     'product', control_private.hq_pr_label(coalesce(d.product_id, (SELECT g.product_id FROM public.hq_dev_goals g WHERE g.id = d.goal_id))),
     'by', control_private.hq_pr_person(d.created_by), 'at', d.created_at, 'lastAt', d.last_at, 'closedAt', d.closed_at, 'closedNote', d.closed_note,
     'messages', (SELECT count(*) FROM public.hq_product_messages m WHERE m.discussion_id = d.id),
-    'unread', (SELECT count(*) FROM public.hq_product_messages m WHERE m.discussion_id = d.id AND m.author IS DISTINCT FROM p_actor
+    'unread', (SELECT count(*) FROM public.hq_product_messages m WHERE m.discussion_id = d.id AND m.author IS DISTINCT FROM p_actor AND m.brought_at IS NULL
       AND m.at > coalesce((SELECT r.at FROM public.hq_product_reads r WHERE r.discussion_id = d.id AND r.user_id = p_actor), '-infinity'::timestamptz)),
     'waitingOn', (SELECT coalesce(jsonb_agg(DISTINCT control_private.hq_pr_person(n.user_id)), '[]'::jsonb) FROM public.hq_product_mentions n
       JOIN public.hq_product_messages m ON m.id = n.message_id WHERE m.discussion_id = d.id AND n.needs_reply AND n.closed_at IS NULL),
     'openComments', (SELECT count(*) FROM public.hq_product_comments c WHERE c.discussion_id = d.id AND c.reply_to IS NULL AND c.settled_at IS NULL),
-    'last', (SELECT jsonb_build_object('by', control_private.hq_pr_person(m.author), 'text', control_private.hq_pr_snip(CASE WHEN m.body <> '' THEN m.body
+    'last', (SELECT jsonb_build_object('by', coalesce(control_private.hq_pr_person(m.author), CASE WHEN m.written_by <> '' THEN jsonb_build_object('id', NULL, 'name', m.written_by) END), 'text', control_private.hq_pr_snip(CASE WHEN m.body <> '' THEN m.body
         ELSE (SELECT c.body FROM public.hq_product_comments c WHERE c.message_id = m.id ORDER BY c.sort LIMIT 1) END))
       FROM public.hq_product_messages m WHERE m.discussion_id = d.id ORDER BY m.at DESC LIMIT 1),
     'decision', (SELECT control_private.hq_pr_decision(x) FROM public.hq_product_decisions x WHERE x.discussion_id = d.id AND x.state = 'decided' ORDER BY x.decided_at DESC LIMIT 1));
@@ -736,14 +741,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, contr
       UNION ALL
       SELECT 2, g.sort, jsonb_build_object('type', 'goal', 'id', g.id, 'title', g.title, 'goalId', g.id, 'goal', control_private.hq_pr_goal(g), 'at', g.updated_at,
         'product', control_private.hq_pr_label(g.product_id), 'place', '#/goal/' || g.id)
-      FROM public.hq_dev_goals g WHERE g.owner_id = p_user AND g.step IN ('wanted', 'planning', 'building') AND g.status NOT IN ('done', 'dropped', 'paused') AND NOT g.draft
+      FROM public.hq_dev_goals g WHERE g.owner_id = p_user AND g.status NOT IN ('done', 'dropped', 'paused') AND NOT g.draft
+        -- On TEST it is the checkers' turn, unless a line added since was never sent to anyone.
+        AND (g.step IN ('wanted', 'planning', 'building') OR (g.step = 'on_test' AND EXISTS (SELECT 1 FROM public.hq_dev_goal_checks c WHERE c.goal_id = g.id AND c.result IS NULL AND c.sent_at IS NULL)))
     ) s), '[]'::jsonb),
     'check', coalesce((SELECT jsonb_agg(j ORDER BY j ->> 'at') FROM (
       SELECT jsonb_build_object('type', 'lines', 'id', g.id, 'title', g.title, 'goalId', g.id, 'product', control_private.hq_pr_label(g.product_id), 'by', control_private.hq_pr_person(g.owner_id),
         'at', min(c.sent_at), 'testUrl', g.test_url, 'how', g.test_how, 'lines', jsonb_agg(jsonb_build_object('id', c.id, 'title', c.title) ORDER BY c.sort),
         'place', '#/goal/' || g.id) AS j
       FROM public.hq_dev_goal_checks c JOIN public.hq_dev_goals g ON g.id = c.goal_id
-      WHERE g.step = 'on_test' AND g.status NOT IN ('done', 'dropped') AND c.result IS NULL AND c.sent_at IS NOT NULL AND control_private.hq_pr_checker(c) = p_user
+      WHERE g.step = 'on_test' AND g.status NOT IN ('done', 'dropped', 'paused') AND c.result IS NULL AND c.sent_at IS NOT NULL AND control_private.hq_pr_checker(c) = p_user
       GROUP BY g.id
       UNION ALL
       SELECT jsonb_build_object('type', 'plan', 'id', v.id, 'title', d.title, 'docId', d.id, 'goalId', d.goal_id, 'goalTitle', g.title,
@@ -1036,7 +1043,8 @@ $$;
 
 CREATE FUNCTION control_private.hq_pr_message(m public.hq_product_messages, p_actor uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-  SELECT jsonb_build_object('id', m.id, 'by', control_private.hq_pr_person(m.author), 'via', m.via, 'at', m.at, 'editedAt', m.edited_at, 'body', m.body, 'mine', m.author = p_actor,
+  SELECT jsonb_build_object('id', m.id, 'by', coalesce(control_private.hq_pr_person(m.author), CASE WHEN m.written_by <> '' THEN jsonb_build_object('id', NULL, 'name', m.written_by) END), 'via', m.via, 'at', m.at, 'editedAt', m.edited_at, 'body', m.body, 'broughtAt', m.brought_at,
+    'mine', m.brought_at IS NULL AND m.author IS NOT DISTINCT FROM p_actor,
     'files', control_private.hq_pr_files('product_message', m.id),
     'asks', (SELECT coalesce(jsonb_agg(control_private.hq_pr_person(n.user_id) || jsonb_build_object('answered', n.closed_at IS NOT NULL)), '[]'::jsonb) FROM public.hq_product_mentions n WHERE n.message_id = m.id AND n.needs_reply),
     'myTurn', (SELECT n.id FROM public.hq_product_mentions n WHERE n.message_id = m.id AND n.user_id = p_actor AND n.closed_at IS NULL),
@@ -1158,7 +1166,7 @@ BEGIN
   WHEN 'message.edit' THEN
     SELECT * INTO m FROM public.hq_product_messages WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'message_not_found' USING ERRCODE = 'P0002'; END IF;
-    IF m.author IS DISTINCT FROM p_actor THEN RAISE EXCEPTION 'not_your_message' USING ERRCODE = '42501'; END IF;
+    IF m.author IS DISTINCT FROM p_actor OR m.brought_at IS NOT NULL THEN RAISE EXCEPTION 'not_your_message' USING ERRCODE = '42501'; END IF;
     UPDATE public.hq_product_messages SET body = control_private.hq_pr_text(a, 'body', 1, 100000), edited_at = now() WHERE id = m.id RETURNING * INTO m;
     DELETE FROM public.hq_product_refs WHERE message_id = m.id;
     v_text := m.body || E'\n' || coalesce((SELECT string_agg(y.body, E'\n') FROM public.hq_product_comments y WHERE y.message_id = m.id), '');
@@ -1562,9 +1570,13 @@ BEGIN
     IF v_id IS NULL THEN
       SELECT * INTO g FROM public.hq_dev_goals WHERE id = control_private.hq_dev_uuid(a, 'goalId', true) FOR UPDATE;
       IF NOT FOUND THEN RAISE EXCEPTION 'goal_not_found' USING ERRCODE = 'P0002'; END IF;
+      IF NOT control_private.hq_pr_builds(p_actor, g.id) AND NOT control_private.hq_pr_leads(p_actor, g.product_id) THEN RAISE EXCEPTION 'builder_required' USING ERRCODE = '42501'; END IF;
       IF (SELECT count(*) FROM public.hq_goal_tasks y WHERE y.goal_id = g.id) >= 200 THEN RAISE EXCEPTION 'too_many_tasks' USING ERRCODE = '22023'; END IF;
       INSERT INTO public.hq_goal_tasks(goal_id, title, sort) VALUES (g.id, control_private.hq_pr_text(a, 'title', 2, 300), coalesce((SELECT max(y.sort) + 1 FROM public.hq_goal_tasks y WHERE y.goal_id = g.id), 0)) RETURNING * INTO t;
     ELSE
+      SELECT y.* INTO g FROM public.hq_dev_goals y JOIN public.hq_goal_tasks z ON z.goal_id = y.id WHERE z.id = v_id;
+      IF NOT FOUND THEN RAISE EXCEPTION 'task_not_found' USING ERRCODE = 'P0002'; END IF;
+      IF NOT control_private.hq_pr_builds(p_actor, g.id) AND NOT control_private.hq_pr_leads(p_actor, g.product_id) THEN RAISE EXCEPTION 'builder_required' USING ERRCODE = '42501'; END IF;
       UPDATE public.hq_goal_tasks SET title = CASE WHEN a ? 'title' THEN control_private.hq_pr_text(a, 'title', 2, 300) ELSE title END,
         done_at = CASE WHEN a ? 'done' THEN CASE WHEN control_private.hq_pr_bool(a, 'done') THEN coalesce(done_at, now()) END ELSE done_at END,
         done_by = CASE WHEN a ? 'done' THEN CASE WHEN control_private.hq_pr_bool(a, 'done') THEN p_actor END ELSE done_by END WHERE id = v_id RETURNING * INTO t;
@@ -1573,8 +1585,11 @@ BEGIN
     RETURN jsonb_build_object('id', t.id, 'title', t.title, 'done', t.done_at IS NOT NULL);
 
   WHEN 'task.delete' THEN
-    DELETE FROM public.hq_goal_tasks WHERE id = control_private.hq_dev_uuid(a, 'id', true) RETURNING * INTO t;
+    v_id := control_private.hq_dev_uuid(a, 'id', true);
+    SELECT y.* INTO g FROM public.hq_dev_goals y JOIN public.hq_goal_tasks z ON z.goal_id = y.id WHERE z.id = v_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'task_not_found' USING ERRCODE = 'P0002'; END IF;
+    IF NOT control_private.hq_pr_builds(p_actor, g.id) AND NOT control_private.hq_pr_leads(p_actor, g.product_id) THEN RAISE EXCEPTION 'builder_required' USING ERRCODE = '42501'; END IF;
+    DELETE FROM public.hq_goal_tasks WHERE id = v_id RETURNING * INTO t;
     RETURN jsonb_build_object('deleted', t.id);
 
   -- Checking ---------------------------------------------------------------------------------------------------
@@ -1587,6 +1602,12 @@ BEGIN
     IF g.test_url !~ '^https://[^\s]+$' THEN RAISE EXCEPTION 'invalid_testUrl' USING ERRCODE = '22023'; END IF;
     g.test_how := control_private.hq_pr_text(a, 'how', 3, 4000);
     IF NOT EXISTS (SELECT 1 FROM public.hq_dev_goal_checks y WHERE y.goal_id = g.id AND y.result IS DISTINCT FROM 'works') THEN RAISE EXCEPTION 'nothing_to_check' USING ERRCODE = '22023'; END IF;
+    -- Nobody to try a line: it would wait for ever. (Work only its builders could check may still take an independent
+    -- Claude review, held by someone who did not build it.)
+    IF EXISTS (SELECT 1 FROM public.hq_dev_goal_checks y WHERE y.goal_id = g.id AND y.result IS DISTINCT FROM 'works' AND control_private.hq_pr_checker(y) IS NULL
+      AND (y.need = 'owner' OR NOT EXISTS (SELECT 1 FROM public.fleet_operators o WHERE o.active AND control_private.hq_goals_can(o.user_id, 'hq.products.check') AND NOT control_private.hq_pr_builds(o.user_id, g.id)))) THEN
+      RAISE EXCEPTION 'no_checker' USING ERRCODE = '22023';
+    END IF;
     UPDATE public.hq_dev_goals SET test_url = g.test_url, test_how = g.test_how, status = 'on_track' WHERE id = g.id;
     PERFORM control_private.hq_pr_step(g.id, 'on_test', p_actor, p_via, '');
     -- Only what failed or was never checked goes out again.
@@ -1598,9 +1619,10 @@ BEGIN
     RETURN control_private.hq_pr_read(p_actor, 'goal', jsonb_build_object('id', g.id));
 
   WHEN 'line.result' THEN
-    SELECT * INTO c FROM public.hq_dev_goal_checks WHERE id = control_private.hq_dev_uuid(a, 'id', true) FOR UPDATE;
+    v_id := control_private.hq_dev_uuid(a, 'id', true);
+    SELECT y.* INTO g FROM public.hq_dev_goals y WHERE y.id = (SELECT z.goal_id FROM public.hq_dev_goal_checks z WHERE z.id = v_id) FOR UPDATE;
+    SELECT * INTO c FROM public.hq_dev_goal_checks WHERE id = v_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'check_not_found' USING ERRCODE = 'P0002'; END IF;
-    SELECT * INTO g FROM public.hq_dev_goals WHERE id = c.goal_id FOR UPDATE;
     IF g.step <> 'on_test' OR (c.sent_at IS NULL AND c.result IS NULL) THEN RAISE EXCEPTION 'not_sent_for_checking' USING ERRCODE = '22023'; END IF;
     v_text := control_private.hq_dev_text(a, 'result', 1, 10);
     IF v_text NOT IN ('works', 'fails') THEN RAISE EXCEPTION 'invalid_result' USING ERRCODE = '22023'; END IF;
@@ -1608,12 +1630,12 @@ BEGIN
     IF v_text = 'fails' AND char_length(v_note) < 3 THEN RAISE EXCEPTION 'result_needs_note' USING ERRCODE = '22023'; END IF;
     v_who := control_private.hq_pr_checker(c);
     v_ok := coalesce(control_private.hq_pr_bool(a, 'independentReview'), false);
+    IF control_private.hq_pr_builds(p_actor, g.id) THEN RAISE EXCEPTION 'checker_built_it' USING ERRCODE = '42501'; END IF;
     IF v_ok THEN
       -- An independent Claude review, only when no one but the builders could check it; its report is kept as the result.
       IF v_who IS NOT NULL OR c.need = 'owner' OR p_via <> 'connector' THEN RAISE EXCEPTION 'checker_exists' USING ERRCODE = '22023'; END IF;
       IF char_length(v_note) < 40 THEN RAISE EXCEPTION 'review_needs_report' USING ERRCODE = '22023'; END IF;
     ELSE
-      IF control_private.hq_pr_builds(p_actor, g.id) THEN RAISE EXCEPTION 'checker_built_it' USING ERRCODE = '42501'; END IF;
       IF v_who IS DISTINCT FROM p_actor AND NOT (c.need <> 'owner' AND control_private.hq_pr_leads(p_actor, g.product_id)) AND control_private.hq_pr_owner() IS DISTINCT FROM p_actor THEN
         RAISE EXCEPTION 'not_your_check' USING ERRCODE = '42501';
       END IF;
@@ -1627,6 +1649,10 @@ BEGIN
       FOR u IN SELECT g.owner_id UNION SELECT y.user_id FROM public.hq_dev_goal_people y WHERE y.goal_id = g.id LOOP
         PERFORM control_private.hq_pr_tell(u, p_actor, 'returned', 'fails:' || c.id || ':' || extract(epoch FROM now())::bigint, '#/goal/' || g.id || '?line=' || c.id, NULL, jsonb_build_object('title', g.title, 'line', c.title, 'text', control_private.hq_pr_snip(v_note, 160)));
       END LOOP;
+    END IF;
+    -- Everything works: whoever leads the product is told it can go live.
+    IF NOT EXISTS (SELECT 1 FROM public.hq_dev_goal_checks y WHERE y.goal_id = g.id AND y.result IS DISTINCT FROM 'works') THEN
+      PERFORM control_private.hq_pr_tell(coalesce(control_private.hq_pr_lead(g.product_id), control_private.hq_pr_owner()), p_actor, 'ready', 'golive:' || g.id || ':' || extract(epoch FROM now())::bigint, '#/goal/' || g.id, NULL, jsonb_build_object('title', g.title));
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.hq_dev_goal_checks y WHERE y.goal_id = g.id AND y.result IS NULL) THEN
       UPDATE public.hq_notices SET seen_at = now() WHERE seen_at IS NULL AND source_key LIKE 'ready:' || g.id || ':%';
@@ -1734,12 +1760,13 @@ BEGIN
       SELECT * INTO g FROM public.hq_dev_goals WHERE id = w.on_goal_id;
       IF NOT FOUND THEN RAISE EXCEPTION 'goal_not_found' USING ERRCODE = 'P0002'; END IF;
       IF g.step = 'live' THEN RAISE EXCEPTION 'already_live' USING ERRCODE = '22023'; END IF;
-      -- Two goals cannot wait for each other, directly or through others.
-      IF s.goal IS NOT NULL AND (s.goal = w.on_goal_id OR EXISTS (WITH RECURSIVE r(id) AS (SELECT w.on_goal_id UNION SELECT y.on_goal_id FROM public.hq_product_waits y JOIN r ON y.goal_id = r.id WHERE y.ended_at IS NULL AND y.on_goal_id IS NOT NULL)
-        SELECT 1 FROM r WHERE r.id = s.goal)) THEN RAISE EXCEPTION 'waits_in_a_circle' USING ERRCODE = '22023'; END IF;
     ELSIF w.on_product_id IS NOT NULL AND (w.on_product_id IS NOT DISTINCT FROM s.product OR NOT EXISTS (SELECT 1 FROM public.hq_products y WHERE y.id = w.on_product_id)) THEN
       RAISE EXCEPTION 'product_not_found' USING ERRCODE = 'P0002';
     END IF;
+    -- Goals and products cannot wait for each other, directly or through others.
+    IF w.outside = '' AND EXISTS (WITH RECURSIVE r(id) AS (SELECT coalesce(w.on_goal_id, w.on_product_id)
+        UNION SELECT coalesce(y.on_goal_id, y.on_product_id) FROM public.hq_product_waits y JOIN r ON coalesce(y.goal_id, y.product_id) = r.id WHERE y.ended_at IS NULL AND y.outside = '')
+      SELECT 1 FROM r WHERE r.id = coalesce(s.goal, s.product)) THEN RAISE EXCEPTION 'waits_in_a_circle' USING ERRCODE = '22023'; END IF;
     IF EXISTS (SELECT 1 FROM public.hq_product_waits y WHERE y.ended_at IS NULL AND y.goal_id IS NOT DISTINCT FROM s.goal AND y.product_id IS NOT DISTINCT FROM s.product AND y.on_goal_id IS NOT DISTINCT FROM w.on_goal_id
       AND y.on_product_id IS NOT DISTINCT FROM w.on_product_id AND y.outside = w.outside) THEN RAISE EXCEPTION 'already_waiting' USING ERRCODE = '22023'; END IF;
     INSERT INTO public.hq_product_waits(product_id, goal_id, on_product_id, on_goal_id, outside, contact_id, why, by) VALUES (s.product, s.goal, w.on_product_id, w.on_goal_id, w.outside,
@@ -1748,8 +1775,12 @@ BEGIN
     RETURN control_private.hq_pr_wait_json(w);
 
   WHEN 'wait.end' THEN
-    UPDATE public.hq_product_waits SET ended_at = now() WHERE id = control_private.hq_dev_uuid(a, 'id', true) AND ended_at IS NULL RETURNING * INTO w;
+    SELECT * INTO w FROM public.hq_product_waits WHERE id = control_private.hq_dev_uuid(a, 'id', true) AND ended_at IS NULL FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'wait_not_found' USING ERRCODE = 'P0002'; END IF;
+    -- Its writer, who follows the outside party, the goal's builders and the leads.
+    IF p_actor IS DISTINCT FROM w."by" AND p_actor IS DISTINCT FROM w.contact_id AND NOT (w.goal_id IS NOT NULL AND control_private.hq_pr_builds(p_actor, w.goal_id))
+      AND NOT control_private.hq_pr_leads(p_actor, coalesce(w.product_id, (SELECT y.product_id FROM public.hq_dev_goals y WHERE y.id = w.goal_id))) THEN RAISE EXCEPTION 'builder_required' USING ERRCODE = '42501'; END IF;
+    UPDATE public.hq_product_waits SET ended_at = now() WHERE id = w.id RETURNING * INTO w;
     SELECT y.owner_id INTO v_who FROM public.hq_dev_goals y WHERE y.id = w.goal_id;
     PERFORM control_private.hq_pr_tell(coalesce(v_who, control_private.hq_pr_manager(w.product_id)), p_actor, 'unblocked', 'ended:' || w.id, CASE WHEN w.goal_id IS NOT NULL THEN '#/goal/' || w.goal_id ELSE '#/product/' || w.product_id END, NULL,
       jsonb_build_object('title', coalesce(nullif(w.outside, ''), (SELECT y.title FROM public.hq_dev_goals y WHERE y.id = w.on_goal_id), (SELECT y.name_ar FROM public.hq_products y WHERE y.id = w.on_product_id)),
@@ -1984,8 +2015,8 @@ BEGIN
   SELECT * INTO k FROM public.hq_dev_tickets WHERE id = p_ticket;
   IF NOT FOUND OR k.status IN ('done', 'dropped') OR EXISTS (SELECT 1 FROM public.hq_dev_goal_links l WHERE l.ticket_id = k.id) THEN RETURN NULL; END IF;
   INSERT INTO public.hq_dev_goals(title, end_goal, owner_id, product_id, workspace, step, sort, created_by)
-  VALUES (left(btrim(k.title), 200), CASE WHEN char_length(btrim(k.problem)) >= 10 THEN left(btrim(k.problem), 4000) ELSE left(btrim(k.title) || ': ' || btrim(k.problem) || ' ..........', 4000) END, k.assignee,
-    (SELECT p.id FROM public.hq_products p WHERE p.workspace = k.workspace AND p.parent_id IS NULL), k.workspace, 'wanted', coalesce((SELECT max(y.sort) + 1 FROM public.hq_dev_goals y), 0),
+  VALUES (left(btrim(k.title), 200), CASE WHEN char_length(btrim(k.problem)) >= 10 THEN left(btrim(k.problem), 4000) ELSE left(rpad(btrim(k.title) || E'\n\n' || btrim(k.problem), 10), 4000) END, k.assignee,
+    (SELECT p.id FROM public.hq_products p WHERE p.workspace = k.workspace AND p.parent_id IS NULL), k.workspace, CASE WHEN k.status IN ('building', 'checking') THEN 'building' ELSE 'wanted' END, coalesce((SELECT max(y.sort) + 1 FROM public.hq_dev_goals y), 0),
     (SELECT o.user_id FROM public.fleet_operators o WHERE o.user_id::text = k.created_by OR o.email = k.created_by)) RETURNING id INTO v_goal;
   INSERT INTO public.hq_dev_goal_links(goal_id, kind, ticket_id) VALUES (v_goal, 'ticket', k.id);
   INSERT INTO public.hq_dev_goal_links(goal_id, kind, process_id)
@@ -2085,6 +2116,44 @@ BEGIN
   RETURN jsonb_build_object('messageId', v_id);
 END $$;
 
+-- The tick's secret, for the function that checks it: the API serves only the public schema (as cloud_signup_company_key).
+CREATE FUNCTION public.hq_notify_secret() RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT control_private.secret_get('hq_notify_secret') $$;
+
+-- Emails from before HQ held discussions, brought in once by whoever runs the release (service role only). p_list:
+-- [{key, title, productId, messages: [{key, email, name, at, body}]}]. Real writers and times are kept, nobody is told,
+-- nothing becomes anyone's turn, and text that looks like a key is refused. Running it again adds nothing twice; it only
+-- gives a message to its writer once they have an account.
+CREATE FUNCTION public.hq_products_bring_emails(p_list jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE d jsonb; m jsonb; v_talk uuid; v_who uuid; v_talks integer := 0; v_new integer := 0; v_given integer := 0; v_n integer;
+BEGIN
+  IF jsonb_typeof(p_list) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'invalid_arguments' USING ERRCODE = '22023'; END IF;
+  FOR d IN SELECT x FROM jsonb_array_elements(p_list) x LOOP
+    v_talk := NULL;
+    SELECT y.discussion_id INTO v_talk FROM public.hq_product_messages y WHERE y.brought_at IS NOT NULL AND y.client_key IN (SELECT z ->> 'key' FROM jsonb_array_elements(d -> 'messages') z) LIMIT 1;
+    IF v_talk IS NULL THEN
+      INSERT INTO public.hq_product_discussions(product_id, title, via, created_at, last_at)
+      VALUES (nullif(d ->> 'productId', '')::uuid, control_private.hq_pr_clean(d ->> 'title'), 'email', (SELECT min((z ->> 'at')::timestamptz) FROM jsonb_array_elements(d -> 'messages') z),
+        (SELECT max((z ->> 'at')::timestamptz) FROM jsonb_array_elements(d -> 'messages') z)) RETURNING id INTO v_talk;
+      v_talks := v_talks + 1;
+    END IF;
+    FOR m IN SELECT x FROM jsonb_array_elements(d -> 'messages') x LOOP
+      SELECT o.user_id INTO v_who FROM public.fleet_operators o WHERE lower(o.email) = lower(m ->> 'email');
+      IF EXISTS (SELECT 1 FROM public.hq_product_messages y WHERE y.brought_at IS NOT NULL AND y.client_key = m ->> 'key') THEN
+        UPDATE public.hq_product_messages SET author = v_who WHERE brought_at IS NOT NULL AND client_key = m ->> 'key' AND author IS NULL AND v_who IS NOT NULL;
+        GET DIAGNOSTICS v_n = ROW_COUNT; v_given := v_given + v_n;
+      ELSE
+        INSERT INTO public.hq_product_messages(discussion_id, author, via, body, client_key, at, brought_at, written_by)
+        VALUES (v_talk, v_who, 'email', control_private.hq_pr_clean(m ->> 'body'), m ->> 'key', (m ->> 'at')::timestamptz, now(), m ->> 'name');
+        v_new := v_new + 1;
+      END IF;
+    END LOOP;
+  END LOOP;
+  PERFORM control_private.hq_dev_audit(NULL, 'app', 'hq_emails_brought', jsonb_build_object('discussions', v_talks, 'messages', v_new, 'given', v_given));
+  RETURN jsonb_build_object('discussions', v_talks, 'messages', v_new, 'given', v_given);
+END $$;
+
 -- The clock: every 15 seconds, only while the owner's setting is on, this project's vault holds the address and the
 -- secret, and something may be due. Off until then.
 CREATE FUNCTION control_private.hq_notify_tick() RETURNS void
@@ -2114,10 +2183,11 @@ DECLARE f record;
 BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE (n.nspname = 'control_private' AND (p.proname LIKE 'hq\_pr\_%' OR p.proname IN ('hq_goals_entry', 'hq_goals_entry_before_products', 'hq_notify_tick')))
-       OR (n.nspname = 'public' AND p.proname IN ('hq_products', 'hq_products_connector', 'hq_notify_claim', 'hq_notify_done', 'hq_notify_email_reply')) LOOP
+       OR (n.nspname = 'public' AND p.proname IN ('hq_products', 'hq_products_connector', 'hq_notify_claim', 'hq_notify_done', 'hq_notify_email_reply', 'hq_notify_secret', 'hq_products_bring_emails')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION public.hq_products(text, jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hq_products_connector(text, text, jsonb), public.hq_notify_claim(integer),
-  public.hq_notify_done(uuid, text, boolean, text[]), public.hq_notify_email_reply(text, text, text, text) TO service_role;
+  public.hq_notify_done(uuid, text, boolean, text[]), public.hq_notify_email_reply(text, text, text, text), public.hq_notify_secret(),
+  public.hq_products_bring_emails(jsonb) TO service_role;

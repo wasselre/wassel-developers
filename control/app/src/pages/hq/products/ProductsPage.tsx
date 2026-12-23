@@ -48,7 +48,7 @@ export default function ProductsPage() {
 function ProductLine({ product, to, whole }: { product: ProductRow; to: HqRoute; whole?: boolean }) {
   const { t, language } = useWords();
   const total = STEPS.reduce((sum, step) => sum + (product.steps[step] ?? 0), 0);
-  const steps = STEPS.filter((step) => product.steps[step]).map((step) => `${t(...stepWords[step])} ${product.steps[step]}`).join(' · ');
+  const steps = STEPS.filter((step) => product.steps[step]).map((step) => `${t(...stepWords[step])}\u00a0${product.steps[step]}`).join(' · ');
   const people = product.manager?.id && product.manager.id === product.lead?.id ? product.manager.name : [product.manager?.name, product.lead?.name].filter(Boolean).join(t('، ', ', '));
   return (
     <Row to={to} title={whole ? t('المنتج كاملاً', 'The whole product') : <bdi>{nameOf(product, language)}</bdi>}

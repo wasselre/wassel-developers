@@ -50,7 +50,10 @@ yes before it sends, agrees, decides or deletes. Adding people and changing role
 
 ## What happens to what was there
 
-- Goals keep their history; done ones are Live. They have no product until a lead gives them one.
+- Goals keep their history and go under the product of their workspace; done ones are Live. One that was ready to check
+  goes back to Building, so its builder sends it again with a TEST address and its checkers are asked.
+- Emails from before can be brought in once with `public.hq_products_bring_emails` (service role): real writer and time,
+  marked "From email", nobody told, keys refused. Their text never goes in the repository.
 - An ask still waiting becomes an idea in a discussion. The old goals and asks calls only read.
 - An open development ticket becomes a goal; the note stays on the Wassel map, and a new note there makes a goal.
 

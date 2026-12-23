@@ -92,6 +92,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
   const closer = talk.mine || talk.canLead;
   const notCloser = t('لمن بدأ النقاش أو مدير المنتج', 'For whoever started it or the product manager');
   const menu: ActionsMenuItem[] = [
+    ...(planId ? [{ key: 'plan', label: beside ? t('إخفاء الخطة', 'Hide the plan') : t('عرض الخطة بجانب النقاش', 'Plan beside it'), onClick: () => { setBeside(beside ? null : planId); setBesideVersion(null); } }] : []),
     { key: 'full', label: t('عرض كامل', 'Full view'), onClick: () => setFull('talk') },
     ...(!talk.goalId ? [{ key: 'goal', label: t('تحويله إلى هدف', 'Turn into a goal'), onClick: () => setWindow('goal'), disabledReason: may(PLAN) ? undefined : t('تحتاج صلاحية التخطيط', 'You need permission to plan') }] : []),
     { key: 'move', label: t('نقله إلى منتج أو هدف', 'Move to a product or goal'), onClick: () => setWindow('move'), disabledReason: closer ? undefined : notCloser },
@@ -108,8 +109,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
         <PageTop title={talk.title} kind={t(...talkWords[talk.kind])} phone={phone}
           breadcrumb={[{ label: talk.goalTitle ?? (talk.product ? fullName(talk.product, language) : t('المطلوب مني', 'My turn')), onClick: back, href: routeHref(talk.goalId ? { name: 'goal', id: talk.goalId } : talk.productId ? { name: 'product', id: talk.productId } : { name: 'turn' }) }]}
           tags={[...(talk.closedAt ? [{ key: 'closed', label: t('مغلق', 'Closed'), tone: 'quiet' as const }] : []), ...(talk.waitingOn.length ? [{ key: 'wait', label: `${t('ننتظر', 'Waiting on')} ${talk.waitingOn.map((p) => (p.id === me.id ? t('ردك', 'you') : p.name)).join(t('، ', ', '))}`, tone: 'sand' as const }] : [])]}
-          primary={can ? { label: t('حفظ قرار', 'Save a decision'), onClick: () => setWindow('decision') } : undefined}
-          secondaryButton={planId ? { label: beside ? t('إخفاء الخطة', 'Hide the plan') : t('عرض الخطة بجانب النقاش', 'Plan beside it'), onClick: () => { setBeside(beside ? null : planId); setBesideVersion(null); } } : undefined} menu={menu} />
+          secondaryButton={can ? { label: t('حفظ قرار', 'Save a decision'), onClick: () => setWindow('decision') } : undefined} menu={menu} />
         {banner}
         {talk.closedNote && <p className="m-0 text-base leading-7"><strong>{t('أُغلق:', 'Closed:')}</strong> <bdi>{talk.closedNote}</bdi></p>}
         <Decisions talk={talk} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
@@ -198,7 +198,7 @@ function MessageCard({ message, actions, jump, can, open, inFull }: { message: M
     <li id={inFull ? undefined : `m-${message.id}`} className={`rounded-2xl border bg-white p-4 ${message.myTurn ? 'border-brand-copper' : 'border-brand-earth/15'} ${jump ? 'pr-spot' : ''}`}>
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6 text-brand-earth">
         <strong className="text-base text-brand-shade"><bdi>{message.by?.name ?? t('عضو سابق', 'Someone who left')}</bdi></strong>
-        {message.via !== 'app' && <span>{viaWords(message.via, t)}</span>}
+        {message.broughtAt ? <span>{t('من البريد', 'From email')}</span> : message.via !== 'app' && <span>{viaWords(message.via, t)}</span>}
         <span>{whenWords(message.at, language)}</span>
         {message.editedAt && <span>({t('عُدّلت', 'edited')})</span>}
         {message.asks.map((p) => <StatusChip key={p.id} tone={p.answered ? 'success' : 'sand'}>{p.answered ? t(`ردّ ${p.name}`, `${p.name} answered`) : t(`ينتظر رد ${p.name}`, `Waits for ${p.name}`)}</StatusChip>)}
@@ -362,7 +362,7 @@ function Decisions({ talk, onChanged, report }: { talk: TalkDetail; onChanged: (
           </li>
         ))}
       </ul>
-      <ConfirmAction open={refusing !== null} onClose={() => setRefusing(null)} title={t('سحب هذا الاقتراح؟', 'Drop this suggestion?')} consequence={t('لن يصير قراراً. يمكن اقتراحه من جديد.', 'It will not become a decision. It can be suggested again.')} actionLabel={t('سحب الاقتراح', 'Drop it')}
+      <ConfirmAction open={refusing !== null} onClose={() => setRefusing(null)} title={talk.canLead ? t('رفض هذا الاقتراح؟', 'Decline this suggestion?') : t('سحب هذا الاقتراح؟', 'Withdraw this suggestion?')} consequence={t('لن يصير قراراً. يمكن اقتراحه من جديد.', 'It will not become a decision. It can be suggested again.')} actionLabel={talk.canLead ? t('رفض الاقتراح', 'Decline it') : t('سحب الاقتراح', 'Withdraw it')}
         onConfirm={async () => { await pr(source, 'decision.answer', { id: refusing, accept: false }); setRefusing(null); onChanged(); }} />
     </Card>
   );

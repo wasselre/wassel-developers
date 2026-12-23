@@ -60,6 +60,8 @@ beforeAll(async () => {
     if (file.startsWith('20261223200000')) {
       // What was there before this release: a goal under way, a waiting ask, an open ticket on the map and a closed one.
       await goalsOld(OWNER, 'goal.save', { title: 'Old goal', endGoal: 'Rent is collected by itself', workspace: 'property', ownerId: BUILDER, checks: ['One rent collected'] });
+      const was = await goalsOld(OWNER, 'goal.save', { title: 'Old goal to check', endGoal: 'The report opens by itself', workspace: 'property', ownerId: BUILDER, checks: ['It opens'] });
+      await db.exec(`UPDATE hq_dev_goals SET status = 'ready_to_check' WHERE id = '${was.id}'`);
       await goalsOld(OWNER, 'ask.save', { title: 'Old ask', note: 'More words' });
       await db.exec(`INSERT INTO hq_dev_tickets(workspace, title, problem, check_text, created_by, rank) VALUES ('property', 'Old ticket', 'Too short', 'It is quick', '${OWNER}', 1);
         INSERT INTO hq_dev_tickets(workspace, title, problem, status, closed_at, rank, created_by) VALUES ('property', 'Closed ticket', 'Done long ago', 'done', now(), 2, '${OWNER}');`);
@@ -119,6 +121,15 @@ describe('what was there before', () => {
   it('makes a goal from a new ticket on the map', async () => {
     await db.exec(`INSERT INTO hq_dev_tickets(workspace, title, problem, created_by, rank) VALUES ('marketing', 'Map ticket', 'The step is missing a check', '${BUILDER}', 1)`);
     expect((await hq(OWNER, 'goals')).find((g) => g.title === 'Map ticket').product.nameEn).toBe('Marketing');
+  });
+  it('gives an old goal that waited for a check back to its builder, and a note in work the same step', async () => {
+    const g = (await hq(OWNER, 'goals')).find((x) => x.title === 'Old goal to check');
+    expect(g.step).toBe('building');
+    expect((await hq(BUILDER, 'turn')).do.some((x) => x.goalId === g.id)).toBe(true);
+    await db.exec(`INSERT INTO hq_dev_tickets(workspace, title, problem, status, created_by, rank) VALUES ('marketing', 'Short', 'Bad', 'building', '${BUILDER}', 3)`);
+    const made = (await hq(OWNER, 'goals')).find((x) => x.title === 'Short');
+    expect(made.step).toBe('building');
+    expect((await hq(OWNER, 'goal', { id: made.id })).want.trim()).toBe('Short\n\nBad');
   });
   it('reads the old goals page but refuses its writes', async () => {
     expect((await goalsOld(OWNER, 'goals.list')).goals.length).toBeGreaterThan(0);
@@ -269,6 +280,13 @@ describe('relationships', () => {
     await fails(hq(BUILDER, 'wait.add', { goalId: b.id, onGoalId: a.id }), /waits_in_a_circle/);
     await fails(hq(BUILDER, 'wait.add', { goalId: a.id, onGoalId: b.id }), /already_waiting/);
     expect((await hq(LEAD, 'goal', { id: b.id })).holding[0].title).toBe('Waiting goal');
+    // Through products too, in any mix.
+    const p = await hq(MANAGER, 'wait.add', { productId: marketing, onProductId: platform });
+    await fails(hq(OWNER, 'wait.add', { productId: platform, onProductId: marketing }), /waits_in_a_circle/);
+    const q = await hq(OWNER, 'wait.add', { productId: platform, onGoalId: a.id });
+    await fails(hq(BUILDER, 'wait.add', { goalId: a.id, onProductId: marketing }), /waits_in_a_circle/);
+    await fails(hq(BUILDER, 'wait.end', { id: p.id }), /builder_required/);
+    await hq(LEAD, 'wait.end', { id: p.id }); await hq(OWNER, 'wait.end', { id: q.id });
     await fails(hq(LEAD, 'goal.health', { id: b.id, health: 'paused' }), /step_needs_reason/);
     await hq(LEAD, 'goal.health', { id: b.id, health: 'paused', note: 'After the summer' });
     expect((await notices(BUILDER)).at(-1)).toMatchObject({ kind: 'postponed', push: true, data: { title: 'Blocking goal' } });
@@ -281,6 +299,26 @@ describe('relationships', () => {
 });
 
 describe('checking', () => {
+  it('asks the builder to send a line added after the work was sent, and tells the lead when all works', async () => {
+    let g = await building('Late line');
+    await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/l', how: 'Open it' });
+    const mine = async () => (await hq(BUILDER, 'turn')).do.some((x) => x.goalId === g.id);
+    expect(await mine()).toBe(false);
+    await hq(MANAGER, 'line.save', { goalId: g.id, title: 'One more' });
+    expect(await mine()).toBe(true);
+    g = await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/l', how: 'Open it' });
+    expect(await mine()).toBe(false);
+    for (const line of g.lines) await hq(MANAGER, 'line.result', { id: line.id, result: 'works' });
+    expect((await notices(LEAD)).at(-1)).toMatchObject({ kind: 'ready', push: true, data: { title: 'Late line' } });
+  });
+  it('does not send work nobody can check, and keeps a checklist to its builders and leads', async () => {
+    const g = await building('Owner builds', { ownerId: OWNER });
+    await hq(MANAGER, 'line.save', { goalId: g.id, title: 'The price', need: 'owner' });
+    await fails(hq(OWNER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/o', how: 'Open it' }), /no_checker/);
+    await fails(hq(BUILDER, 'task.save', { goalId: g.id, title: 'Not my goal' }), /builder_required/);
+    const task = await hq(OWNER, 'task.save', { goalId: g.id, title: 'Mine' });
+    await fails(hq(BUILDER, 'task.delete', { id: task.id }), /builder_required/);
+  });
   it('sends lines to the right people, never to the builder, and only failures come back', async () => {
     let g = await building('Checked goal');
     await hq(MANAGER, 'line.save', { goalId: g.id, title: 'It is safe', need: 'technical' });
@@ -336,7 +374,12 @@ describe('through Claude', () => {
   it('accepts an independent review only where no other person can check', async () => {
     const g = await building('Reviewed');
     const r = await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/y', how: 'Open it' });
-    await fails(claude(token, 'line.result', { id: r.lines[0].id, result: 'works', independentReview: true, note: 'x'.repeat(60) }), /checker_exists/);
+const review = { id: r.lines[0].id, result: 'works', independentReview: true, note: 'x'.repeat(60) };
+    await fails(claude(token, 'line.result', review), /checker_built_it/);
+    // Everyone who would check it builds it: still never the builder's own Claude, only someone who did not build it.
+    await db.exec(`INSERT INTO hq_dev_goal_people(goal_id, user_id) SELECT '${g.id}', unnest(ARRAY['${MANAGER}', '${LEAD}', '${OWNER}']::uuid[])`);
+    await fails(claude(token, 'line.result', review), /checker_built_it/);
+    await db.exec(`DELETE FROM hq_dev_goal_people WHERE goal_id = '${g.id}'`);
   });
 });
 
@@ -353,7 +396,37 @@ describe('files', () => {
   });
 });
 
+describe('emails from before', () => {
+  const list = (email = 'saad@example.test') => [{ title: 'Hosting', productId: platform, messages: [
+    { key: 'email-one00001', email: 'owner@example.test', name: 'The owner', at: '2026-11-30T08:19:00Z', body: 'We move it' },
+    { key: 'email-two00002', email, name: 'A developer', at: '2026-11-30T09:00:00Z', body: 'Done' }] }];
+  const bring = async (l) => (await as(null, 'SELECT public.hq_products_bring_emails($1::jsonb) AS r', [JSON.stringify(l)]))[0].r;
+  it('brings each once with its real writer and time, telling nobody', async () => {
+    const before = (await db.query('SELECT count(*)::int AS n FROM hq_notices')).rows[0].n;
+    expect(await bring(list())).toEqual({ discussions: 1, messages: 2, given: 0 });
+    expect(await bring(list())).toEqual({ discussions: 0, messages: 0, given: 0 });
+    const t = (await hq(MANAGER, 'discussions', { productId: platform })).find((x) => x.title === 'Hosting');
+    expect([t.unread, t.last.by]).toEqual([0, { id: null, name: 'A developer' }]);
+    const d = await hq(OWNER, 'discussion', { id: t.id });
+    expect(d.list.map((m) => [m.by.id, m.mine, m.via, new Date(m.at).toISOString(), m.broughtAt !== null])).toEqual([[OWNER, false, 'email', '2026-11-30T08:19:00.000Z', true], [null, false, 'email', '2026-11-30T09:00:00.000Z', true]]);
+    await fails(hq(OWNER, 'message.edit', { id: d.list[0].id, body: 'Changed' }), /not_your_message/);
+    expect((await db.query('SELECT count(*)::int AS n FROM hq_notices')).rows[0].n).toBe(before);
+    // Their writer has an account now.
+    expect((await bring(list('builder@example.test'))).given).toBe(1);
+    expect((await hq(OWNER, 'discussion', { id: t.id })).list[1].by.id).toBe(BUILDER);
+  });
+  it('refuses keys, and anyone but the service', async () => {
+    const l = list(); l[0].messages = [{ ...l[0].messages[0], key: 'email-key00003', body: 'use sk-ant-api03-abcdefghijklmnopqrstuvwxyz' }];
+    await fails(bring(l), /looks_like_secret/);
+    await fails(as(OWNER, `SELECT public.hq_products_bring_emails('[]')`), /permission denied/);
+    await fails(as(OWNER, 'SELECT public.hq_notify_secret()'), /permission denied/);
+  });
+});
+
 describe('phone and email', () => {
+  it('reads the clock\'s secret through the public schema, the only one the API serves', () => {
+    expect(readFileSync(fileURLToPath(new URL('../supabase/functions/hq-notify/index.ts', import.meta.url)), 'utf8')).not.toContain(".schema('control_private')");
+  });
   const claim = async () => (await as(null, 'SELECT hq_notify_claim(200) AS r'))[0].r;
   const day = (user, extra = `, quiet_from = '00:00', quiet_to = '00:00', morning_day = control_private.hq_today()`) => db.exec(`INSERT INTO hq_notice_prefs(user_id) VALUES ('${user}') ON CONFLICT DO NOTHING;
     UPDATE hq_notice_prefs SET language = 'ar' ${extra} WHERE user_id = '${user}'`);

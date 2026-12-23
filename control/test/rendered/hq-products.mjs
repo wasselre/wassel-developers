@@ -119,6 +119,13 @@ async function walk() {
     await inside('Send to be agreed').click(); await gone();
     await page.getByText('One short way through.').first().waitFor(); await shot('plan');
   });
+  await step('a line of the plan is chosen by keyboard and commented on', page, async () => {
+    await plus(/discussion/i); await write('Title', 'Walk talk'); await dialog().getByRole('textbox').last().fill('About the plan'); await inside(/Start|Send|Post|Save/).click(); await heading('Walk talk');
+    await page.getByRole('button', { name: 'More actions' }).first().click(); await page.getByRole('menuitem', { name: 'Plan beside it' }).click();
+    await page.locator('.pr-choose').first().focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /Comment on this/ }).click(); await page.locator('blockquote, .pr-quote').getByText('Open the page').first().waitFor();
+    await go(page, goal);
+  });
   await step('building, then sent for checking', page, async () => {
     await button('Start building').click();
     await button('Send for checking').click();

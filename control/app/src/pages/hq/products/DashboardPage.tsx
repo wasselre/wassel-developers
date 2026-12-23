@@ -20,7 +20,7 @@ export default function DashboardPage() {
   const [state, reload, , refresh] = useOne<Dashboard>('dashboard', { everything });
   const [shown, setShown] = useState<{ title: string; goals: Goal[] } | null>(null);
   const byId = useMemo(() => new Map(state.kind === 'ready' ? state.data.goals.map((g) => [g.id, g]) : []), [state]);
-  const top = <PageTop title={t('لوحة التطوير', 'Development dashboard')} phone={phone} refresh={{ onClick: refresh }}
+  const top = <PageTop title={t('لوحة التطوير', 'Development dashboard')} phone={phone} refresh={{ onClick: refresh }} views={<ViewSwitch id="dash" panelId="dash-panel" label={t('ما يُحسب', 'What is counted')} value={everything ? 'all' : 'v1'} onChange={(key) => setEverything(key === 'all')} items={[{ key: 'v1', label: t('الإصدار الأول', 'Version 1') }, { key: 'all', label: t('كل الأهداف', 'Everything') }]} />}
     help={{ topic: t('لوحة التطوير', 'Development dashboard'), content: t('اضغط أي رقم لترى أهدافه. الأرقام للأهداف، لا للأشخاص.', 'Press any number to see its goals. The numbers count goals, never people.') }} />;
   if (state.kind !== 'ready') return <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">{top}<PageState state={state} onRetry={reload} /></div>;
   const d = state.data;
@@ -34,7 +34,6 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {top}
-      <ViewSwitch id="dash" panelId="dash-panel" label={t('ما يُحسب', 'What is counted')} value={everything ? 'all' : 'v1'} onChange={(key) => setEverything(key === 'all')} items={[{ key: 'v1', label: t('الإصدار الأول', 'Version 1') }, { key: 'all', label: t('كل الأهداف', 'Everything') }]} />
       <div id="dash-panel" role="tabpanel" className="flex flex-col gap-4">
         <KeyFigures label={t('الأرقام الرئيسية', 'Key figures')} items={[
           { key: 'live', label: t('أهداف أُطلقت', 'Goals live'), value: `${d.live} / ${d.total}`, onOpen: () => open(t('أهداف أُطلقت', 'Live goals'), d.goals.filter((g) => g.step === 'live')) },

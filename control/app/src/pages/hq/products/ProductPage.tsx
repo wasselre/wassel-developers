@@ -42,9 +42,11 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
     </>
   );
   const edit = product.canLead ? <Button tone="secondary" onClick={() => setOpen('edit')}>{t('تعديل', 'Edit')}</Button> : undefined;
+  // On a phone the purpose comes first; beside the work on a computer.
+  const want = <Card title={t('ماذا نريد', 'What we want')} actions={edit}>{product.want ? <Fold><Rich text={product.want} /></Fold> : <EmptyLine message={t('لم يُكتب بعد', 'Not written yet')} />}</Card>;
   const side = (
     <>
-      <Card title={t('ماذا نريد', 'What we want')} actions={edit}>{product.want ? <Fold><Rich text={product.want} /></Fold> : <EmptyLine message={t('لم يُكتب بعد', 'Not written yet')} />}</Card>
+      {!phone && want}
       <Card title={t('ماذا نقول للعميل اليوم', 'What we can tell a client today')}>{product.clientCan ? <Fold><Rich text={product.clientCan} /></Fold> : <EmptyLine message={t('لم يُكتب بعد', 'Not written yet')} />}</Card>
       <Card title={t('المسؤولون', 'Who leads it')}>
         <Pairs items={[
@@ -70,7 +72,7 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
             { key: 'edit', label: t('تعديل المنتج', 'Edit the product'), onClick: () => setOpen('edit'), disabledReason: product.canLead ? undefined : none },
             ...(may(MANAGE) ? [{ key: 'away', label: product.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('away'), disabledReason: product.goals.some((g) => g.step !== 'live' && g.health !== 'dropped') ? t('انقل أهدافه المفتوحة أولاً', 'Move its open goals first') : undefined }] : []),
           ]} />
-        <RecordLayout main={main} side={side} />
+        <RecordLayout above={phone ? want : undefined} main={main} side={side} />
         {open === 'edit' && <ProductForm product={product} onClose={() => setOpen(null)} onSaved={refresh} />}
         {open === 'part' && <ProductForm parent={product} onClose={() => setOpen(null)} onSaved={refresh} />}
         {open === 'goal' && <GoalForm place={subject} onClose={() => setOpen(null)} onSaved={(goal) => navigate({ name: 'goal', id: goal.id })} />}
@@ -108,7 +110,7 @@ export function GoalList({ goals, canLead, onAdd, onChanged }: { goals: Goal[]; 
         ))}</Rows>
       )}
       <div className="flex flex-wrap gap-x-6 gap-y-2">
-        {canLead && open.length > 1 && <FilterChip pressed={sorting} onChange={setSorting}>{t('ترتيب الأهداف', 'Reorder goals')}</FilterChip>}
+        {canLead && open.length > 1 && <Button tone="quiet" aria-pressed={sorting} onClick={() => setSorting(!sorting)}>{sorting ? t('تم الترتيب', 'Done reordering') : t('ترتيب الأهداف', 'Reorder goals')}</Button>}
         {rest.length > 0 && <FilterChip pressed={all} onChange={setAll}>{t(`إظهار المنتهية (${rest.length})`, `Show finished (${rest.length})`)}</FilterChip>}
       </div>
       {all && <Rows label={t('الأهداف المنتهية', 'Finished goals')}>{rest.map((goal) => <li key={goal.id}><GoalRow goal={goal} /></li>)}</Rows>}

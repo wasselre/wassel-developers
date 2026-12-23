@@ -234,7 +234,7 @@ function specials(service: SupabaseClient, run: Run, runFlows: Run, runProducts:
     const name = typeof args?.name === 'string' ? args.name.slice(0, 200) : 'file';
     // Refused before anything is stored for someone who may not write here.
     const { keys } = await whoami();
-    if (!keys.includes('hq.products.discuss')) throw new HqDevError('permission_required', 403);
+    if (!['hq.products.discuss', 'hq.products.plan', 'hq.products.build', 'hq.products.check'].some((key) => keys.includes(key))) throw new HqDevError('permission_required', 403);
     const path = `api/${crypto.randomUUID()}/${storedName(name)}`;
     const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
     if (stored.error) throw uploadRefusal(stored.error as any);

@@ -90,7 +90,7 @@ describe('answers by email', () => {
     const good = await run();
     expect(good.result).toEqual({ posted: true });
     expect(good.post).toHaveBeenCalledWith(TOKEN, 'person@example.test', 'We agree', 'e1');
-    for (const [change, why] of [[{ authentication: { spf: 'pass', dkim: 'gray', dmarc: 'fail' } }, 'sender_not_proven'], [{ authentication: null }, 'sender_not_proven'], [{ headers: { 'Auto-Submitted': 'auto-replied' } }, 'automatic'], [{ text: '> old' }, 'empty']]) {
+    for (const [change, why] of [[{ authentication: { spf: 'pass', dkim: 'pass', dmarc: 'fail' } }, 'sender_not_proven'], [{ authentication: null }, 'sender_not_proven'], [{ headers: { 'Auto-Submitted': 'auto-replied' } }, 'automatic'], [{ text: '> old' }, 'empty']]) {
       const refused = await run(change); expect(refused.result).toEqual({ ignored: why }); expect(refused.post).not.toHaveBeenCalled();
     }
     expect((await run({}, 'invalid_token')).tell).not.toHaveBeenCalled();

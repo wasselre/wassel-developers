@@ -203,10 +203,10 @@ export function GoalRow({ goal, showProduct = false }: { goal: Goal; showProduct
     goal.owner?.name ?? t('بلا مسؤول', 'No one responsible'),
     goal.checks.total > 0 && (goal.step === 'on_test' || goal.step === 'live') && t(`يعمل ${goal.checks.works} من ${goal.checks.total}`, `${goal.checks.works} of ${goal.checks.total} work`),
     goal.step === 'building' && goal.tasks.total > 0 && t(`أُنجز ${goal.tasks.done} من ${goal.tasks.total}`, `${goal.tasks.done} of ${goal.tasks.total} done`),
-    goal.waits[0] && `${t('ينتظر', 'Waits on')} ${waitName(goal.waits[0], language)}`,
-  ].filter(Boolean) as string[];
+    goal.waits[0] && <>{t('ينتظر', 'Waits on')} <bdi>{waitName(goal.waits[0], language)}</bdi></>,
+  ].filter(Boolean);
   return (
-    <Row to={{ name: 'goal', id: goal.id }} title={<bdi>{goal.title}</bdi>} note={facts.map((fact, i) => <span key={i}>{i > 0 && ' · '}<bdi>{fact}</bdi></span>)}
+    <Row to={{ name: 'goal', id: goal.id }} title={<bdi>{goal.title}</bdi>} note={facts.map((fact, i) => <span key={i}>{i > 0 && ' · '}{typeof fact === 'string' ? <bdi>{fact}</bdi> : fact}</span>)}
       end={<><HealthChip health={goal.health} late={goal.late} daysLeft={goal.daysLeft} /><StatusChip tone={stepTone(goal.step)}>{t(...stepWords[goal.step])}</StatusChip></>} />
   );
 }

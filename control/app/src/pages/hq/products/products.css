@@ -17,7 +17,10 @@
 .pr-table th { background: var(--color-brand-cream); font-weight: 700; }
 .pr-pick { cursor: pointer; }
 .pr-pick:hover { background: rgb(232 217 192 / 0.35); }
-.pr-pick:focus-visible { outline: 2px solid var(--color-brand-copper); }
+.pr-choose { position: absolute; inset-inline-start: 0; top: 0; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: white; color: var(--color-brand-copper); opacity: 0; pointer-events: none; }
+.pr-choose:focus-visible { opacity: 1; outline: 2px solid var(--color-brand-copper); z-index: 1; }
+.pr-pick:focus-within { background: rgb(232 217 192 / 0.35); }
+tr.pr-pick > :first-child { position: relative; }
 .pr-picked, .pr-picked:hover, tr.pr-picked > td, tr.pr-picked > th { background: var(--color-brand-sand); }
 .pr-spot { animation: pr-spot 2.6s ease-out; }
 @keyframes pr-spot { 0%, 60% { background: var(--color-brand-sand); } 100% { background: transparent; } }

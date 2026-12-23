@@ -47,7 +47,8 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
   const notMine = t('للمسؤول عن الهدف أو مدير المنتج', 'For the goal’s responsible person or the product manager');
   const go = (step: 'planning' | 'building') => run('step', async () => { clear(); saved(await pr<GoalDetail>(source, 'goal.step', { id: goal.id, step })); });
   const allWork = goal.lines.length > 0 && goal.lines.every((line) => line.result === 'works');
-  const returned = goal.lines.some((line) => line.result === 'fails');
+  // Failed, or added after the work was sent: someone still has to be asked to check it.
+  const returned = goal.lines.some((line) => line.result === 'fails' || (!line.result && !line.sentAt));
   const next: OverlayAction | undefined = finished ? undefined
     : goal.step === 'wanted' ? { label: t('بدء التخطيط', 'Start planning'), onClick: () => { void go('planning'); }, busy: busy === 'step', disabledReason: works ? undefined : notMine }
       : goal.step === 'planning' ? { label: t('بدء البناء', 'Start building'), onClick: () => { void go('building'); }, busy: busy === 'step', disabledReason: works ? buildBlock(goal, t) || undefined : notMine }
@@ -66,9 +67,11 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
       </section>
     </>
   );
+  // On a phone the purpose comes first; beside the work on a computer.
+  const want = <Card title={t('ماذا نريد', 'What we want')} actions={goal.canLead || goal.mine ? <Button tone="secondary" onClick={() => setOpen({ kind: 'edit' })}>{t('تعديل', 'Edit')}</Button> : undefined}><Fold><Rich text={goal.want} /></Fold></Card>;
   const side = (
     <>
-      <Card title={t('ماذا نريد', 'What we want')} actions={goal.canLead || goal.mine ? <Button tone="secondary" onClick={() => setOpen({ kind: 'edit' })}>{t('تعديل', 'Edit')}</Button> : undefined}><Fold><Rich text={goal.want} /></Fold></Card>
+      {!phone && want}
       <Card title={t('التفاصيل', 'Details')}>
         <Pairs items={[
           { label: t('المسؤول', 'Responsible'), value: personName(goal.owner, t) }, { label: t('من يساعد', 'Helpers'), value: goal.helpers.map((p) => p.name).join(t('، ', ', ')) || t('لا أحد', 'Nobody') },
@@ -98,7 +101,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
           ]} />
         {banner}
         <div className="rounded-2xl border border-brand-earth/15 bg-white px-4 py-3"><StepBar label={t('مرحلة الهدف', 'The goal’s step')} steps={STEPS.map((step) => t(...stepWords[step]))} current={at} /></div>
-        <RecordLayout main={main} side={side} />
+        <RecordLayout above={phone ? want : undefined} main={main} side={side} />
         {open?.kind === 'edit' && <GoalForm goal={goal} onClose={close} onSaved={saved} />}
         {open?.kind === 'health' && <HealthForm goal={goal} onClose={close} onSaved={saved} />}
         {open?.kind === 'ready' && <ReadyForm goal={goal} onClose={close} onSaved={saved} />}

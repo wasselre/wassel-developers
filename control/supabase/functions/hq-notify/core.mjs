@@ -22,6 +22,8 @@ export function noticeWords(kind, data = {}, language = 'ar') {
     case 'check': return data.again
       ? t(`تذكير: ${title} ما زال ينتظر فحصك`, `Reminder: ${title} still waits for your check`)
       : t(`${title} جاهز لتجربه: ${lines(data.lines ?? 1, 'ar')}`, `${title} is ready for you to try: ${lines(data.lines ?? 1, 'en')}`);
+    case 'returned': return t(`لم يعمل بند في ${title}: ${data.line ?? ''}`, `A line does not work in ${title}: ${data.line ?? ''}`);
+    case 'ready': return t(`جميع بنود ${title} تعمل، ويمكن إطلاقه`, `Every line of ${title} works; it can go live`);
     case 'unblocked': return t(`انتهى ما كنت تنتظره: ${title}`, `What you waited for is done: ${title}`);
     case 'postponed': return t(`تأجل ما تنتظره: ${title}`, `What you wait for is postponed: ${title}`);
     case 'summary': return t('ما ينتظرك اليوم', 'What waits for you today');
@@ -125,8 +127,8 @@ export function automatic(headers = {}) {
   return (h['auto-submitted'] !== undefined && h['auto-submitted'] !== 'no') || /bulk|auto_reply|junk|list/.test(h.precedence ?? '') || h['x-autoreply'] !== undefined;
 }
 
-/** The mail server's own finding that the address was not forged. */
-export const provenSender = (authentication) => authentication?.dmarc === 'pass' || authentication?.dkim === 'pass';
+/** The mail server's own finding that the address was not forged: only DMARC ties the signature to the From address. */
+export const provenSender = (authentication) => authentication?.dmarc === 'pass';
 
 /** Resend signs its webhooks the Svix way: HMAC-SHA256 of "id.timestamp.body", within five minutes. */
 export async function signedByResend(body, headers, secret, now = Date.now()) {

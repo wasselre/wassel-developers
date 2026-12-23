@@ -88,6 +88,7 @@ export function noticeText(n: NoticeRow, t: T, language: 'ar' | 'en'): string {
     case 'decide': return t(`قرار ينتظرك: ${title}`, `A decision waits for you: ${title}`);
     case 'agree': return t(`خطة تنتظر موافقتك: ${title}`, `A plan waits for your agreement: ${title}`);
     case 'check': return n.data.again ? t(`تذكير: ${title} ما زال ينتظر فحصك`, `Reminder: ${title} still waits for your check`) : t(`${title} جاهز لتجربه: ${linesWords(n.data.lines ?? 1, language)}`, `${title} is ready for you to try: ${linesWords(n.data.lines ?? 1, language)}`);
+    case 'ready': return t(`جميع بنود ${title} تعمل، ويمكن إطلاقه`, `Every line of ${title} works; it can go live`);
     case 'returned': return t(`لم يعمل بند في ${title}: ${n.data.line ?? ''}`, `A line does not work in ${title}: ${n.data.line ?? ''}`);
     case 'unblocked': return t(`انتهى ما كنت تنتظره: ${title}`, `What you waited for is done: ${title}`);
     case 'postponed': return t(`تأجل ما تنتظره: ${title}`, `What you wait for is postponed: ${title}`);
@@ -125,7 +126,8 @@ const REFUSALS: Record<string, Words> = {
   now_too_long: ['«الآن» ثمانية أسطر على الأكثر.', '“Now” is eight lines at most.'],
   already_waiting: ['هذا الانتظار مسجل من قبل.', 'This wait is already recorded.'],
   already_live: ['أُطلق هذا الهدف، فلا حاجة إلى انتظاره.', 'That goal is live, so there is nothing to wait for.'],
-  waits_in_a_circle: ['لا يصح: الهدف الآخر ينتظر هذا الهدف.', 'Not possible: the other goal already waits for this one.'],
+  waits_in_a_circle: ['لا يصح: الطرف الآخر ينتظر هذا أيضاً.', 'Not possible: the other one already waits for this.'],
+  no_checker: ['بند لا يوجد من يفحصه، لأن من يفترض أن يفحصه شارك في البناء. اختر لكل بند شخصاً لم يشارك فيه.', 'A line has nobody to check it: whoever would check it helped build this. Name someone who did not.'],
   product_has_goals: ['انقل أهداف المنتج المفتوحة أولاً.', 'Move the product’s open goals first.'],
   too_many_checks: ['عشرون بنداً على الأكثر.', 'Twenty lines at most.'],
   invalid_testUrl: ['اكتب رابط التجربة كاملاً، يبدأ بـ https://', 'Write the full test link, starting with https://'],

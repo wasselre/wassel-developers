@@ -1,7 +1,7 @@
 // Shows Markdown text, and lets a person choose lines of it to comment on: drag over words, or press a line and then
 // another one to choose everything between them.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { MessageSquareText, Square, SquareCheck } from 'lucide-react';
+import { Check, MessageSquareText, Square, SquareCheck } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import type { Mark } from '../../../data/products';
 import { blocks, sections, type Block, type Section } from './markdown';
@@ -23,9 +23,10 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
   const { t } = useWords();
   const root = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
+  const [stop, setStop] = useState<number | null>(null);
   const all = useMemo(() => blocks(text), [text]);
   const shown = only ? all.filter((b) => b.from >= only.from && b.to <= only.to) : all;
-  useEffect(() => { setPicked(null); }, [text]);
+  useEffect(() => { setPicked(null); setStop(null); }, [text]);
   useEffect(() => {
     if (!spot) return;
     root.current?.querySelector(`[data-from="${shown.find((b) => b.to >= spot.from)?.from ?? -1}"]`)?.scrollIntoView?.({ block: 'center' });
@@ -58,17 +59,26 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
     'data-from': block.from, 'data-to': block.to,
     className: `pr-block ${kind} ${onPick ? 'pr-pick' : ''} ${inside(block, picked) ? 'pr-picked' : ''} ${spot && overlaps(block, spot) ? 'pr-spot' : ''}`,
     ...(onPick ? {
-      tabIndex: 0, role: 'button' as const, 'aria-pressed': inside(block, picked),
       onClick: (event: { target: EventTarget }) => { if (!(event.target as Element).closest('a, button')) press(block); },
-      onKeyDown: (event: KeyboardEvent) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); press(block); } },
     } : {}),
   });
+  // The keyboard's way in: one stop for the whole text, arrows between its lines, Enter to choose one.
+  const chooser = (block: Block) => onPick && (
+    <button type="button" className="pr-choose" data-line={block.from} tabIndex={block.from === (stop ?? shown.find((b) => b.t !== 'rule')?.from) ? 0 : -1} aria-pressed={inside(block, picked)}
+      aria-label={`${t('اختيار السطر', 'Choose line')} ${block.from}`} onFocus={() => setStop(block.from)} onClick={() => press(block)}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        const every = [...(root.current?.querySelectorAll<HTMLButtonElement>('.pr-choose') ?? [])];
+        every[every.indexOf(event.currentTarget as HTMLButtonElement) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+      }}><Check aria-hidden="true" size={16} /></button>
+  );
   const margin = (block: Block) => {
     const here = marks?.filter((mark) => overlaps(block, mark) && !shown.some((other) => other.from < block.from && overlaps(other, mark))) ?? [];
     return here.map((mark) => (
       <button key={mark.commentId} type="button" onClick={() => onMark?.(mark)} title={mark.text}
         aria-label={`${t('افتح التعليق', 'Open the comment')}: ${mark.text}`}
-        className="ms-1 inline-flex size-8 items-center justify-center rounded-lg align-middle text-brand-copper hover:bg-brand-sand focus-visible:outline-2 focus-visible:outline-brand-copper">
+        className="ms-1 inline-flex size-11 items-center md:size-8 justify-center rounded-lg align-middle text-brand-copper hover:bg-brand-sand focus-visible:outline-2 focus-visible:outline-brand-copper">
         <MessageSquareText aria-hidden="true" size={16} />
       </button>
     ));
@@ -92,8 +102,8 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
         <div key={block.from} className="pr-table"><table><tbody>
           {rows.map((row) => {
             const Cell = row.head ? 'th' : 'td';
-            const { role: _role, className, ...rest } = attrs(row) as ReturnType<typeof attrs> & { role?: string };
-            return <tr key={row.from} {...rest} className={className.replace('pr-block', '')}>{row.cells.map((cell, index) => <Cell key={index} dir="auto"><InlineText text={cell} />{index === row.cells.length - 1 && margin(row)}</Cell>)}</tr>;
+            const { className, ...rest } = attrs(row);
+            return <tr key={row.from} {...rest} className={className.replace('pr-block', '')}>{row.cells.map((cell, index) => <Cell key={index} dir="auto">{index === 0 && chooser(row)}<InlineText text={cell} />{index === row.cells.length - 1 && margin(row)}</Cell>)}</tr>;
           })}
         </tbody></table></div>,
       );
@@ -105,16 +115,16 @@ export function Rich({ text, only, onPick, pickLabel, marks, onMark, spot }: {
     const key = block.from;
     if (block.t === 'heading') {
       const Tag = block.level <= 1 ? 'h3' : block.level === 2 ? 'h4' : 'h5';
-      out.push(<div key={key} {...attrs(block, 'pr-block--heading')}><Tag dir="auto"><InlineText text={block.text} />{margin(block)}</Tag></div>);
+      out.push(<div key={key} {...attrs(block, 'pr-block--heading')}>{chooser(block)}<Tag dir="auto"><InlineText text={block.text} />{margin(block)}</Tag></div>);
     } else if (block.t === 'item') {
       out.push(
-        <div key={key} {...attrs(block)} style={{ paddingInlineStart: 6 + block.depth * 20 }}>
+        <div key={key} {...attrs(block)} style={{ paddingInlineStart: 6 + block.depth * 20 }}>{chooser(block)}
           <div className="pr-item" dir="auto">{block.done === null ? <span aria-hidden>{block.mark}</span> : <span role="img" aria-label={block.done ? t('تم', 'Done') : t('لم يتم', 'Not done')} className="pt-1">{block.done ? <SquareCheck aria-hidden size={18} /> : <Square aria-hidden size={18} />}</span>}<span className="min-w-0"><InlineText text={block.text} />{margin(block)}</span></div>
         </div>,
       );
-    } else if (block.t === 'code') out.push(<div key={key} {...attrs(block)}><code className="pr-code">{block.text}</code>{margin(block)}</div>);
-    else if (block.t === 'quote') out.push(<div key={key} {...attrs(block)} dir="auto"><div className="pr-quote"><InlineText text={block.text} />{margin(block)}</div></div>);
-    else out.push(<div key={key} {...attrs(block, 'pr-block--para')} dir="auto"><InlineText text={block.text} />{margin(block)}</div>);
+    } else if (block.t === 'code') out.push(<div key={key} {...attrs(block)}>{chooser(block)}<code className="pr-code">{block.text}</code>{margin(block)}</div>);
+    else if (block.t === 'quote') out.push(<div key={key} {...attrs(block)} dir="auto">{chooser(block)}<div className="pr-quote"><InlineText text={block.text} />{margin(block)}</div></div>);
+    else out.push(<div key={key} {...attrs(block, 'pr-block--para')} dir="auto">{chooser(block)}<InlineText text={block.text} />{margin(block)}</div>);
     out.push(bar(block));
   }
   return <div ref={root} className="pr-rich" onMouseUp={(event) => { if (!(event.target as Element).closest('button')) dragged(); }}>{out}</div>;

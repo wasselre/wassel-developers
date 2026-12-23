@@ -50,7 +50,7 @@ Deno.serve(async (request) => {
 
   try {
     if (path.endsWith('/tick')) {
-      const { data: secret, error } = await db.schema('control_private').rpc('secret_get', { p_name: 'hq_notify_secret' });
+      const { data: secret, error } = await db.rpc('hq_notify_secret');
       const bearer = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get('authorization') ?? '')?.[1];
       if (error || typeof secret !== 'string' || !secret || !bearer || !await sameSecret(bearer, secret)) return reply(401, { error: 'unauthorized' });
       const { data: setting } = await db.from('control_settings').select('value').eq('key', 'hq_push_public_key').maybeSingle();

@@ -2,8 +2,8 @@
 //
 //   POST /hq-dev/mcp           MCP (JSON-RPC over HTTP), token in "Authorization: Bearer hqd_…"
 //   POST /hq-dev/mcp/<token>   the same, for clients that take only a URL (claude.ai custom connectors)
-//   POST /hq-dev/api           {op, args, area?} → one development-space operation (area "goals": goals, "flows": the
-//                              Wassel map), Bearer token
+//   POST /hq-dev/api           {op, args, area?} → one development-space operation (area "products": the product
+//                              area, "flows": the Wassel map), Bearer token
 //   POST /hq-dev/upload        {ownerKind, ownerId, role, name, mime, data(base64)}, Bearer token
 //   POST /hq-dev/transcribe    {sourceId, fileId?, check?}, Bearer token or an HQ operator's session (from HQ)
 //
@@ -11,9 +11,9 @@
 // second factor, and the function then removes stored objects the database let go (a deleted file, source, ticket or
 // view, a replaced picture), which the browser may not remove itself.
 //
-// Every operation runs in the database as the token's operator through public.hq_dev_connector (goals:
-// hq_dev_goals_connector, flows: hq_dev_flows_connector), or as the signed-in operator through public.hq_dev
-// (hq_dev_goals, hq_dev_flows; second factor and permission checked there). JWT verification is off for every
+// Every operation runs in the database as the token's operator through public.hq_dev_connector (products:
+// hq_products_connector, flows: hq_dev_flows_connector), or as the signed-in operator through public.hq_dev
+// (hq_products, hq_dev_flows; second factor and permission checked there). JWT verification is off for every
 // function on Control's stack: the token is checked here and in the database. Release it as docs/hq/dev-space.md says
 // (stack-functions.mjs --control and the stack's install step; never the Supabase CLI's functions deploy while Control
 // is moved). Secrets: FLEET_CONTROL_REF
@@ -119,7 +119,7 @@ Deno.serve(async (request) => {
   const pathToken = /^\/mcp\/(hqd_[0-9a-f]{64})$/.exec(path)?.[1];
   const token = pathToken ?? (bearer.startsWith('hqd_') ? bearer : '');
   let run: Run;
-  let runGoals: Run;
+  let runProducts: Run;
   let runFlows: Run;
   if (token) {
     run = async (op, args = {}) => {
@@ -127,9 +127,9 @@ Deno.serve(async (request) => {
       if (error) throw refusalFrom(error, op);
       return data;
     };
-    // Development goals have their own dispatcher (control migration 20261129150000), checked the same way.
-    runGoals = async (op, args = {}) => {
-      const { data, error } = await service.rpc('hq_dev_goals_connector', { p_token: token, p_op: op, p_args: args });
+    // The product area has its own dispatcher (control migration 20261223200000), checked the same way.
+    runProducts = async (op, args = {}) => {
+      const { data, error } = await service.rpc('hq_products_connector', { p_token: token, p_op: op, p_args: args });
       if (error) throw refusalFrom(error, op);
       return data;
     };
@@ -149,8 +149,8 @@ Deno.serve(async (request) => {
       if (error) throw refusalFrom(error, op);
       return data;
     };
-    runGoals = async (op, args = {}) => {
-      const { data, error } = await user.rpc('hq_dev_goals', { p_op: op, p_args: args });
+    runProducts = async (op, args = {}) => {
+      const { data, error } = await user.rpc('hq_products', { p_op: op, p_args: args });
       if (error) throw refusalFrom(error, op);
       return data;
     };
@@ -174,27 +174,27 @@ Deno.serve(async (request) => {
   };
   const cleaned = cleaning(run);
   const cleanedFlows = cleaning(runFlows);
-  const special = specials(service, cleaned, cleanedFlows);
+  const special = specials(service, cleaned, cleanedFlows, runProducts);
   try {
     if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, { Allow: 'POST', ...cors });
     if (path === '/mcp' || pathToken) {
       if (!token) return reply(401, { error: 'unauthorized' });
-      await run('whoami');
-      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, runGoals, runFlows: cleanedFlows, special });
+      const who = await special.whoami();
+      const answer = await handleMcp(await readJson(request, MAX_UPLOAD_BASE64 + 100_000, 'file_too_large'), { run: cleaned, runProducts, runFlows: cleanedFlows, special, keys: who.keys });
       return answer === null ? new Response(null, { status: 202, headers }) : reply(200, answer);
     }
     if (path === '/api') {
       const body = await readJson(request, 2_000_000);
       if (typeof body?.op !== 'string') throw new HqDevError('invalid_op');
-      // area "goals" runs a development-goals operation, "flows" a Wassel map one; anything else is the development space.
-      const result = body.area === 'goals' ? await runGoals(body.op, body.args ?? {})
+      // area "products" runs a product operation, "flows" a Wassel map one; anything else is the development space.
+      const result = body.area === 'products' ? await runProducts(body.op, body.args ?? {})
         : body.area === 'flows' ? await cleanedFlows(body.op, body.args ?? {})
         : await cleaned(body.op, body.args ?? {});
       return reply(200, { result }, cors);
     }
     if (path === '/upload') {
       if (!token) return reply(401, { error: 'unauthorized' });
-      return reply(200, { result: await special.upload(await readJson(request, MAX_UPLOAD_BASE64 + 10_000, 'file_too_large')) });
+      return reply(200, { result: await uploadBody(special, await readJson(request, MAX_UPLOAD_BASE64 + 10_000, 'file_too_large')) });
     }
     if (path === '/transcribe') return reply(200, { result: await special.transcribe(await readJson(request, 10_000)) }, cors);
     return reply(404, { error: 'not_found' }, cors);
@@ -206,7 +206,10 @@ Deno.serve(async (request) => {
   }
 });
 
-function specials(service: SupabaseClient, run: Run, runFlows: Run) {
+/** An upload for a product document, message or check says what it is `for`; every other one names its owner. */
+const uploadBody = (special: ReturnType<typeof specials>, body: any) => (typeof body?.for === 'string' ? special.uploadProduct(body) : special.upload(body));
+
+function specials(service: SupabaseClient, run: Run, runFlows: Run, runProducts: Run) {
   const storage = () => service.storage.from(BUCKET);
 
   const signed = async (path: string, seconds: number) => {
@@ -214,6 +217,40 @@ function specials(service: SupabaseClient, run: Run, runFlows: Run) {
     if (error || !data?.signedUrl) throw new HqDevError('file_not_stored', 404);
     return data.signedUrl;
   };
+
+  // Someone may hold the product area, the development space or both; a connection with neither is refused.
+  async function whoami(): Promise<{ keys: string[] } & Record<string, unknown>> {
+    try {
+      return await runProducts('me');
+    } catch (error) {
+      if (!(error instanceof HqDevError) || !['invalid_token', 'permission_required'].includes(error.code)) throw error;
+      return { ...(await run('whoami')), keys: ['hq.dev.use'] };
+    }
+  }
+
+  async function uploadProduct(args: any) {
+    const bytes = decodeUpload(args?.data);
+    if (typeof args?.mime !== 'string' || !/^[a-z]+\/[a-z0-9.+-]+$/i.test(args.mime)) throw new HqDevError('invalid_mime');
+    const name = typeof args?.name === 'string' ? args.name.slice(0, 200) : 'file';
+    // Refused before anything is stored for someone who may not write here.
+    const { keys } = await whoami();
+    if (!keys.includes('hq.products.discuss')) throw new HqDevError('permission_required', 403);
+    const path = `api/${crypto.randomUUID()}/${storedName(name)}`;
+    const stored = await storage().upload(path, bytes, { contentType: args.mime.toLowerCase(), upsert: false });
+    if (stored.error) throw uploadRefusal(stored.error as any);
+    try {
+      return await runProducts('files.register', { for: args.for, path, name, mime: args.mime, size: bytes.length });
+    } catch (error) {
+      await storage().remove([path]);
+      throw error;
+    }
+  }
+
+  async function productFileUrl(args: any) {
+    const file = await runProducts('file', { id: args?.id });
+    if (!file) throw new HqDevError('file_not_found', 404);
+    return { url: await signed(file.path, 600), name: file.name, mime: file.mime, size: file.size };
+  }
 
   async function upload(args: any) {
     const bytes = decodeUpload(args?.data);
@@ -307,5 +344,5 @@ function specials(service: SupabaseClient, run: Run, runFlows: Run) {
     return { status: 'pending' };
   }
 
-  return { upload, fileUrl, deleteFile, transcribe };
+  return { whoami, upload, uploadProduct, productFileUrl, fileUrl, deleteFile, transcribe };
 }

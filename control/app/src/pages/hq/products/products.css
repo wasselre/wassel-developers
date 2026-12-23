@@ -48,3 +48,19 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 /* HQ's folded menu has more items than a short screen holds: it scrolls, and the logo and its arrow keep their height. */
 .standard-side-menu--folded { scrollbar-width: none; }
 .standard-side-menu--folded .standard-side-menu__logo, .standard-side-menu--folded .standard-side-menu__foot { flex-shrink: 0; }
+
+.pr-row__end { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.standard-overlay__body .pr-rows { margin-inline: 0; }
+.standard-overlay__body .pr-row { padding-inline: 6px; }
+@media (max-width: 767px) {
+  /* On a phone the labels stand under the words, and each product's name stands above its five numbers. */
+  .pr-row { flex-wrap: wrap; row-gap: 6px; }
+  .pr-row__end { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  .pr-row__end:empty { display: none; }
+  .pr-steps, .pr-steps thead, .pr-steps tbody { display: block; }
+  .pr-steps tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; border-bottom: 1px solid rgb(107 66 38 / 0.14); }
+  .pr-steps th, .pr-steps td { border-bottom: 0; height: auto; min-height: 44px; padding: 4px 2px; font-size: 14px; }
+  .pr-steps th:first-child { grid-column: 1 / -1; padding-top: 8px; min-height: 0; }
+  .pr-steps thead th:first-child { display: none; }
+  .pr-steps td { display: flex; align-items: center; justify-content: center; }
+}

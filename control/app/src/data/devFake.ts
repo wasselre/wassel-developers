@@ -226,8 +226,8 @@ export function createDevFake(keys: readonly string[]): DevFake {
         if (name === 'hq-dev/api') {
           // As the hq-dev function does: the operation as the operator, then the stored copies it let go are removed.
           const body = options.body as { op?: string; args?: Record<string, unknown>; area?: string };
-          // As the function does: area "goals" and "flows" have their own entry points.
-          const entry = body.area === 'flows' ? 'hq_dev_flows' : body.area === 'goals' ? 'hq_dev_goals' : 'hq_dev';
+          // As the function does: area "products" and "flows" have their own entry points.
+          const entry = body.area === 'flows' ? 'hq_dev_flows' : body.area === 'products' ? 'hq_products' : 'hq_dev';
           try {
             const rows = await asOperator((d) => d.query<{ r: any }>(`SELECT public.${entry}($1, $2::jsonb) AS r`, [body.op, JSON.stringify(body.args ?? {})])); // eslint-disable-line @typescript-eslint/no-explicit-any
             const result = rows.rows[0]?.r;

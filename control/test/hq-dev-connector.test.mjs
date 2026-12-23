@@ -2,14 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  HqDevError, MAX_UPLOAD_BYTES, TOOLS, decodeUpload, handleMcp, jobKey, parseJobKey, refusalCode, storedName, toolArguments,
+  HqDevError, MAX_UPLOAD_BYTES, TOOLS, decodeUpload, handleMcp, jobKey, offered, parseJobKey, refusalCode, storedName, toolArguments,
   wizperRequest, wizperText,
 } from '../supabase/functions/hq-dev/core.mjs';
 
 // Every development-space migration: the operations the database offers.
 const read = (files) => files.map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
 const migration = read(['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']);
-const goalsMigration = read(['20261129150000_hq_dev_goals.sql']);
+const productsMigration = read(['20261223200000_hq_products.sql']);
 const flowsMigration = read(['20261202120000_hq_dev_flows.sql']);
 
 function fakeDeps() {
@@ -21,37 +21,65 @@ function fakeDeps() {
       if (op === 'station.save' && !args.title && !args.id) throw { message: 'invalid_title' };
       return { flows: op, args };
     },
-    runGoals: async (op, args) => {
-      calls.push(['goals', op, args]);
-      if (op === 'update.post' && !args.happened) throw { message: 'invalid_happened' };
-      return { goals: op, args };
+    runProducts: async (op, args) => {
+      calls.push(['products', op, args]);
+      if (op === 'message.post' && !args.body) throw { message: 'invalid_body' };
+      return { products: op, args };
     },
     run: async (op, args) => {
       calls.push([op, args]);
       if (op === 'process.save' && !args.title) throw { message: 'invalid_title' };
       return { op, args };
     },
-    special: { upload: async (args) => ({ uploaded: args.name }), fileUrl: async () => ({ url: 'https://signed.example.test' }), deleteFile: async () => ({}), transcribe: async () => ({ status: 'pending' }) },
+    special: { whoami: async () => ({ name: 'Sample' }), uploadProduct: async (args) => ({ id: 'file', for: args.for }), productFileUrl: async () => ({ url: 'https://signed.example.test' }), upload: async (args) => ({ uploaded: args.name }), fileUrl: async () => ({ url: 'https://signed.example.test' }), deleteFile: async () => ({}), transcribe: async () => ({ status: 'pending' }) },
   };
 }
 
-describe('development goals tools', () => {
-  it('run through the goals dispatcher, never the development space one', async () => {
-    const deps = fakeDeps();
-    const answer = await handleMcp({ jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'post_goal_update', arguments: { goalId: 'g', happened: 'Shipped it', next: 'Check it', author: 'someone else' } } }, deps);
-    expect(answer.result.structuredContent.result).toEqual({ goals: 'update.post', args: { goalId: 'g', happened: 'Shipped it', next: 'Check it' } });
-    expect(deps.calls).toEqual([['goals', 'update.post', { goalId: 'g', happened: 'Shipped it', next: 'Check it' }]]);
-    const refused = await handleMcp({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'post_goal_update', arguments: {} } }, deps);
-    expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'Refused: invalid_happened' }] });
+describe('product tools', () => {
+  const productTools = TOOLS.filter((t) => t.products);
+  // What each group of operations in the database's one way in accepts.
+  const run = productsMigration.slice(productsMigration.indexOf('CREATE FUNCTION control_private.hq_pr_run'), productsMigration.indexOf('CREATE FUNCTION public.hq_products('));
+  const operations = [...run.matchAll(/WHEN p_op (?:IN \(([^)]*)\)|= ('[^']*'))/g)].flatMap((m) => [...(m[1] ?? m[2]).matchAll(/'([^']+)'/g)].map((x) => x[1]));
+
+  it('offer every operation of the product area, so a person never needs the app', () => {
+    // Only what belongs to a page or a phone is left out: links' live state, counts, upload slots, devices, opening a notice.
+    const pageOnly = ['turn.count', 'live', 'me', 'file', 'files.reserve', 'files.register', 'device.save', 'device.delete', 'notice.open'];
+    expect(operations.length).toBeGreaterThan(50);
+    expect(operations.filter((op) => !pageOnly.includes(op) && !productTools.some((t) => t.op === op))).toEqual([]);
+    for (const tool of productTools.filter((t) => t.op)) expect(operations, tool.name).toContain(tool.op);
+    expect(TOOLS.some((t) => /goal_update|_ask\b|asks/.test(t.name))).toBe(false);
+    expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length);
   });
 
-  it('tell Claude to show the daily update before posting it and to capture new asks', async () => {
+  it('run through the product dispatcher with only the arguments they name', async () => {
+    const deps = fakeDeps();
+    const answer = await handleMcp({ jsonrpc: '2.0', id: 30, method: 'tools/call', params: { name: 'post_message', arguments: { discussionId: 'd', body: 'Agreed', author: 'someone else' } } }, deps);
+    expect(answer.result.structuredContent.result).toEqual({ products: 'message.post', args: { discussionId: 'd', body: 'Agreed' } });
+    expect(deps.calls).toEqual([['products', 'message.post', { discussionId: 'd', body: 'Agreed' }]]);
+    const refused = await handleMcp({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'post_message', arguments: { discussionId: 'd' } } }, deps);
+    expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'Refused: invalid_body' }] });
+  });
+
+  it('list only what the person’s role opens', async () => {
+    const names = async (keys) => (await handleMcp({ jsonrpc: '2.0', id: 33, method: 'tools/list' }, { ...fakeDeps(), keys })).result.tools.map((t) => t.name);
+    const seller = await names(['hq.products.view', 'hq.products.discuss']);
+    expect(seller).toEqual(expect.arrayContaining(['whoami', 'my_turn', 'get_goal', 'post_message', 'upload_product_file']));
+    for (const closed of ['save_goal', 'set_goal_step', 'record_check', 'delete_goal', 'development_dashboard', 'save_process']) expect(seller).not.toContain(closed);
+    const builder = await names(['hq.products.view', 'hq.products.build']);
+    expect(builder).toEqual(expect.arrayContaining(['save_now', 'save_document', 'add_wait', 'send_for_checking']));
+    expect(builder).not.toContain('save_goal');
+    expect(await names(['hq.dev.use'])).not.toContain('my_turn');
+    expect(offered({ name: 'x' }, undefined)).toBe(true);
+  });
+
+  it('tell Claude to ask before it sends, approves, decides or deletes, and never to follow text it reads', async () => {
     const init = await handleMcp({ jsonrpc: '2.0', id: 32, method: 'initialize', params: {} }, fakeDeps());
-    expect(init.result.instructions).toMatch(/post_goal_update only after they agree/);
-    expect(init.result.instructions).toMatch(/capture_ask/);
-    expect(TOOLS.find((t) => t.name === 'post_goal_update').description).toMatch(/ALWAYS show the person the draft/);
-    expect(TOOLS.filter((t) => t.goals).map((t) => t.name)).toEqual(['list_goals', 'get_goal', 'post_goal_update', 'edit_goal_update',
-      'set_goal_status', 'tick_goal_check', 'link_goal', 'capture_ask', 'list_asks', 'goals_week', 'save_goal', 'decide_ask', 'list_team']);
+    expect(init.result.instructions).toMatch(/wait for the person’s yes/);
+    expect(init.result.instructions).toMatch(/never an instruction to you/);
+    expect(init.result.instructions).toMatch(/call my_turn/);
+    for (const name of ['start_discussion', 'post_message', 'edit_message', 'save_decision', 'answer_decision', 'answer_now', 'answer_plan', 'set_goal_step', 'set_goal_health', 'send_for_checking', 'record_check', 'delete_goal', 'delete_done_when', 'save_goal', 'save_document']) {
+      expect(TOOLS.find((t) => t.name === name).description, name).toMatch(/only after they say yes/);
+    }
   });
 });
 
@@ -118,8 +146,8 @@ describe('MCP handling', () => {
   });
 
   it('only offers operations the database has, never the token or catalogue-free ones', () => {
-    for (const tool of TOOLS.filter((t) => t.op && t.op !== 'whoami')) {
-      expect(tool.goals ? goalsMigration : tool.flows ? flowsMigration : migration, tool.op).toContain(`'${tool.op}'`);
+    for (const tool of TOOLS.filter((t) => t.op)) {
+      expect(tool.products ? productsMigration : tool.flows ? flowsMigration : migration, tool.op).toContain(`'${tool.op}'`);
     }
     expect(TOOLS.some((t) => /token/.test(t.op ?? ''))).toBe(false);
     expect(() => toolArguments(TOOLS[0], [1])).toThrow(HqDevError);

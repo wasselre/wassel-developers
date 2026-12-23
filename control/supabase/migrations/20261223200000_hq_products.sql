@@ -1858,7 +1858,9 @@ BEGIN
   ELSE
     -- Uploading a file also serves whoever writes documents or checks.
     IF p_op LIKE 'files.%' THEN
-      IF NOT (control_private.hq_goals_can(p_actor, 'hq.products.plan') OR control_private.hq_goals_can(p_actor, 'hq.products.check')) THEN PERFORM control_private.hq_pr_need(p_actor, v_key); END IF;
+      IF NOT (control_private.hq_goals_can(p_actor, 'hq.products.plan') OR control_private.hq_goals_can(p_actor, 'hq.products.build') OR control_private.hq_goals_can(p_actor, 'hq.products.check')) THEN PERFORM control_private.hq_pr_need(p_actor, v_key); END IF;
+    -- Whoever builds also writes plans, documents, "Now" and what the work waits on.
+    ELSIF p_op IN ('now.save', 'now.answer', 'doc.save', 'wait.add', 'wait.end') AND control_private.hq_goals_can(p_actor, 'hq.products.build') THEN NULL;
     ELSE PERFORM control_private.hq_pr_need(p_actor, v_key); END IF;
     r := CASE WHEN v_key = 'hq.products.discuss' THEN control_private.hq_pr_say(p_actor, p_via, p_op, a) ELSE control_private.hq_pr_work(p_actor, p_via, p_op, a) END;
   END IF;

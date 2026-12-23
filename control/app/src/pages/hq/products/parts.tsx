@@ -188,7 +188,7 @@ export function Row({ to, onClick, title, note, end, children }: { to?: HqRoute 
         {note && <span className="break-words text-sm leading-6 text-brand-earth">{note}</span>}
         {children}
       </span>
-      {end && <span className="flex flex-none flex-wrap items-center justify-end gap-1.5">{end}</span>}
+      {end && <span className="pr-row__end">{end}</span>}
       {(to || onClick) && <Arrow aria-hidden="true" size={18} className="flex-none text-brand-earth" />}
     </>
   );

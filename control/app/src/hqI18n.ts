@@ -508,7 +508,7 @@ const ar: Record<HqKey, string> = {
   navDev: 'مساحة التطوير',
   navTurn: 'دوري',
   navProducts: 'المنتجات',
-  navDashboard: 'لوحة التطوير',
+  navDashboard: 'اللوحة',
   navAdd: 'إضافة',
   'perm.hq.products.view': 'عرض المنتجات والأهداف والخطط والنقاشات',
   'perm.hq.products.discuss': 'الكتابة في النقاشات وحفظ القرارات',

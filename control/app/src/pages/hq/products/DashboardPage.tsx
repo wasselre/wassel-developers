@@ -47,11 +47,11 @@ export default function DashboardPage() {
             <div className="flex min-w-0 flex-col gap-4">
               <Card title={t('كل هدف حسب المنتج والخطوة', 'Every goal by product and step')}>
                 <div className="overflow-x-auto">
-                  <table className="pr-steps">
-                    <thead><tr><th scope="col">{t('المنتج', 'Product')}</th>{STEPS.map((step) => <th key={step} scope="col">{t(...stepWords[step])}</th>)}</tr></thead>
-                    <tbody>
-                      {d.products.map((p) => <tr key={p.id}><th scope="row"><button type="button" className="min-h-11 rounded-lg px-1 text-start font-bold hover:bg-brand-sand/50 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => navigate({ name: 'product', id: p.id })}>{nameOf(p, language)}</button></th>{STEPS.map((step) => <td key={step}>{cell(`${nameOf(p, language)} · ${t(...stepWords[step])}`, inside(p.id, step))}</td>)}</tr>)}
-                      {unplaced.length > 0 && <tr><th scope="row">{t('بلا منتج', 'No product')}</th>{STEPS.map((step) => <td key={step}>{cell(`${t('بلا منتج', 'No product')} · ${t(...stepWords[step])}`, unplaced.filter((g) => g.step === step))}</td>)}</tr>}
+                  <table role="table" className="pr-steps">
+                    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{t('المنتج', 'Product')}</th>{STEPS.map((step) => <th role="columnheader" key={step} scope="col">{t(...stepWords[step])}</th>)}</tr></thead>
+                    <tbody role="rowgroup">
+                      {d.products.map((p) => <tr role="row" key={p.id}><th role="rowheader" scope="row"><button type="button" className="min-h-11 rounded-lg px-1 text-start font-bold hover:bg-brand-sand/50 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => navigate({ name: 'product', id: p.id })}>{nameOf(p, language)}</button></th>{STEPS.map((step) => <td role="cell" key={step}>{cell(`${nameOf(p, language)} · ${t(...stepWords[step])}`, inside(p.id, step))}</td>)}</tr>)}
+                      {unplaced.length > 0 && <tr role="row"><th role="rowheader" scope="row">{t('بلا منتج', 'No product')}</th>{STEPS.map((step) => <td role="cell" key={step}>{cell(`${t('بلا منتج', 'No product')} · ${t(...stepWords[step])}`, unplaced.filter((g) => g.step === step))}</td>)}</tr>}
                     </tbody>
                   </table>
                 </div>

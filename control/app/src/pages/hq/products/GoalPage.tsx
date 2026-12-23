@@ -156,7 +156,7 @@ function LinesCard({ goal, spot, onOpen, onChanged, report }: { goal: GoalDetail
               {(mine || (goal.step === 'on_test' && line.result && line.by?.id === me.id)) && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {line.result !== 'works' && <Button tone="secondary" busy={busy === line.id} onClick={() => { void run(line.id, async () => { await pr(source, 'line.result', { id: line.id, result: 'works' }); onChanged(); }); }}>{t('يعمل', 'Works')}</Button>}
-                  {line.result !== 'fails' && <Button tone="danger" onClick={() => onOpen({ kind: 'fails', line })}>{t('لا يعمل', 'Doesn’t work')}</Button>}
+                  {line.result !== 'fails' && <Button tone="secondary" onClick={() => onOpen({ kind: 'fails', line })}>{t('لا يعمل', 'Doesn’t work')}</Button>}
                 </div>
               )}
             </li>

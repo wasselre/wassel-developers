@@ -64,12 +64,12 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
   // Something that only names me is finished once I have seen it; a question stays until I answer or say I saw it.
   const seen = item.type === 'mention' || item.type === 'named';
   return (
-    <li className="flex items-center gap-1">
-      <div className="min-w-0 flex-1">
+    <li className="flex flex-wrap items-center gap-1 md:flex-nowrap">
+      <div className="min-w-0 basis-full md:flex-1 md:basis-0">
         <Row to={item.place} title={<bdi>{title}</bdi>} note={<><span className="line-clamp-2" dir="auto">{note}</span><span className="block">{[where !== title && where, item.comments ? commentsWords(item.comments, language) : '', whenWords(item.at, language, new Date(), true)].filter(Boolean).map((x, i) => <span key={i}>{i > 0 && ' · '}<bdi>{x}</bdi></span>)}</span></>}
           end={<>{item.needsReply && item.type === 'mention' && <StatusChip tone="sand">{t('ينتظر ردك', 'Needs your answer')}</StatusChip>}{item.type === 'returned' && <StatusChip tone="danger">{t('لا يعمل', 'Doesn’t work')}</StatusChip>}{item.type === 'mention' && item.kind && item.kind !== 'discussion' && <StatusChip>{t(...talkWords[item.kind])}</StatusChip>}</>} />
       </div>
-      {seen && <Button tone="quiet" aria-label={`${t('اطّلعت', 'Seen')}: ${title}`} onClick={() => {
+      {seen && <Button tone="quiet" className="mb-2 ms-3 md:mb-0 md:me-3 md:ms-0" aria-label={`${t('اطّلعت', 'Seen')}: ${title}`} onClick={() => {
         run({ action: async () => { await pr(source, 'seen', { id: item.id }); onSeen(); }, undo: async () => { await pr(source, 'unseen', { id: item.id }); onSeen(); }, message: t('أُزيل من قائمتك', 'Removed from your list') }).catch(report);
       }}>{t('اطّلعت', 'Seen')}</Button>}
     </li>

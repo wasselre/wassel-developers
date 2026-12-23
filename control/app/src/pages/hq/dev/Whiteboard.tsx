@@ -61,8 +61,8 @@ export const WORDS = {
   steps: [['خطوة', 'خطوتان', 'خطوات'], ['step', 'steps']],
   sources: [['مصدر', 'مصدران', 'مصادر'], ['source', 'sources']],
   screens: [['شاشة', 'شاشتان', 'شاشات'], ['screen', 'screens']],
-  tickets: [['تذكرة', 'تذكرتان', 'تذاكر'], ['ticket', 'tickets']],
-  openTickets: [['تذكرة مفتوحة', 'تذكرتان مفتوحتان', 'تذاكر مفتوحة'], ['open ticket', 'open tickets']],
+  tickets: [['هدف', 'هدفان', 'أهداف'], ['goal', 'goals']],
+  openTickets: [['هدف مفتوح', 'هدفان مفتوحان', 'أهداف مفتوحة'], ['open goal', 'open goals']],
   processes: [['عملية', 'عمليتان', 'عمليات'], ['process', 'processes']],
 } as const satisfies Record<string, [[string, string, string], [string, string]]>;
 
@@ -1214,7 +1214,7 @@ function Toolbar({ ui, selected, title }: { ui: Ui; selected: boolean; title: st
     buttons.push(['rules', <FileText key="i" size={16} />, item.rules ? T('قواعد •', 'Rules •') : T('قواعد', 'Rules')]);
     buttons.push(['sources', <Link2 key="i" size={16} />, item.sourceIds.length ? counted(item.sourceIds.length, language, ...WORDS.sources) : T('مصدر', 'Source')]);
     if (step) buttons.push(['screens', <MonitorSmartphone key="i" size={16} />, step.screenKeys.length ? counted(step.screenKeys.length, language, ...WORDS.screens) : T('شاشة', 'Screen')]);
-    buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('تذكرة', 'Ticket')]);
+    buttons.push(['ticket', <Ticket key="i" size={16} />, item.tickets.length ? counted(item.tickets.length, language, ...WORDS.tickets) : T('هدف', 'Goal')]);
     buttons.push(['link', <ArrowLeftRight key="i" size={16} />, T('تؤدي إلى…', 'Leads to…')]);
     if (step) buttons.push(['kind', <Shapes key="i" size={16} />, T('النوع', 'Kind')]);
     if (isProcess) buttons.push(['stage', <Flag key="i" size={16} />, T('المرحلة', 'Stage')]);
@@ -1261,7 +1261,7 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
       {panel === 'rules' && <TextPanel ui={ui} field="rules" heading={heading(T(`القواعد: ${item.title}`, `Rules: ${item.title}`))} hint={T('الشروط والاستثناءات: متى يحدث هذا، ومن يقرّر، وما الحدود.', 'Conditions and exceptions: when this happens, who decides, what the limits are.')} value={item.rules} />}
       {panel === 'sources' && <SourcesPanel ui={ui} heading={heading(T(`المصادر: ${item.title}`, `Sources: ${item.title}`))} />}
       {panel === 'screens' && ui.kind === 'step' && <ScreensPanel id={ui.id} heading={heading(T(`الشاشات: ${item.title}`, `Screens: ${item.title}`))} />}
-      {panel === 'ticket' && <TicketPanel ui={ui} heading={heading(T(`تذكرة تطوير: ${item.title}`, `Development ticket: ${item.title}`))} />}
+      {panel === 'ticket' && <TicketPanel ui={ui} heading={heading(T(`هدف: ${item.title}`, `Goal: ${item.title}`))} />}
       {panel === 'stage' && ui.kind === 'process' && <StagePanel id={ui.id} heading={heading(T(`مرحلة «${item.title}»`, `Stage of “${item.title}”`))} />}
       {panel === 'status' && ui.kind === 'process' && <StatusPanel id={ui.id} heading={heading(T(`حالة «${item.title}»`, `Status of “${item.title}”`))} />}
       {panel === 'link' && <LinkPanel ui={ui} heading={heading(T(`«${item.title}» تؤدي إلى…`, `“${item.title}” leads to…`))} />}
@@ -1269,7 +1269,7 @@ function PanelBody({ ui, panel }: { ui: Ui; panel: Panel }) {
       {panel === 'delete' && (
         <>
           {heading(T(`حذف «${item.title}»؟`, `Delete “${item.title}”?`))}
-          <p>{T('تُحذف معها خطواتها وأسهمها. العمليات الأخرى والتذاكر تبقى.', 'Its steps and their arrows go with it. Other processes and tickets stay.')}</p>
+          <p>{T('تُحذف معها خطواتها وأسهمها. العمليات الأخرى والأهداف تبقى.', 'Its steps and their arrows go with it. Other processes and goals stay.')}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={`${panelMain} !bg-[#8E2F22] !text-white`} onClick={() => b.remove(ui)}>{T('نعم، احذف العملية', 'Yes, delete the process')}</button>
             <button type="button" className={panelQuiet} onClick={close} autoFocus>{T('إلغاء', 'Cancel')}</button>
@@ -1444,7 +1444,7 @@ function TicketPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
       const row = { id: t.id, number: t.number, title: t.title, status: t.status };
       b.apply((bd) => ui.kind === 'process' ? { ...bd, processes: bd.processes.map((p) => (p.id === ui.id ? { ...p, tickets: [...p.tickets, row] } : p)) } : { ...bd, steps: bd.steps.map((s) => (s.id === ui.id ? { ...s, tickets: [...s.tickets, row] } : s)) });
       setTitle(''); setDetail('');
-      b.toast(T(`فُتحت التذكرة #${formatNumber(t.number, language)}.`, `Ticket #${t.number} opened.`)); b.changed();
+      b.toast(T('أُنشئ الهدف. تجده في المنتجات.', 'Goal created. Find it under Products.')); b.changed();
     } catch (e) { b.fail(e); } finally { setBusy(false); }
   };
   return (
@@ -1467,7 +1467,7 @@ function TicketPanel({ ui, heading }: { ui: Ui; heading: ReactNode }) {
       <label className="block space-y-1"><span className="font-bold">{T('تفاصيل (اختياري)', 'Details (optional)')}</span>
         <textarea className={`${panelInput} min-h-16`} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
       {error && <p role="alert" className="font-bold text-[#8E2F22]">{error}</p>}
-      <button type="button" className={panelMain} disabled={busy} onClick={() => void create()}>{T('افتح التذكرة', 'Open the ticket')}</button>
+      <button type="button" className={panelMain} disabled={busy} onClick={() => void create()}>{T('إنشاء الهدف', 'Create the goal')}</button>
     </>
   );
 }

@@ -137,7 +137,7 @@ export default function StationCard({ station, index, count }: { station: Statio
               </div>
             )}
           </Row>
-          <Row label={T('تذاكر', 'Tickets')}>
+          <Row label={T('أهداف', 'Goals')}>
             {station.tickets.length > 0 && (
               <ul className="mb-1 space-y-1">
                 {station.tickets.map((t) => (
@@ -145,7 +145,7 @@ export default function StationCard({ station, index, count }: { station: Statio
                 ))}
               </ul>
             )}
-            {ticket.isOpen ? <TicketForm station={station} onDone={ticket.close} /> : <button type="button" className={quietButton} onClick={ticket.open}>{T('افتح تذكرة تطوير', 'Open a development ticket')}</button>}
+            {ticket.isOpen ? <TicketForm station={station} onDone={ticket.close} /> : <button type="button" className={quietButton} onClick={ticket.open}>{T('إنشاء هدف', 'Create a goal')}</button>}
           </Row>
         </div>
       )}
@@ -158,7 +158,7 @@ export default function StationCard({ station, index, count }: { station: Statio
           <button type="button" className={quietButton} disabled={busy || index === 0} aria-label={T(`انقل المحطة ${n(station.number)} للأعلى`, `Move station ${station.number} up`)} onClick={() => void move(-1)}><ArrowUp aria-hidden="true" size={20} /></button>
           <button type="button" className={quietButton} disabled={busy || index === count - 1} aria-label={T(`انقل المحطة ${n(station.number)} للأسفل`, `Move station ${station.number} down`)} onClick={() => void move(1)}><ArrowDown aria-hidden="true" size={20} /></button>
           <ConfirmAction label={T('احذف المحطة', 'Delete the station')} busy={busy}
-            warning={T(`تُحذف المحطة «${station.title}» بحقولها (${n(station.fields.length)}) وفكرة شاشتها، ولا يمكن التراجع. تبقى التذاكر والأسئلة.`, `The station “${station.title}” goes with its ${station.fields.length} fields and screen idea; this cannot be undone. Tickets and questions stay.`)}
+            warning={T(`تُحذف المحطة «${station.title}» بحقولها (${n(station.fields.length)}) وفكرة شاشتها، ولا يمكن التراجع. تبقى الأهداف والأسئلة.`, `The station “${station.title}” goes with its ${station.fields.length} fields and screen idea; this cannot be undone. Goals and questions stay.`)}
             confirmLabel={T('احذفها نهائياً', 'Delete it for good')} onConfirm={() => run(() => deleteStation(source, station.id), 'flow-stations')} />
         </div>
       )}
@@ -406,10 +406,10 @@ function TicketForm({ station, onDone }: { station: Station; onDone: () => void 
     <form ref={form} className="space-y-3 rounded-xl border-2 border-brand-copper/60 bg-brand-cream/40 p-4" onSubmit={(event) => { event.preventDefault(); void create(); }}>
       <TextField id={`ticket-${station.id}-title`} label={T('ما المشكلة أو المطلوب؟ سطر واحد يكفي.', 'What is the problem or the need? One line is enough.')} value={d.title} onChange={(title) => setD({ ...d, title })} />
       <TextField id={`ticket-${station.id}-detail`} label={T('تفاصيل (اختياري)', 'Details (optional)')} value={d.detail} onChange={(detail) => setD({ ...d, detail })} multiline />
-      <p className="text-sm leading-6 text-brand-earth">{T('تُربط التذكرة بهذه المحطة وبخطوات الخريطة التي تغطيها، فتظهر على خريطة الأعمال أيضاً.', 'The ticket is linked to this station and the map steps it covers, so it also shows on the business map.')}</p>
+      <p className="text-sm leading-6 text-brand-earth">{T('يُربط الهدف بهذه المحطة وبخطوات الخريطة التي تغطيها، فيظهر على خريطة الأعمال أيضاً.', 'The goal is linked to this station and the map steps it covers, so it also shows on the business map.')}</p>
       <FormError message={error} />
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('افتح التذكرة', 'Open the ticket')}</button>
+        <button type="submit" className={mainButton} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إنشاء الهدف', 'Create the goal')}</button>
         <button type="button" className={quietButton} onClick={() => onDone()}>{T('إلغاء', 'Cancel')}</button>
       </div>
     </form>

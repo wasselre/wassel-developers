@@ -18,7 +18,6 @@ import Screens from './Screens';
 import SourcePage from './SourcePage';
 import Sources from './Sources';
 import TicketPage from './TicketPage';
-import Tickets from './Tickets';
 import Whiteboard, { WORDS, counted } from './Whiteboard';
 import { COUNT, countOf, flowStageWords } from '../flows/flowsUi';
 import { StatusChip, formatDate, kindWords, useT } from './devUi';
@@ -30,7 +29,6 @@ const TABS: { tab: DevTab; ar: string; en: string }[] = [
   { tab: 'list', ar: 'قائمة العمليات', en: 'Process list' },
   { tab: 'sources', ar: 'المصادر', en: 'Sources' },
   { tab: 'screens', ar: 'الشاشات', en: 'Screens' },
-  { tab: 'tickets', ar: 'تذاكر التطوير', en: 'Development tickets' },
   { tab: 'connect', ar: 'اتصال Claude', en: 'Claude connection' },
 ];
 
@@ -60,7 +58,7 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
     <>
       <PageTitle
         title={T('مساحة التطوير', 'Development space')}
-        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة الأعمال (العمليات وخطواتها)، وخريطة وصل (التدفقات ومحطاتها)، وشاشات التطبيق التي تخدم كل خطوة، وتذاكر التطوير.', 'For each workspace: the sources, the business map (processes and their steps), the Wassel map (flows and their stations), the app screens each step uses, and the development tickets.')}
+        hint={tab === 'board' && !overview ? undefined : T('لكل مساحة عمل: المصادر، وخريطة الأعمال (العمليات وخطواتها)، وخريطة وصل (التدفقات ومحطاتها)، وشاشات التطبيق التي تخدم كل خطوة. العمل نفسه في صفحة «المنتجات».', 'For each workspace: the sources, the business map (processes and their steps), the Wassel map (flows and their stations), and the app screens each step uses. The work itself is under Products.')}
         actions={<button type="button" className={quietButton} onClick={reload}>{T('تحديث', 'Refresh')}</button>}
       />
       <Loaded state={state} onRetry={reload}>{(spaces) => {
@@ -96,7 +94,6 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
                       className={`inline-flex min-h-11 items-center border-b-2 px-3 text-base font-bold focus-visible:outline-2 focus-visible:outline-brand-earth ${item.tab === tab ? 'border-brand-earth text-brand-shade' : 'border-transparent text-brand-earth'}`}
                     >
                       <span aria-current={item.tab === tab ? 'page' : undefined}>{T(item.ar, item.en)}</span>
-                      {item.tab === 'tickets' && current.openTickets > 0 && <span className="ms-1 text-sm">({formatNumber(current.openTickets, language)})</span>}
                       {item.tab === 'screens' && current.unlinkedScreens > 0 && <span className="ms-1 text-sm">({formatNumber(current.unlinkedScreens, language)} {T('بلا خطوة', 'unlinked')})</span>}
                     </HqLink>
                   </li>
@@ -108,7 +105,6 @@ function Home({ source, ws, tab, navigate, focus, overview }: { source: HqSource
             {tab === 'list' && <ProcessList key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'sources' && <Sources key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'screens' && <Screens key={current.key} source={source} workspace={current} navigate={navigate} />}
-            {tab === 'tickets' && <Tickets key={current.key} source={source} workspace={current} navigate={navigate} />}
             {tab === 'connect' && <Connect source={source} />}
           </div>
         );
@@ -225,7 +221,7 @@ function Week({ source, space, navigate }: { source: HqSource; space: DevWorkspa
       <Loaded state={state} onRetry={reload}>{(week) => (
         <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
-            <h3 className="mb-2 text-base font-bold">{T(`تذاكر أُنجزت (${n(week.ticketsDone.length)})`, `Tickets done (${n(week.ticketsDone.length)})`)}</h3>
+            <h3 className="mb-2 text-base font-bold">{T(`أعمال أُنجزت (${n(week.ticketsDone.length)})`, `Work done (${n(week.ticketsDone.length)})`)}</h3>
             <p className="mb-2 text-sm text-brand-earth">{T(`مفتوحة ${n(week.ticketCounts.open)} · قيد البناء ${n(week.ticketCounts.building)} · قيد التحقق ${n(week.ticketCounts.checking)}`, `Open ${n(week.ticketCounts.open)} · being built ${n(week.ticketCounts.building)} · being checked ${n(week.ticketCounts.checking)}`)}</p>
             <ul className="space-y-2">
               {week.ticketsDone.map((ticket) => (

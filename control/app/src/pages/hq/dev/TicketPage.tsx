@@ -1,18 +1,23 @@
-// One development ticket: what is wrong and how to check it is fixed, the steps or processes it concerns, the
-// mockup (a standalone HTML file shown in a sandboxed frame), a video or voice note, files and comments.
+// One note opened on the map: what is wrong and how to check it is fixed, the steps or processes it concerns, the
+// mockup (a standalone HTML file shown in a sandboxed frame), a video or voice note and files. The work
+// itself (who, when, talk, checking) happens in the goal the database makes for it (docs/hq/products.md).
 import { ArrowRight, Mic, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  TICKET_STATUSES, commentTicket, deleteOwned, fileText, loadOperators, loadProcess, loadProcesses, loadScreens, loadTicket, saveTicket,
-  uploadFile, deleteFile, type DevFile, type DevTicket, type DevTicketTarget, type FileRole, type TicketStatus,
+  deleteOwned, fileText, loadOperators, loadProcess, loadProcesses, loadScreens, loadTicket, saveTicket,
+  uploadFile, deleteFile, type DevFile, type DevTicket, type DevTicketTarget, type FileRole,
 } from '../../../data/dev';
 import type { HqSource } from '../../../data/hq';
+import { pr } from '../../../data/products';
 import { useHqText } from '../../../hqI18n';
 import { formatNumber } from '../../../i18n';
 import { HqLink, type Navigate } from '../routes';
 import { Busy, Choices, Empty, Loaded, Notice, PageTitle, dangerButton, dangerStyle, mainButton, outlineButton, quietButton, useLoad } from '../ui';
 import { FileCard } from './SourcePage';
-import { Field, FileButton, Meta, PickOne, ScreenPicture, Section, formatDate, inputClass, screenLabel, ticketWords, useFileLinks, useRefusal, useT } from './devUi';
+import { Field, FileButton, Meta, PickOne, ScreenPicture, Section, formatDate, inputClass, screenLabel, useFileLinks, useRefusal, useT } from './devUi';
+
+/** The goals made from this note. Someone without the products area still opens the note itself. */
+const goalsOf = (source: HqSource, id: string) => pr<{ id: string; title: string }[]>(source, 'ticket.goals', { mapTicketId: id }).catch(() => []);
 
 type Ctx = { operators: { id: string; email: string }[] };
 
@@ -24,9 +29,9 @@ export default function TicketPage({ source, id, ws, targets, navigate }: { sour
     return { ticket: await loadTicket(source, id), targets: [] as DevTicketTarget[], ctx: { operators } };
   }, [source, id, ws, targets]);
   return (
-    <Loaded state={state} onRetry={reload} missing={<Empty title={T('التذكرة غير موجودة', 'Ticket not found')} hint={T('ربما حُذفت.', 'It may have been deleted.')} />}>
+    <Loaded state={state} onRetry={reload} missing={<Empty title={T('الملاحظة غير موجودة', 'Note not found')} hint={T('ربما حُذفت.', 'It may have been deleted.')} />}>
       {(data) => data.ticket
-        ? <TicketView source={source} ticket={data.ticket} ctx={data.ctx} navigate={navigate} reload={reload} onSaved={(ticket) => replace({ ...data, ticket })} />
+        ? <TicketView source={source} ticket={data.ticket} navigate={navigate} reload={reload} onSaved={(ticket) => replace({ ...data, ticket })} />
         : <NewTicket source={source} ws={ws ?? 'property'} initial={data.targets} ctx={data.ctx} navigate={navigate} />}
     </Loaded>
   );
@@ -63,7 +68,7 @@ async function resolveTargets(source: HqSource, ws: string, raw?: string): Promi
 
 function Targets({ targets, onRemove, navigate }: { targets: DevTicketTarget[]; onRemove?: (target: DevTicketTarget) => void; navigate: Navigate }) {
   const T = useT();
-  if (!targets.length) return <p className="text-base text-brand-earth">{T('لا تخص خطوة أو عملية بعينها. افتح التذكرة من اللوحة لتربطها بالمحدد.', 'Not on a particular step or process. Open a ticket from the board to tie it to a selection.')}</p>;
+  if (!targets.length) return <p className="text-base text-brand-earth">{T('لا تخص خطوة أو عملية بعينها. أنشئ الهدف من اللوحة ليرتبط بما تحدده.', 'Not on a particular step or process. Create it from the board to tie it to a selection.')}</p>;
   return (
     <ul className="space-y-1">
       {targets.map((target) => (
@@ -104,7 +109,8 @@ function NewTicket({ source, ws, initial, ctx, navigate }: { source: HqSource; w
     setBusy(true); setError(null);
     try {
       const saved = await saveTicket(source, { workspace: ws, title, problem, checkText, ...(assignee ? { assignee } : {}), targets: targets.map((t) => ({ kind: t.kind, id: t.id })) });
-      navigate({ name: 'devTicket', id: saved.id });
+      const goals = await goalsOf(source, saved.id);
+      navigate(goals[0] ? { name: 'goal', id: goals[0].id } : { name: 'devTicket', id: saved.id });
     } catch (e) {
       setError(refusal(e));
       setBusy(false);
@@ -112,11 +118,11 @@ function NewTicket({ source, ws, initial, ctx, navigate }: { source: HqSource; w
   };
   return (
     <div className="space-y-5">
-      <HqLink to={{ name: 'dev', ws, tab: 'tickets' }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('التذاكر', 'Tickets')}</HqLink>
-      <PageTitle title={T('تذكرة جديدة', 'New ticket')} hint={T('صغيرة؟ جملة ولقطة شاشة تكفي. تدفق جديد؟ أضف نموذجاً (Mockup) بعد الحفظ.', 'Small? A sentence and a screenshot are enough. A new flow? Add a mockup after saving.')} />
+      <HqLink to={{ name: 'dev', ws }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('الخريطة', 'The map')}</HqLink>
+      <PageTitle title={T('عمل جديد من الخريطة', 'New work from the map')} hint={T('صغيرة؟ جملة ولقطة شاشة تكفي. تدفق جديد؟ أضف نموذجاً (Mockup) بعد الحفظ.', 'Small? A sentence and a screenshot are enough. A new flow? Add a mockup after saving.')} />
       <form onSubmit={submit} noValidate className="space-y-5">
         <Section title={T('تخص', 'Concerns')}><Targets targets={targets} navigate={navigate} onRemove={(t) => setTargets((current) => current.filter((x) => x !== t))} /></Section>
-        <Section title={T('التذكرة', 'The ticket')}>
+        <Section title={T('الملاحظة', 'The note')}>
           <div className="space-y-4">
             <Field label={T('العنوان (مطلوب)', 'Title (required)')} htmlFor="ticket-title"><input id="ticket-title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus /></Field>
             <Field label={T('ما المشكلة (مطلوب)', 'What is wrong (required)')} htmlFor="ticket-problem"><textarea id="ticket-problem" rows={5} className={inputClass} value={problem} onChange={(e) => setProblem(e.target.value)} /></Field>
@@ -126,30 +132,30 @@ function NewTicket({ source, ws, initial, ctx, navigate }: { source: HqSource; w
             <PickOne id="ticket-assignee" label={T('المسؤول', 'Assigned to')} value={assignee} onChange={setAssignee} emptyLabel={T('لا أحد بعد', 'Nobody yet')} options={ctx.operators.map((o) => ({ value: o.id, label: o.email }))} />
           </div>
           {error && <div className="mt-4"><Notice tone="danger">{error}</Notice></div>}
-          <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('فتح التذكرة', 'Open the ticket')}</button>
+          <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('إنشاء الهدف', 'Create the goal')}</button>
         </Section>
       </form>
     </div>
   );
 }
 
-function TicketView({ source, ticket, ctx, navigate, reload, onSaved }: { source: HqSource; ticket: DevTicket; ctx: Ctx; navigate: Navigate; reload: () => void; onSaved: (ticket: DevTicket) => void }) {
+function TicketView({ source, ticket, navigate, reload, onSaved }: { source: HqSource; ticket: DevTicket; navigate: Navigate; reload: () => void; onSaved: (ticket: DevTicket) => void }) {
   const T = useT();
   const { language } = useHqText();
   const refusal = useRefusal();
   const [title, setTitle] = useState(ticket.title);
   const [problem, setProblem] = useState(ticket.problem);
   const [checkText, setCheckText] = useState(ticket.checkText);
-  const [status, setStatus] = useState<TicketStatus>(ticket.status);
-  const [assignee, setAssignee] = useState(ticket.assignee ?? '');
+  const [goalState] = useLoad(() => goalsOf(source, ticket.id), [source, ticket.id]);
+  const goal = goalState.kind === 'ready' ? goalState.data[0] : undefined;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setMessage(null);
     try {
-      onSaved(await saveTicket(source, { id: ticket.id, version: ticket.version, title, problem, checkText, status, assignee: assignee || null }));
-      setMessage({ tone: 'success', text: T('حُفظت التذكرة.', 'Ticket saved.') });
+      onSaved(await saveTicket(source, { id: ticket.id, version: ticket.version, title, problem, checkText }));
+      setMessage({ tone: 'success', text: T('حُفظت الملاحظة.', 'Note saved.') });
     } catch (e) {
       setMessage({ tone: 'danger', text: refusal(e) });
     } finally {
@@ -158,31 +164,33 @@ function TicketView({ source, ticket, ctx, navigate, reload, onSaved }: { source
   };
   return (
     <div className="space-y-5">
-      <HqLink to={{ name: 'dev', ws: ticket.workspace, tab: 'tickets' }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('التذاكر', 'Tickets')}</HqLink>
+      <HqLink to={{ name: 'dev', ws: ticket.workspace }} navigate={navigate} className={`${quietButton} -ms-4`}><ArrowRight aria-hidden="true" size={18} className="ltr:rotate-180" />{T('الخريطة', 'The map')}</HqLink>
       <PageTitle title={`#${formatNumber(ticket.number, language)} ${ticket.title}`} />
       <Meta className="-mt-3 text-base text-brand-earth" parts={[ticket.createdByEmail ? `${T('فتحها', 'Opened by')} ${ticket.createdByEmail}` : null, formatDate(ticket.createdAt, language)]} />
+      {goal && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-earth/15 bg-white p-4">
+          <p className="text-base leading-7">{T('العمل على هذه الملاحظة يجري في هدفها: خطته ونقاشاته وفحصه.', 'The work on this note happens in its goal: its plan, discussions and checks.')}</p>
+          <HqLink to={{ name: 'goal', id: goal.id }} navigate={navigate} className={mainButton}>{T('فتح الهدف', 'Open the goal')}</HqLink>
+        </div>
+      )}
       <Concerns source={source} ticket={ticket} navigate={navigate} onSaved={onSaved} />
       {(ticket.stepDetails.length > 0 || ticket.screenDetails.length > 0) && <BuilderDetails source={source} ticket={ticket} navigate={navigate} />}
       <form onSubmit={submit} noValidate>
-        <Section title={T('التذكرة', 'The ticket')}>
-          <div className="grid gap-4 lg:grid-cols-2">
+        <Section title={T('الملاحظة', 'The note')}>
+          <div>
             <div className="space-y-4">
               <Field label={T('العنوان', 'Title')} htmlFor="ticket-title"><input id="ticket-title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></Field>
               <Field label={T('ما المشكلة', 'What is wrong')} htmlFor="ticket-problem"><textarea id="ticket-problem" rows={6} className={inputClass} value={problem} onChange={(e) => setProblem(e.target.value)} /></Field>
               <Field label={T('كيف نتحقق أنها حُلّت', 'How to check it is fixed')} htmlFor="ticket-check"><textarea id="ticket-check" rows={4} className={inputClass} value={checkText} onChange={(e) => setCheckText(e.target.value)} /></Field>
             </div>
-            <div className="space-y-4">
-              <Choices label={T('الحالة', 'Status')} value={status} onChange={setStatus} options={TICKET_STATUSES.map((value) => ({ value, label: T(...ticketWords[value]) }))} />
-              <PickOne id="ticket-assignee" label={T('المسؤول', 'Assigned to')} value={assignee} onChange={setAssignee} emptyLabel={T('لا أحد', 'Nobody')} options={ctx.operators.map((o) => ({ value: o.id, label: o.email }))} />
-            </div>
           </div>
           {message && <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
-          <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ التذكرة', 'Save the ticket')}</button>
+          <button type="submit" className={`${mainButton} mt-4`} disabled={busy}><Busy busy={busy}>{null}</Busy>{T('حفظ الملاحظة', 'Save the note')}</button>
         </Section>
       </form>
       <Mockup source={source} ticket={ticket} reload={reload} />
       <Media source={source} ticket={ticket} reload={reload} />
-      <Comments source={source} ticket={ticket} onSaved={onSaved} />
+      <Comments ticket={ticket} />
       <DeleteTicket source={source} ticket={ticket} navigate={navigate} />
     </div>
   );
@@ -206,7 +214,7 @@ function Mockup({ source, ticket, reload }: { source: HqSource; ticket: DevTicke
       <p className="mb-3 text-sm leading-6 text-brand-earth">{T('ملف HTML مستقل يُعرض داخل إطار معزول لا يصل إلى مقر وصل ولا إلى بياناتك.', 'A standalone HTML file, shown in an isolated frame that cannot reach HQ or your data.')}</p>
       {ticket.mockup && html !== null && (
         <div className={wide ? '' : 'mx-auto w-[390px] max-w-full'}>
-          <iframe title={T('نموذج التذكرة', 'Ticket mockup')} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" srcDoc={html} className="h-[640px] w-full rounded-xl border border-brand-earth/20 bg-white" />
+          <iframe title={T('نموذج الملاحظة', 'Note mockup')} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" srcDoc={html} className="h-[640px] w-full rounded-xl border border-brand-earth/20 bg-white" />
         </div>
       )}
       {error && <Notice tone="danger">{error}</Notice>}
@@ -302,16 +310,13 @@ function VoiceRecorder({ busy, onRecorded }: { busy: boolean; onRecorded: (file:
   );
 }
 
-function Comments({ source, ticket, onSaved }: { source: HqSource; ticket: DevTicket; onSaved: (ticket: DevTicket) => void }) {
+/** What was said here before goals had discussions; new talk happens in the goal's discussions. */
+function Comments({ ticket }: { ticket: DevTicket }) {
   const T = useT();
   const { language } = useHqText();
-  const refusal = useRefusal();
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  if (ticket.commentList.length === 0) return null;
   return (
-    <Section title={T('التعليقات', 'Comments')}>
-      {ticket.commentList.length === 0 && <p className="mb-3 text-base text-brand-earth">{T('لا تعليقات بعد. اسأل هنا عن أي تفصيل.', 'No comments yet. Ask about any detail here.')}</p>}
+    <Section title={T('تعليقات سابقة', 'Earlier comments')}>
       <ol className="mb-4 space-y-3">
         {ticket.commentList.map((comment) => (
           <li key={comment.id} className="rounded-xl border border-brand-earth/15 p-3">
@@ -320,15 +325,6 @@ function Comments({ source, ticket, onSaved }: { source: HqSource; ticket: DevTi
           </li>
         ))}
       </ol>
-      <form onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true); setError(null);
-        try { onSaved(await commentTicket(source, ticket.id, body)); setBody(''); } catch (e) { setError(refusal(e)); } finally { setBusy(false); }
-      }} noValidate>
-        <Field label={T('تعليق جديد', 'New comment')} htmlFor="ticket-comment"><textarea id="ticket-comment" rows={3} className={inputClass} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
-        {error && <div className="mt-2"><Notice tone="danger">{error}</Notice></div>}
-        <button type="submit" className={`${outlineButton} mt-3`} disabled={busy || !body.trim()}><Busy busy={busy}>{null}</Busy>{T('إضافة التعليق', 'Add the comment')}</button>
-      </form>
     </Section>
   );
 }
@@ -339,17 +335,17 @@ function DeleteTicket({ source, ticket, navigate }: { source: HqSource; ticket: 
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!asking) return <button type="button" className={quietButton} onClick={() => setAsking(true)}><Trash2 aria-hidden="true" size={18} />{T('حذف التذكرة', 'Delete the ticket')}</button>;
+  if (!asking) return <button type="button" className={quietButton} onClick={() => setAsking(true)}><Trash2 aria-hidden="true" size={18} />{T('حذف الملاحظة', 'Delete the note')}</button>;
   return (
     <div className="space-y-2 rounded-xl p-4" style={dangerStyle} role="alert">
-      <p>{T('تُحذف التذكرة وملفاتها وتعليقاتها. لا يمكن التراجع. لإغلاقها دون حذف اختر «مُلغاة».', 'The ticket, its files and comments go. This cannot be undone. To close it without deleting, choose “Dropped”.')}</p>
+      <p>{T('تُحذف الملاحظة وملفاتها وتعليقاتها ولا يمكن التراجع. يبقى الهدف كما هو.', 'The note, its files and comments go. This cannot be undone. The goal stays.')}</p>
       {error && <p>{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={`${dangerButton} border border-[#8E2F22]`} disabled={busy} onClick={async () => {
           setBusy(true);
-          try { await deleteOwned(source, 'ticket.delete', { id: ticket.id }); navigate({ name: 'dev', ws: ticket.workspace, tab: 'tickets' }); } catch (e) { setError(refusal(e)); setBusy(false); }
-        }}>{T('نعم، احذف التذكرة', 'Yes, delete the ticket')}</button>
-        <button type="button" className={outlineButton} onClick={() => setAsking(false)}>{T('إبقاء التذكرة', 'Keep the ticket')}</button>
+          try { await deleteOwned(source, 'ticket.delete', { id: ticket.id }); navigate({ name: 'dev', ws: ticket.workspace }); } catch (e) { setError(refusal(e)); setBusy(false); }
+        }}>{T('نعم، احذف الملاحظة', 'Yes, delete the note')}</button>
+        <button type="button" className={outlineButton} onClick={() => setAsking(false)}>{T('إبقاء الملاحظة', 'Keep the note')}</button>
       </div>
     </div>
   );

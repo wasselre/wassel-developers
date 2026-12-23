@@ -2,7 +2,7 @@
 // the same database rules as wd-control. Loaded only when HQ has no control project (see fakeHq.ts). Nothing here
 // leaves the page; stored files are kept in memory until reload.
 import { seedFlows } from './flowsFake';
-import { seedGoals } from './goalsFake';
+import { seedProducts } from './productsFake';
 import { seedSales } from './salesFake';
 import type { RpcResult } from './hq';
 
@@ -49,7 +49,7 @@ async function boot(keys: readonly string[]): Promise<Db> {
   } finally {
     if (!keys.includes('hq.dev.use')) await db.query(`DELETE FROM public.fleet_operator_permissions WHERE user_id = $1 AND key = 'hq.dev.use'`, [FAKE_OPERATOR]);
   }
-  await seedGoals(db, FAKE_OPERATOR, PRODUCT_OWNER, keys);
+  await seedProducts(db, FAKE_OPERATOR, PRODUCT_OWNER, keys);
   // The sample flow is written by the product owner, who always holds the development space here.
   await seedFlows(db, PRODUCT_OWNER);
   // Sample sales companies, people, contacts, brokers and referrals (docs/hq/sales.md).
@@ -195,7 +195,7 @@ export function createDevFake(keys: readonly string[]): DevFake {
   return {
     async rpc(name, args) {
       const params: Record<string, string[]> = {
-        hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_flows: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
+        hq_products: ['p_op', 'p_args'], hq_dev: ['p_op', 'p_args'], hq_dev_goals: ['p_op', 'p_args'], hq_dev_flows: ['p_op', 'p_args'], hq_dev_tokens_list: [], hq_dev_token_create: ['p_label', 'p_days'], hq_dev_token_revoke: ['p_id'],
       };
       const sales = SALES_CALLS[name];
       if (sales) {

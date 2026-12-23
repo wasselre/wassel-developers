@@ -51,7 +51,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
                   <th className="px-3 py-3 text-start">{T('مؤكَّدة', 'Confirmed')}</th>
                   <th className="px-3 py-3 text-start">{T('خطوات لها شاشات', 'Steps with screens')}</th>
                   <th className="px-3 py-3 text-start">{T('مصادر', 'Sources')}</th>
-                  <th className="px-3 py-3 text-start">{T('تذاكر مفتوحة', 'Open tickets')}</th>
+                  <th className="px-3 py-3 text-start">{T('أهداف مفتوحة', 'Open goals')}</th>
                   <th className="px-3 py-3 text-start">{T('آخر تغيير', 'Last change')}</th>
                 </tr>
               </thead>
@@ -82,7 +82,7 @@ export default function ProcessList({ source, workspace, navigate }: { source: H
                 <p className="text-sm text-brand-earth">
                   {r.steps ? T(`خطوات لها شاشات: ${n(r.stepsWithScreens)} من ${n(r.steps)}`, `Steps with screens: ${n(r.stepsWithScreens)} of ${n(r.steps)}`) : T('لا خطوات بعد', 'No steps yet')}
                   {' · '}{r.sources ? counted(r.sources, language, ...WORDS.sources) : T('لا مصادر', 'No sources')}
-                  {' · '}{r.openTickets ? counted(r.openTickets, language, ...WORDS.openTickets) : T('لا تذاكر مفتوحة', 'No open tickets')}
+                  {' · '}{r.openTickets ? counted(r.openTickets, language, ...WORDS.openTickets) : T('لا أهداف مفتوحة', 'No open goals')}
                 </p>
               </li>
             ))}

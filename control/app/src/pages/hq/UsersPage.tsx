@@ -11,6 +11,7 @@ import { MAX_PASSWORD, MIN_PASSWORD } from './AccountPage';
 import { Busy, Chip, Denied, Empty, Loaded, Notice, PageTitle, TextField, card, mainButton, outlineButton, quietButton, refusalMessage, successStyle, useLoad } from './ui';
 
 const GROUPS: { group: ReturnType<typeof permissionGroup>; ar: string; en: string }[] = [
+  { group: 'products', ar: 'المنتجات', en: 'Products' },
   { group: 'dev', ar: 'مساحة التطوير', en: 'Development space' },
   { group: 'clients', ar: 'العملاء والتذاكر والطلبات', en: 'Clients, tickets and requests' },
   { group: 'jobs', ar: 'الوظائف وطلبات التوظيف', en: 'Jobs and applications' },

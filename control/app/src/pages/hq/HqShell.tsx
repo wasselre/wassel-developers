@@ -8,7 +8,6 @@ import FleetPage from '../FleetPage';
 import { useCan, useKeys } from './access';
 import JobsPage from './JobsPage';
 import DevSpace from './dev/DevSpace';
-import GoalsPage from './goals/GoalsPage';
 import AuditPage from './AuditPage';
 import ClientPage from './ClientPage';
 import ClientsPage from './ClientsPage';
@@ -20,22 +19,27 @@ import TicketsPage from './TicketsPage';
 import UsersPage from './UsersPage';
 import SalesSection from './sales/SalesSection';
 import AccountPage from './AccountPage';
+import { ProductsPages, useProductsArea } from './products/ProductsSection';
+import { AreaProvider } from './products/parts';
+import { QuickAction, quickKeys } from './products/QuickAction';
 import { parseRoute, routeHref, type HqRoute, type Navigate } from './routes';
-import { Briefcase, Building2, CircleUserRound, Handshake, History, Inbox, Languages, LifeBuoy, LogOut, Server, Tag, Target, UserCog, Workflow, type LucideIcon } from 'lucide-react';
+import { Briefcase, Building2, CircleUserRound, Handshake, History, Inbox, Languages, LifeBuoy, LayoutDashboard, ListChecks, LogOut, Package, Plus, Server, Tag, UserCog, Workflow, type LucideIcon } from 'lucide-react';
 import type { FrameLink } from '@/components/ui/standard/frameLinks';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import type { StandardIcon } from '@/components/ui/standard/icons';
 import { StandardFrame } from '@/components/ui/standard/StandardFrame';
 import { StandardLanguageProvider } from '@/components/ui/standard/language';
 
-const menu: { name: 'clients' | 'sales' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'goals' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
+const menu: { name: 'clients' | 'sales' | 'tickets' | 'requests' | 'jobs' | 'dev' | 'turn' | 'products' | 'dashboard' | 'prices' | 'audit' | 'fleet' | 'users'; label: HqKey; key?: string }[] = [
+  { name: 'turn', label: 'navTurn', key: 'hq.products.view' },
+  { name: 'products', label: 'navProducts', key: 'hq.products.view' },
+  { name: 'dashboard', label: 'navDashboard', key: 'hq.products.dashboard' },
   { name: 'clients', label: 'navClients', key: 'hq.clients.view' },
   { name: 'sales', label: 'navSales', key: 'hq.sales.view' },
   { name: 'tickets', label: 'navTickets', key: 'hq.tickets.view' },
   { name: 'requests', label: 'navRequests', key: 'hq.requests.view' },
   { name: 'jobs', label: 'navJobs', key: 'hq.jobs.view' },
   { name: 'dev', label: 'navDev', key: 'hq.dev.use' },
-  { name: 'goals', label: 'navGoals', key: 'hq.dev.use' },
   { name: 'prices', label: 'navPrices', key: 'hq.prices.view' },
   { name: 'audit', label: 'navAudit', key: 'hq.audit.view' },
   { name: 'fleet', label: 'navFleet', key: 'fleet.view' },
@@ -49,7 +53,8 @@ function hqIcon(Source: LucideIcon): StandardIcon {
 }
 
 const menuIcons: Record<(typeof menu)[number]['name'], StandardIcon> = {
-  clients: hqIcon(Building2), sales: hqIcon(Handshake), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow), goals: hqIcon(Target),
+  clients: hqIcon(Building2), sales: hqIcon(Handshake), tickets: hqIcon(LifeBuoy), requests: hqIcon(Inbox), jobs: hqIcon(Briefcase), dev: hqIcon(Workflow),
+  turn: hqIcon(ListChecks), products: hqIcon(Package), dashboard: hqIcon(LayoutDashboard),
   prices: hqIcon(Tag), audit: hqIcon(History), fleet: hqIcon(Server), users: hqIcon(UserCog),
 };
 const accountIcon = hqIcon(CircleUserRound);
@@ -62,7 +67,7 @@ function readMenuOpen(): boolean {
 
 function section(route: HqRoute): (typeof menu)[number]['name'] | 'account' {
   if (route.name === 'devProcess' || route.name === 'devFlow' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') return 'dev';
-  if (route.name === 'goal') return 'goals';
+  if (route.name === 'product' || route.name === 'goal' || route.name === 'discussion' || route.name === 'doc') return 'products';
   if (route.name === 'job' || route.name === 'applications') return 'jobs';
   if (route.name === 'client') return 'clients';
   if (route.name === 'salesCompany' || route.name === 'salesBroker') return 'sales';
@@ -126,6 +131,9 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     if (typeof window !== 'undefined' && window.location) window.location.hash = routeHref(next).slice(1);
   };
   const current = section(route);
+  const products = useProductsArea(hqSource, navigate, keys.includes('hq.products.view'));
+  const [adding, setAdding] = useState(false);
+  const canAdd = products.area !== null && quickKeys.some((key) => keys.includes(key));
   const requestsChanged = () => setRequestsVersion((value) => value + 1);
 
   const links: FrameLink[] = visible.map((item) => ({
@@ -134,18 +142,23 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     phoneLabel: item.name === 'requests' ? t('navRequestsShort') : undefined,
     badge: item.name === 'requests' && newRequestCount > 0
       ? { text: formatNumber(newRequestCount, language), label: `${t('requestStatus.new')}: ${formatNumber(newRequestCount, language)}` }
-      : undefined,
+      : item.name === 'turn' && products.count > 0 ? { text: formatNumber(products.count, language), label: `${t('navTurn')}: ${formatNumber(products.count, language)}` } : undefined,
     href: routeHref({ name: item.name }),
     icon: menuIcons[item.name],
   }));
   const languageLabel = language === 'ar' ? 'English' : 'العربية';
+  const add = canAdd && (menuOpen
+    ? <Button tone="main" className="w-full" icon={<Plus aria-hidden size={20} />} onClick={() => setAdding(true)}>{t('navAdd')}</Button>
+    : <IconButton label={t('navAdd')} title={t('navAdd')} icon={<Plus aria-hidden size={22} />} onClick={() => setAdding(true)} />);
   const account = !menuOpen ? (
     <div className="flex flex-col items-center gap-1">
+      {add}
       <IconButton tone="quiet" label={languageLabel} title={languageLabel} icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')} />
       {!fakeMode && onSignOut && <IconButton tone="quiet" label={t('signOut')} title={t('signOut')} icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }} />}
     </div>
   ) : (
     <div className="flex flex-col items-stretch gap-1">
+      {add}
       <Button tone="quiet" className="w-full !justify-start" icon={<Languages aria-hidden size={20} />} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>{language === 'ar' ? 'English' : 'العربية'}</Button>
       {!fakeMode && onSignOut && <Button tone="quiet" className="w-full !justify-start" icon={<LogOut aria-hidden size={20} />} onClick={() => { void onSignOut(); }}>{t('signOut')}</Button>}
     </div>
@@ -180,7 +193,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         menuFolded={!menuOpen}
         onToggleMenuFolded={toggleMenu}
         foldedLogo={foldedLogo}
-        phoneTop={{ brand: phoneLogo }}
+        phoneTop={{ brand: phoneLogo, actions: canAdd ? [{ key: 'add', label: t('navAdd'), icon: <Plus aria-hidden size={24} />, onClick: () => setAdding(true), opensDialog: true }] : undefined }}
         onNavigate={(href) => navigate(parseRoute(href))}
       >
         {fakeMode && <p role="status" className="mb-6 rounded-xl border border-brand-earth/15 bg-white px-4 py-2 text-sm leading-6 text-brand-earth">{t('sampleBanner')}</p>}
@@ -206,7 +219,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
           />
         )}
         {(route.name === 'jobs' || route.name === 'job' || route.name === 'applications') && <JobsPage key={JSON.stringify(route)} source={hqSource} route={route} navigate={navigate} />}
-        {(route.name === 'goals' || route.name === 'goal') && <GoalsPage source={hqSource} route={route} navigate={navigate} />}
+        <ProductsPages route={route} products={products} />
         {(route.name === 'dev' || route.name === 'devProcess' || route.name === 'devFlow' || route.name === 'devOverview' || route.name === 'devSource' || route.name === 'devTicket') && <DevSpace source={hqSource} route={route} navigate={navigate} />}
         {route.name === 'prices' && <PricesPage source={hqSource} />}
         {route.name === 'audit' && <AuditPage source={hqSource} navigate={navigate} />}
@@ -214,6 +227,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
         {route.name === 'users' && <UsersPage source={hqSource} />}
         {route.name === 'account' && <AccountPage source={hqSource} onSignOut={fakeMode ? undefined : onSignOut} />}
       </StandardFrame>
+      {adding && products.area && <AreaProvider value={products.area}><QuickAction route={route} onClose={() => setAdding(false)} /></AreaProvider>}
     </StandardLanguageProvider>
   );
 }

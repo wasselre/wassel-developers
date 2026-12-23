@@ -1,4 +1,5 @@
-// HQ development goals on PGlite with the full control chain (docs/hq/goals.md). Operators are synthetic.
+// HQ development goals on PGlite with the control chain up to the products release, which retired this page's writes and
+// keeps its records (docs/hq/products.md, tested in hq-products.test.mjs). Operators are synthetic.
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ beforeAll(async () => {
       $$ SELECT coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
     GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
   `);
-  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql') && name < '20261223200000').sort();
   for (const file of files) {
     // The owner is an operator holding every key before the goals release, so its seed reaches him.
     if (file.startsWith('20261129150000')) {

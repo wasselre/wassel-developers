@@ -643,7 +643,7 @@ function DeleteFlow() {
   const matches = typed.trim() === flow.title.trim();
   return (
     <div role="alert" className="space-y-3 rounded-xl p-3" style={{ backgroundColor: '#F6DED8', color: '#8E2F22' }}>
-      <p>{T(`يُحذف التدفق «${flow.title}» بمحطاته (${flow.stations.length}) وحقولها وسجلاته وأسئلته وملفاته، ولا يمكن التراجع. تبقى العمليات والتذاكر.`, `The flow “${flow.title}” goes with its ${flow.stations.length} stations, their fields, its records, questions and files; this cannot be undone. Processes and tickets stay.`)}</p>
+      <p>{T(`يُحذف التدفق «${flow.title}» بمحطاته (${flow.stations.length}) وحقولها وسجلاته وأسئلته وملفاته، ولا يمكن التراجع. تبقى العمليات والأهداف.`, `The flow “${flow.title}” goes with its ${flow.stations.length} stations, their fields, its records, questions and files; this cannot be undone. Processes and goals stay.`)}</p>
       <TextField id="delete-flow-name" label={T('اكتب اسم التدفق للتأكيد', 'Type the flow’s name to confirm')} value={typed} onChange={setTyped} />
       <FormError message={error} />
       <div className="flex flex-wrap gap-2">

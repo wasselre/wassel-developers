@@ -1,0 +1,401 @@
+// HQ products on PGlite with the full control chain (docs/hq/products.md). People and products' words are synthetic.
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
+const id = (n) => `00000000-0000-4000-8000-0000000006${String(n).padStart(2, '0')}`;
+const [OWNER, MANAGER, LEAD, BUILDER, READER, OUTSIDER] = [1, 2, 3, 4, 5, 6].map(id);
+const db = new PGlite();
+
+async function as(user, sql, params = []) {
+  await db.query(`SELECT set_config('test.auth_uid', $1, false), set_config('test.jwt', $2, false)`,
+    [user ?? '', user ? JSON.stringify({ sub: user, aal: 'aal1' }) : '']);
+  await db.exec(`SET ROLE ${user ? 'authenticated' : 'service_role'}`);
+  try { return (await db.query(sql, params)).rows; } finally { await db.exec('RESET ROLE'); }
+}
+const hq = async (user, op, args = {}) => (await as(user, 'SELECT public.hq_products($1, $2::jsonb) AS r', [op, JSON.stringify(args)]))[0].r;
+const claude = async (token, op, args = {}) => (await as(null, 'SELECT public.hq_products_connector($1, $2, $3::jsonb) AS r', [token, op, JSON.stringify(args)]))[0].r;
+const goalsOld = async (user, op, args = {}) => (await as(user, 'SELECT public.hq_dev_goals($1, $2::jsonb) AS r', [op, JSON.stringify(args)]))[0].r;
+const fails = (promise, pattern) => expect(promise).rejects.toThrow(pattern);
+const notices = async (user) => (await db.query('SELECT kind, push, data, place, seen_at FROM hq_notices WHERE user_id = $1 ORDER BY at, id', [user])).rows;
+const person = (user, name) => `[@${name}](hq:person/${user})`;
+let marketing; let posts; let platform;
+
+/** A goal ready to build: its product, people, plan and one line. */
+async function building(title, extra = {}) {
+  const g = await hq(MANAGER, 'goal.save', { title, want: 'A finished result people can use', productId: posts, ownerId: BUILDER, doneWhen: ['A post goes out'], ...extra });
+  const doc = await hq(BUILDER, 'doc.save', { goalId: g.id, kind: 'plan', body: '# How\nWrite it\n\n# Tests\nTry it' });
+  await hq(MANAGER, 'plan.answer', { versionId: doc.proposed.id, agree: true });
+  await hq(LEAD, 'plan.answer', { versionId: doc.proposed.id, agree: true });
+  return hq(MANAGER, 'goal.step', { id: g.id, step: 'building' });
+}
+
+beforeAll(async () => {
+  await db.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(),bucket_id text,name text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA storage TO authenticated,anon,service_role;
+    GRANT SELECT, INSERT, DELETE ON storage.objects TO authenticated;
+    GRANT ALL ON storage.objects TO service_role;
+    CREATE SCHEMA auth;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz, last_sign_in_at timestamptz);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.auth_uid', true), '')::uuid $$;
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.jwt', true), ''), '{}')::jsonb $$;
+    GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
+  `);
+  for (const file of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()) {
+    if (file.startsWith('20261129150000')) {
+      await db.exec(`
+        INSERT INTO auth.users SELECT unnest(ARRAY['${[OWNER, MANAGER, LEAD, BUILDER, READER, OUTSIDER].join("','")}']::uuid[]);
+        INSERT INTO fleet_operators(user_id, email) VALUES ('${OWNER}', 'owner@example.test'), ('${MANAGER}', 'manager@example.test'), ('${LEAD}', 'lead@example.test'),
+          ('${BUILDER}', 'builder@example.test'), ('${READER}', 'reader@example.test'), ('${OUTSIDER}', 'outsider@example.test');
+        INSERT INTO fleet_operator_permissions(user_id, key) SELECT '${OWNER}', key FROM fleet_permission_catalog;
+        INSERT INTO fleet_operator_permissions(user_id, key) VALUES ('${MANAGER}', 'hq.dev.use'), ('${LEAD}', 'hq.dev.use'), ('${BUILDER}', 'hq.dev.use'), ('${OUTSIDER}', 'hq.clients.view');`);
+    }
+    if (file.startsWith('20261223200000')) {
+      // What was there before this release: a goal under way, a waiting ask, an open ticket on the map and a closed one.
+      await goalsOld(OWNER, 'goal.save', { title: 'Old goal', endGoal: 'Rent is collected by itself', workspace: 'property', ownerId: BUILDER, checks: ['One rent collected'] });
+      await goalsOld(OWNER, 'ask.save', { title: 'Old ask', note: 'More words' });
+      await db.exec(`INSERT INTO hq_dev_tickets(workspace, title, problem, check_text, created_by, rank) VALUES ('property', 'Old ticket', 'Too short', 'It is quick', '${OWNER}', 1);
+        INSERT INTO hq_dev_tickets(workspace, title, problem, status, closed_at, rank, created_by) VALUES ('property', 'Closed ticket', 'Done long ago', 'done', now(), 2, '${OWNER}');`);
+    }
+    await db.exec(readFileSync(`${MIGRATIONS}${file}`, 'utf8'));
+  }
+  await db.exec(`INSERT INTO fleet_operator_permissions(user_id, key) VALUES ('${READER}', 'hq.products.view')`);
+  const list = await hq(OWNER, 'products');
+  marketing = list.find((p) => p.nameEn === 'Marketing').id;
+  posts = list.find((p) => p.nameEn === 'Posts and ads').id;
+  platform = list.find((p) => p.nameEn === 'Platform').id;
+  await hq(OWNER, 'product.save', { id: marketing, managerId: MANAGER, leadId: LEAD });
+}, 120_000);
+afterAll(async () => { await db.close(); });
+
+describe('access', () => {
+  it('gives the keys to today\'s people only, and managing to the owner', async () => {
+    const holders = (await db.query(`SELECT key, array_agg(user_id::text ORDER BY user_id) AS who FROM fleet_operator_permissions WHERE key LIKE 'hq.products.%' GROUP BY key`)).rows;
+    const of = (key) => holders.find((h) => h.key === key).who;
+    expect(of('hq.products.manage')).toEqual([OWNER]);
+    expect(of('hq.products.discuss')).toEqual([OWNER, MANAGER, LEAD, BUILDER]);
+    expect(holders).toHaveLength(7);
+  });
+  it('refuses outsiders, anonymous callers and direct calls', async () => {
+    await fails(hq(OUTSIDER, 'products'), /permission_required/);
+    await fails(as(BUILDER, `SELECT control_private.hq_pr_run('${OWNER}', 'app', 'products', '{}')`), /permission denied/);
+    await fails(as(BUILDER, 'SELECT * FROM hq_products'), /permission denied/);
+    await fails(as(BUILDER, 'SELECT hq_notify_claim(5)'), /permission denied/);
+    await fails(hq(OWNER, 'nothing'), /unknown_operation/);
+  });
+  it('lets a reader read and nothing else', async () => {
+    expect((await hq(READER, 'products')).length).toBeGreaterThan(20);
+    await fails(hq(READER, 'discussion.start', { title: 'Hi', body: 'x', productId: marketing }), /permission_required/);
+    await fails(hq(READER, 'goal.save', { title: 'Goal', want: 'Something long enough' }), /permission_required/);
+    await fails(hq(READER, 'dashboard'), /permission_required/);
+  });
+  it('keeps names, leads and new products to the owner; its words to its leads', async () => {
+    await fails(hq(MANAGER, 'product.save', { id: marketing, nameEn: 'Other' }), /permission_required/);
+    await fails(hq(BUILDER, 'product.save', { id: marketing, want: 'Mine' }), /lead_required/);
+    const p = await hq(MANAGER, 'product.save', { id: posts, want: 'Posts that bring visits', clientCan: 'You can plan a month' });
+    expect([p.want, p.manager.id, p.lead.id, p.ownManager]).toEqual(['Posts that bring visits', MANAGER, LEAD, null]);
+    await fails(hq(OWNER, 'product.save', { parentId: posts, nameAr: 'جزء', nameEn: 'Third level' }), /invalid_parentId/);
+    await fails(hq(MANAGER, 'product.save', { id: posts, want: 'Old copy', version: 1 }), /version_conflict/);
+  });
+});
+
+describe('what was there before', () => {
+  it('puts the earlier goal, ask and open ticket in their place', async () => {
+    const goals = await hq(OWNER, 'goals', { show: 'all' });
+    expect(goals.find((g) => g.title === 'Old goal').product.nameEn).toBe('Property Management');
+    const t = goals.find((g) => g.title === 'Old ticket');
+    const full = await hq(OWNER, 'goal', { id: t.id });
+    expect([full.lines[0].title, full.links[0].kind, full.step]).toEqual(['It is quick', 'ticket', 'wanted']);
+    expect(goals.some((g) => g.title === 'Closed ticket')).toBe(false);
+    expect((await hq(OWNER, 'turn')).reply.some((x) => x.type === 'place' && x.title === 'Old ask')).toBe(true);
+  });
+  it('makes a goal from a new ticket on the map', async () => {
+    await db.exec(`INSERT INTO hq_dev_tickets(workspace, title, problem, created_by, rank) VALUES ('marketing', 'Map ticket', 'The step is missing a check', '${BUILDER}', 1)`);
+    expect((await hq(OWNER, 'goals')).find((g) => g.title === 'Map ticket').product.nameEn).toBe('Marketing');
+  });
+  it('reads the old goals page but refuses its writes', async () => {
+    expect((await goalsOld(OWNER, 'goals.list')).goals.length).toBeGreaterThan(0);
+    await fails(goalsOld(OWNER, 'check.tick', { id: OWNER, done: true }), /moved_to_products/);
+  });
+});
+
+describe('planning', () => {
+  it('needs a person, a line and an agreed plan before building', async () => {
+    let g = await hq(MANAGER, 'goal.save', { title: 'Monthly plan', want: 'A month of posts in one hour', productId: posts });
+    await fails(hq(MANAGER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_owner/);
+    g = await hq(MANAGER, 'goal.save', { id: g.id, ownerId: BUILDER, version: g.version });
+    await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_done_when/);
+    await hq(MANAGER, 'line.save', { goalId: g.id, title: 'A month is planned', need: 'business' });
+    await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_plan/);
+    const doc = await hq(BUILDER, 'doc.save', { goalId: g.id, kind: 'plan', body: '# Approach\nOne\nTwo\nThree', brief: 'Three steps' });
+    expect(doc.current).toBeNull();
+    expect(doc.proposed.waitingOn.map((p) => p.id).sort()).toEqual([MANAGER, LEAD]);
+    expect((await hq(BUILDER, 'goal', { id: g.id })).step).toBe('planning');
+    expect((await hq(MANAGER, 'turn')).check.map((x) => x.type)).toContain('plan');
+    await fails(hq(BUILDER, 'plan.answer', { versionId: doc.proposed.id, agree: true }), /not_your_answer/);
+    await hq(MANAGER, 'plan.answer', { versionId: doc.proposed.id, agree: true });
+    await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_plan/);
+    const agreed = await hq(LEAD, 'plan.answer', { versionId: doc.proposed.id, agree: true });
+    expect([agreed.current.no, agreed.proposed]).toEqual([1, null]);
+    expect((await hq(BUILDER, 'goal.step', { id: g.id, step: 'building' })).step).toBe('building');
+    await fails(hq(BUILDER, 'line.save', { goalId: g.id, title: 'An easier line' }), /lead_required/);
+  });
+  it('sends a disagreement to the owner, whose answer ends it', async () => {
+    const g = await hq(MANAGER, 'goal.save', { title: 'Disputed', want: 'Something we argue about', productId: posts, ownerId: BUILDER });
+    const one = await hq(BUILDER, 'doc.save', { goalId: g.id, kind: 'plan', body: 'First way' });
+    await fails(hq(LEAD, 'plan.answer', { versionId: one.proposed.id, agree: false }), /result_needs_note/);
+    await hq(LEAD, 'plan.answer', { versionId: one.proposed.id, agree: false, note: 'Too slow' });
+    expect((await hq(OWNER, 'turn')).check.find((x) => x.type === 'plan').disagreed).toBe(true);
+    expect((await hq(MANAGER, 'turn')).check.filter((x) => x.docId === one.id)).toEqual([]);
+    expect((await hq(OWNER, 'plan.answer', { versionId: one.proposed.id, agree: true })).current.no).toBe(1);
+    // A change says what changed, on top of the current version, and only one waits at a time.
+    await fails(hq(BUILDER, 'doc.save', { goalId: g.id, kind: 'plan', body: 'Second way', change: 'Faster' }), /version_conflict/);
+    const base = (await hq(BUILDER, 'doc', { id: one.id })).current.id;
+    await fails(hq(BUILDER, 'doc.save', { id: one.id, body: 'Second way', baseId: base }), /invalid_change/);
+    await hq(BUILDER, 'doc.save', { id: one.id, body: 'Second way', baseId: base, change: 'Faster' });
+    await fails(hq(LEAD, 'doc.save', { id: one.id, body: 'Third', baseId: base, change: 'Mine' }), /proposal_waiting/);
+    const doc = await hq(OWNER, 'doc', { id: one.id });
+    expect([doc.current.body, doc.proposed.body, doc.all.length]).toEqual(['First way', 'Second way', 2]);
+  });
+  it('keeps documents current at once with their older versions', async () => {
+    const d = await hq(BUILDER, 'doc.save', { productId: posts, title: 'Notes on sizes', type: 'notes', body: 'Square' });
+    const e = await hq(LEAD, 'doc.save', { id: d.id, body: 'Square and tall', baseId: d.current.id, change: 'Added tall' });
+    expect([e.current.no, e.versions, e.current.by.id]).toEqual([2, 2, LEAD]);
+    expect((await hq(READER, 'version', { id: d.current.id })).body).toBe('Square');
+  });
+  it('lets Now be drafted by others and approved by its person', async () => {
+    const g = (await hq(OWNER, 'goals')).find((x) => x.title === 'Monthly plan');
+    const n = await hq(LEAD, 'now.save', { goalId: g.id, body: 'Half the screens work' });
+    expect([n.body, n.draft]).toEqual(['', 'Half the screens work']);
+    expect((await hq(BUILDER, 'turn')).do.some((x) => x.type === 'now' && x.goalId === g.id)).toBe(true);
+    expect((await hq(BUILDER, 'now.answer', { goalId: g.id })).body).toBe('Half the screens work');
+    await hq(MANAGER, 'decision.save', { goalId: g.id, body: 'Only Instagram first' });
+    expect((await hq(BUILDER, 'goal', { id: g.id })).now.old).toBe(true);
+  });
+});
+
+describe('talking', () => {
+  let talk; let plan; let g;
+  it('sends one message with several comments on chosen lines and one notice each', async () => {
+    g = await building('Post maker');
+    plan = g.plan;
+    talk = await hq(MANAGER, 'discussion.start', { goalId: g.id, title: 'About the plan', body: `Two things ${person(LEAD, 'lead')}`, needsReply: [BUILDER], clientKey: 'send-0001',
+      comments: [{ versionId: plan.current.id, from: 2, to: 2, body: 'Who writes it?' }, { versionId: plan.current.id, from: 4, to: 5, body: 'Try on a phone' }] });
+    expect((await hq(MANAGER, 'discussion.start', { goalId: g.id, title: 'About the plan', body: 'again', clientKey: 'send-0001' })).id).toBe(talk.id);
+    const d = await hq(BUILDER, 'discussion', { id: talk.id });
+    expect(d.list[0].comments.map((c) => [c.quote, c.versionNo, c.changed])).toEqual([['Write it', 1, false], ['# Tests\nTry it', 1, false]]);
+    expect(d.waitingOn.map((p) => p.id)).toEqual([BUILDER]);
+    expect((await notices(BUILDER)).filter((n) => n.kind === 'reply')).toHaveLength(1);
+    expect((await notices(LEAD)).filter((n) => n.kind === 'mention')).toHaveLength(1);
+    expect((await hq(LEAD, 'doc', { id: plan.id })).marks).toHaveLength(2);
+  });
+  it('stays someone\'s turn until they answer or press Seen', async () => {
+    const mine = (await hq(LEAD, 'turn')).reply.find((x) => x.discussionId === talk.id);
+    await hq(LEAD, 'read', { discussionId: talk.id });
+    expect((await hq(LEAD, 'turn')).reply.some((x) => x.id === mine.id)).toBe(true);
+    await fails(hq(BUILDER, 'seen', { id: mine.id }), /mention_not_found/);
+    await hq(LEAD, 'seen', { id: mine.id });
+    expect((await hq(LEAD, 'turn')).reply.some((x) => x.id === mine.id)).toBe(false);
+    const d = await hq(BUILDER, 'discussion', { id: talk.id });
+    const [first] = d.list[0].comments;
+    await hq(BUILDER, 'message.post', { discussionId: talk.id, comments: [{ replyTo: first.id, body: 'The agent' }] });
+    expect((await hq(BUILDER, 'turn')).reply.some((x) => x.discussionId === talk.id)).toBe(false);
+    await fails(hq(BUILDER, 'message.post', { discussionId: talk.id, body: '  ' }), /invalid_body/);
+    await fails(hq(BUILDER, 'message.post', { discussionId: talk.id, comments: [{ versionId: plan.current.id, from: 90, to: 91, body: 'x' }] }), /invalid_lines/);
+  });
+  it('updates the plan from a comment and marks the quote as changed', async () => {
+    const [first] = (await hq(BUILDER, 'discussion', { id: talk.id })).list[0].comments;
+    const next = await hq(BUILDER, 'doc.save', { id: plan.id, baseId: plan.current.id, body: '# How\nThe agent writes it\n\n# Tests\nTry it', change: 'Named the writer', commentId: first.id });
+    expect(next.proposed.comment.discussionId).toBe(talk.id);
+    await hq(MANAGER, 'plan.answer', { versionId: next.proposed.id, agree: true });
+    await hq(LEAD, 'plan.answer', { versionId: next.proposed.id, agree: true });
+    const c = (await hq(BUILDER, 'discussion', { id: talk.id })).list[0].comments;
+    expect([c[0].appliedNo, c[0].settledAt !== null, c[1].changed]).toEqual([2, true, false]);
+    await hq(MANAGER, 'comment.settle', { id: c[1].id });
+    expect((await hq(MANAGER, 'discussion', { id: talk.id })).openComments).toBe(0);
+  });
+  it('ends in a decision: a lead decides, anyone else suggests', async () => {
+    const x = await hq(BUILDER, 'decision.save', { discussionId: talk.id, body: 'The agent writes first' });
+    expect(x.state).toBe('suggested');
+    expect((await hq(MANAGER, 'turn')).reply.some((r) => r.type === 'decide' && r.id === x.id)).toBe(true);
+    await fails(hq(READER, 'decision.answer', { id: x.id }), /permission_required/);
+    await fails(hq(BUILDER, 'decision.answer', { id: x.id }), /lead_required/);
+    await hq(MANAGER, 'decision.answer', { id: x.id });
+    expect((await hq(READER, 'decisions', { goalId: g.id }))[0]).toMatchObject({ state: 'decided', by: { id: MANAGER } });
+    expect((await hq(READER, 'discussion', { id: talk.id })).decision.id).toBe(x.id);
+  });
+  it('edits only one\'s own message', async () => {
+    const m = await hq(LEAD, 'message.post', { discussionId: talk.id, body: 'Tpyo' });
+    await fails(hq(BUILDER, 'message.edit', { id: m.id, body: 'Not mine' }), /not_your_message/);
+    expect((await hq(LEAD, 'message.edit', { id: m.id, body: 'Typo' })).editedAt).not.toBeNull();
+  });
+  it('refuses keys and passwords in any text', async () => {
+    for (const secret of ['sk-ant-api03-abcdefghijklmnopqrstuvwxyz', 'password: aB3dE5fG7hJ9kL2mN', `AKIA${'ABCD1234EFGH5678'}`]) {
+      await fails(hq(LEAD, 'message.post', { discussionId: talk.id, body: `use ${secret}` }), /looks_like_secret/);
+      await fails(hq(LEAD, 'doc.save', { productId: posts, title: 'Keys', body: secret }), /looks_like_secret/);
+    }
+    await hq(LEAD, 'message.post', { discussionId: talk.id, body: 'The password: page needs a clearer label, and the token = one per person' });
+  });
+  it('turns an idea into a goal that carries its discussion, or closes it with a no', async () => {
+    const idea = await hq(BUILDER, 'discussion.start', { productId: marketing, kind: 'idea', title: 'Stories', body: 'We could make stories' });
+    expect((await hq(MANAGER, 'turn')).reply.some((r) => r.discussionId === idea.id && r.needsReply)).toBe(true);
+    const goal = await hq(MANAGER, 'goal.save', { title: 'Stories', want: 'Stories in one press', productId: posts, discussionId: idea.id });
+    expect((await hq(BUILDER, 'discussions', { goalId: goal.id }))[0].id).toBe(idea.id);
+    const loose = await hq(BUILDER, 'discussion.start', { kind: 'idea', title: 'Somewhere', body: 'No product yet' });
+    expect((await hq(MANAGER, 'turn')).reply.some((r) => r.type === 'place' && r.id === loose.id)).toBe(true);
+    await fails(hq(LEAD, 'discussion.save', { id: loose.id, closed: true }), /lead_required/);
+    expect((await hq(MANAGER, 'discussion.save', { id: loose.id, closed: true, note: 'Not now' })).closedNote).toBe('Not now');
+  });
+});
+
+describe('relationships', () => {
+  it('fills Mentioned in by itself with the words around the link', async () => {
+    const g = (await hq(OWNER, 'goals')).find((x) => x.title === 'Post maker');
+    await hq(LEAD, 'discussion.start', { productId: platform, title: 'Storage', body: `We need space before [Post maker](hq:goal/${g.id}) starts` });
+    const r = await hq(READER, 'relations', { goalId: g.id });
+    expect(r.mentioned[0]).toMatchObject({ title: 'Storage', snippet: 'We need space before Post maker starts' });
+    expect((await hq(READER, 'live', { items: [{ kind: 'goal', id: g.id }] }))[g.id].step).toBe('building');
+  });
+  it('tells who waits when a goal is postponed or goes live, and refuses circles', async () => {
+    const a = await building('Waiting goal'); const b = await building('Blocking goal', { ownerId: LEAD });
+    await hq(BUILDER, 'wait.add', { goalId: a.id, onGoalId: b.id, why: 'Needs its screen' });
+    await fails(hq(BUILDER, 'wait.add', { goalId: b.id, onGoalId: a.id }), /waits_in_a_circle/);
+    await fails(hq(BUILDER, 'wait.add', { goalId: a.id, onGoalId: b.id }), /already_waiting/);
+    expect((await hq(LEAD, 'goal', { id: b.id })).holding[0].title).toBe('Waiting goal');
+    await fails(hq(LEAD, 'goal.health', { id: b.id, health: 'paused' }), /step_needs_reason/);
+    await hq(LEAD, 'goal.health', { id: b.id, health: 'paused', note: 'After the summer' });
+    expect((await notices(BUILDER)).at(-1)).toMatchObject({ kind: 'postponed', push: true, data: { title: 'Blocking goal' } });
+    const out = await hq(BUILDER, 'wait.add', { goalId: a.id, outside: 'The bank', contactId: MANAGER });
+    expect(out.contact.id).toBe(MANAGER);
+    const dash = await hq(OWNER, 'dashboard');
+    expect(dash.blockers.map((x) => x.title ?? x.outside)).toEqual(expect.arrayContaining(['Blocking goal', 'The bank']));
+    expect(dash.waiting).toBe(1);
+  });
+});
+
+describe('checking', () => {
+  it('sends lines to the right people, never to the builder, and only failures come back', async () => {
+    let g = await building('Checked goal');
+    await hq(MANAGER, 'line.save', { goalId: g.id, title: 'It is safe', need: 'technical' });
+    await hq(MANAGER, 'line.save', { goalId: g.id, title: 'The price is right', need: 'owner' });
+    await fails(hq(MANAGER, 'line.save', { goalId: g.id, title: 'Self', checkerId: BUILDER }), /checker_built_it/);
+    await fails(hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'javascript:alert(1)', how: 'Open it' }), /invalid_testUrl/);
+    g = await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/x', how: 'Open it and press Make' });
+    expect([g.step, g.lines.map((l) => l.checker.id)]).toEqual(['on_test', [MANAGER, LEAD, OWNER]]);
+    expect((await hq(LEAD, 'turn')).check.find((x) => x.goalId === g.id).lines.map((l) => l.title)).toEqual(['It is safe']);
+    await fails(hq(BUILDER, 'line.result', { id: g.lines[0].id, result: 'works' }), /checker_built_it/);
+    await fails(hq(LEAD, 'line.result', { id: g.lines[2].id, result: 'works' }), /not_your_check/);
+    await fails(hq(MANAGER, 'line.result', { id: g.lines[0].id, result: 'fails' }), /result_needs_note/);
+    await hq(MANAGER, 'line.result', { id: g.lines[0].id, result: 'fails', note: 'No picture' });
+    await hq(LEAD, 'line.result', { id: g.lines[1].id, result: 'works' });
+    await hq(OWNER, 'line.result', { id: g.lines[2].id, result: 'works' });
+    await fails(hq(LEAD, 'goal.step', { id: g.id, step: 'live' }), /goal_needs_checks/);
+    expect((await hq(BUILDER, 'turn')).do.find((x) => x.type === 'returned')).toMatchObject({ title: 'A post goes out', note: 'No picture' });
+    g = await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/x', how: 'Picture added' });
+    expect(g.lines.map((l) => l.result)).toEqual([null, 'works', 'works']);
+    await hq(MANAGER, 'line.result', { id: g.lines[0].id, result: 'works' });
+    expect((await hq(LEAD, 'turn')).check.some((x) => x.type === 'live' && x.goalId === g.id)).toBe(true);
+    await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'live' }), /lead_required/);
+    g = await hq(LEAD, 'goal.step', { id: g.id, step: 'live' });
+    expect([g.step, g.health]).toEqual(['live', 'done']);
+    expect((await hq(OWNER, 'dashboard')).liveWeek).toContain(g.id);
+    await fails(hq(LEAD, 'goal.step', { id: g.id, step: 'building' }), /step_needs_reason/);
+  });
+  it('passes a line to someone else when its usual checker built the goal', async () => {
+    const g = await building('Built by the lead', { ownerId: LEAD });
+    const h = await hq(MANAGER, 'line.save', { goalId: g.id, title: 'It is safe too', need: 'technical' });
+    expect(h.lines[1].checker.id).toBe(MANAGER);
+  });
+});
+
+describe('through Claude', () => {
+  let token;
+  it('works for anyone who sees products, under their own role', async () => {
+    token = (await as(BUILDER, `SELECT hq_dev_token_create('Mac', 30) AS r`))[0].r.token;
+    const reader = (await as(READER, `SELECT hq_dev_token_create('Mac', 30) AS r`))[0].r.token;
+    expect((await claude(reader, 'products')).length).toBeGreaterThan(20);
+    await fails(claude(reader, 'discussion.start', { title: 'Hi there', body: 'x', productId: posts }), /permission_required/);
+    await fails(claude(token, 'product.save', { id: marketing, managerId: BUILDER }), /lead_required|permission_required/);
+    const t = await claude(token, 'discussion.start', { productId: posts, title: 'From Claude', body: 'Hello' });
+    expect((await hq(OWNER, 'discussion', { id: t.id })).list[0]).toMatchObject({ via: 'connector', by: { id: BUILDER } });
+    await fails(claude('hqd_' + '0'.repeat(64), 'products'), /invalid_token/);
+    await fails(as(READER, `SELECT public.hq_products_connector('x', 'products', '{}')`), /permission denied/);
+  });
+  it('keeps Now written by Claude as a draft', async () => {
+    const g = await building('Drafted');
+    expect((await claude(token, 'now.save', { goalId: g.id, body: 'Written by Claude' })).draft).toBe('Written by Claude');
+    expect((await claude(token, 'now.save', { goalId: g.id, body: 'Agreed words', draft: false })).body).toBe('Agreed words');
+  });
+  it('accepts an independent review only where no other person can check', async () => {
+    const g = await building('Reviewed');
+    const r = await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test/y', how: 'Open it' });
+    await fails(claude(token, 'line.result', { id: r.lines[0].id, result: 'works', independentReview: true, note: 'x'.repeat(60) }), /checker_exists/);
+  });
+});
+
+describe('files', () => {
+  it('uploads through a reserved path, held for its writer until a document uses it', async () => {
+    const { path } = await hq(LEAD, 'files.reserve', { name: 'Plan v1.md' });
+    await as(LEAD, `INSERT INTO storage.objects(bucket_id, name) VALUES ('hq-dev', $1)`, [path]);
+    const f = await hq(LEAD, 'files.register', { for: 'document', path, name: 'Plan v1.md', mime: 'text/markdown', size: 20 });
+    await fails(hq(BUILDER, 'doc.save', { productId: posts, title: 'Taken', fileId: f.id }), /file_not_found/);
+    const d = await hq(LEAD, 'doc.save', { productId: posts, title: 'Uploaded', fileId: f.id });
+    expect(d.current.file.name).toBe('Plan v1.md');
+    expect(await as(READER, `SELECT name FROM storage.objects WHERE name = $1`, [path])).toHaveLength(1);
+    expect(await as(OUTSIDER, `SELECT name FROM storage.objects WHERE name = $1`, [path])).toHaveLength(0);
+  });
+});
+
+describe('phone and email', () => {
+  const claim = async () => (await as(null, 'SELECT hq_notify_claim(200) AS r'))[0].r;
+  const day = (user, extra = `, quiet_from = '00:00', quiet_to = '00:00', morning_day = control_private.hq_today()`) => db.exec(`INSERT INTO hq_notice_prefs(user_id) VALUES ('${user}') ON CONFLICT DO NOTHING;
+    UPDATE hq_notice_prefs SET language = 'ar' ${extra} WHERE user_id = '${user}'`);
+  it('sends each notice once: to the phone, or by email when there is no phone', async () => {
+    await db.exec('UPDATE hq_notices SET seen_at = now()');
+    for (const u of [OWNER, MANAGER, LEAD, BUILDER, READER]) await day(u);
+    await fails(hq(LEAD, 'device.save', { endpoint: 'https://evil.example.test/push/123456', p256dh: 'p'.repeat(80), auth: 'a'.repeat(20) }), /invalid_endpoint/);
+    await hq(LEAD, 'device.save', { endpoint: 'https://web.push.apple.com/abcdef0123456789', p256dh: 'p'.repeat(80), auth: 'a'.repeat(20), label: 'iPhone' });
+    const t = await hq(BUILDER, 'discussion.start', { productId: posts, title: 'Tell them', body: `${person(LEAD, 'lead')} ${person(MANAGER, 'manager')} look` });
+    const sent = await claim();
+    expect(sent.map((n) => [n.channel, n.kind]).sort()).toEqual([['email', 'mention'], ['push', 'mention']]);
+    expect(await claim()).toEqual([]);
+    const mail = sent.find((n) => n.channel === 'email'); const push = sent.find((n) => n.channel === 'push');
+    expect(push.badge).toBeGreaterThan(0);
+    await as(null, 'SELECT hq_notify_done($1, $2, true)', [push.id, 'push']);
+    await as(null, 'SELECT hq_notify_done($1, $2, true)', [mail.id, 'email']);
+    expect(await claim()).toEqual([]);
+    // Unopened for a day: the phone notice goes by email.
+    await db.query(`UPDATE hq_notices SET pushed_at = now() - interval '25 hours' WHERE id = $1`, [push.id]);
+    expect((await claim()).map((n) => [n.id, n.channel])).toEqual([[push.id, 'email']]);
+    // The answer by email is a message by its person; another address or a second delivery adds nothing.
+    await fails(as(null, `SELECT hq_notify_email_reply($1, 'other@example.test', 'Hi', 'k1')`, [mail.replyToken]), /invalid_token/);
+    await as(null, `SELECT hq_notify_email_reply($1, 'Manager@example.test', 'Looks right', 'k1')`, [mail.replyToken]);
+    await as(null, `SELECT hq_notify_email_reply($1, 'manager@example.test', 'Looks right', 'k1')`, [mail.replyToken]);
+    const d = await hq(OWNER, 'discussion', { id: t.id });
+    expect(d.list.map((m) => [m.by.id, m.via])).toEqual([[BUILDER, 'app'], [MANAGER, 'email']]);
+  });
+  it('holds notices in quiet hours and covers them in one morning summary', async () => {
+    await db.exec(`UPDATE hq_notices SET seen_at = now()`);
+    await day(LEAD, `, quiet_from = ((now() AT TIME ZONE 'Asia/Riyadh') - interval '1 hour')::time, quiet_to = ((now() AT TIME ZONE 'Asia/Riyadh') + interval '1 hour')::time`);
+    await hq(BUILDER, 'discussion.start', { productId: posts, title: 'At night', body: `${person(LEAD, 'lead')} later` });
+    expect(await claim()).toEqual([]);
+    await day(LEAD, `, quiet_from = '00:00', quiet_to = '00:00', morning_day = NULL, morning_at = ((now() AT TIME ZONE 'Asia/Riyadh')::time - interval '1 minute')::time`);
+    const sent = await claim();
+    expect(sent.map((n) => n.kind)).toEqual(['summary']);
+    expect(sent[0].data.reply).toBeGreaterThan(0);
+  });
+  it('reminds a checker once after two days', async () => {
+    const g = (await hq(OWNER, 'goals')).find((x) => x.title === 'Reviewed');
+    await db.exec(`UPDATE hq_notices SET seen_at = now(); UPDATE hq_dev_goal_checks SET sent_at = now() - interval '3 days' WHERE goal_id = '${g.id}'`);
+    expect((await claim()).map((n) => [n.kind, n.data.again])).toEqual([['check', true]]);
+    await db.exec(`UPDATE hq_notices SET seen_at = now()`);
+    expect(await claim()).toEqual([]);
+  });
+});

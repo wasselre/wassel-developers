@@ -2,15 +2,17 @@
 import type { ReactNode } from 'react';
 import type { WebsiteRequestFilter } from '../../data/hq';
 
-export type DevTab = 'board' | 'map' | 'list' | 'sources' | 'screens' | 'tickets' | 'connect';
-export const DEV_TABS: DevTab[] = ['board', 'map', 'list', 'sources', 'screens', 'tickets', 'connect'];
-
-export type GoalsTab = 'all' | 'mine' | 'week' | 'asks' | 'finished';
-export const GOALS_TABS: GoalsTab[] = ['all', 'mine', 'week', 'asks', 'finished'];
+export type DevTab = 'board' | 'map' | 'list' | 'sources' | 'screens' | 'connect';
+export const DEV_TABS: DevTab[] = ['board', 'map', 'list', 'sources', 'screens', 'connect'];
 
 export type HqRoute =
-  | { name: 'goals'; tab?: GoalsTab }
-  | { name: 'goal'; id: string }
+  | { name: 'turn' }
+  | { name: 'products' }
+  | { name: 'product'; id: string; tab?: string }
+  | { name: 'dashboard' }
+  | { name: 'goal'; id: string; tab?: string; line?: string }
+  | { name: 'discussion'; id: string; message?: string }
+  | { name: 'doc'; id: string; version?: string; section?: string }
   | { name: 'dev'; ws?: string; tab?: DevTab }
   | { name: 'devProcess'; id: string }
   | { name: 'devFlow'; id: string; station?: string }
@@ -41,15 +43,22 @@ export function parseRoute(hash: string): HqRoute {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const parts = path!.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   if (parts[0] === 'dev') {
+    // Development tickets became goals.
+    if (parts[2] === 'tickets') return { name: 'products' };
     const tab = DEV_TABS.find((value) => value === parts[2]);
     const ws = parts[1] && /^[a-z][a-z0-9_]{0,39}$/.test(parts[1]) ? parts[1] : undefined;
     return { name: 'dev', ws, tab };
   }
-  if (parts[0] === 'goals') {
-    const tab = GOALS_TABS.find((value) => value === parts[1]);
-    return tab && tab !== 'all' ? { name: 'goals', tab } : { name: 'goals' };
-  }
-  if (parts[0] === 'goal' && parts[1]) return { name: 'goal', id: parts[1] };
+  const at = new URLSearchParams(query);
+  // The development goals page became products (docs/hq/products.md); its old links still open something useful.
+  if (parts[0] === 'goals') return parts[1] === 'mine' ? { name: 'turn' } : { name: 'products' };
+  if (parts[0] === 'turn') return { name: 'turn' };
+  if (parts[0] === 'products') return { name: 'products' };
+  if (parts[0] === 'dashboard') return { name: 'dashboard' };
+  if (parts[0] === 'product' && parts[1]) return { name: 'product', id: parts[1], tab: at.get('tab') ?? undefined };
+  if (parts[0] === 'goal' && parts[1]) return { name: 'goal', id: parts[1], tab: at.get('tab') ?? undefined, line: at.get('line') ?? undefined };
+  if (parts[0] === 'discussion' && parts[1]) return { name: 'discussion', id: parts[1], message: at.get('m') ?? undefined };
+  if (parts[0] === 'doc' && parts[1]) return { name: 'doc', id: parts[1], version: at.get('v') ?? undefined, section: at.get('section') ?? undefined };
   if (parts[0] === 'dev-overview') return { name: 'devOverview' };
   if (parts[0] === 'dev-process' && parts[1]) return { name: 'devProcess', id: parts[1] };
   if (parts[0] === 'dev-flow' && parts[1]) {
@@ -92,10 +101,17 @@ export function parseRoute(hash: string): HqRoute {
   return { name: 'clients' };
 }
 
+function asked(values: Record<string, string | undefined>): string {
+  const query = new URLSearchParams(Object.entries(values).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
+  return query ? `?${query}` : '';
+}
+
 export function routeHref(route: HqRoute): string {
   if (route.name === 'dev') return `#/dev${route.ws ? `/${route.ws}${route.tab && route.tab !== 'board' ? `/${route.tab}` : ''}` : ''}`;
-  if (route.name === 'goals') return `#/goals${route.tab && route.tab !== 'all' ? `/${route.tab}` : ''}`;
-  if (route.name === 'goal') return `#/goal/${encodeURIComponent(route.id)}`;
+  if (route.name === 'product') return `#/product/${encodeURIComponent(route.id)}${asked({ tab: route.tab })}`;
+  if (route.name === 'goal') return `#/goal/${encodeURIComponent(route.id)}${asked({ tab: route.tab, line: route.line })}`;
+  if (route.name === 'discussion') return `#/discussion/${encodeURIComponent(route.id)}${asked({ m: route.message })}`;
+  if (route.name === 'doc') return `#/doc/${encodeURIComponent(route.id)}${asked({ v: route.version, section: route.section })}`;
   if (route.name === 'devOverview') return '#/dev-overview';
   if (route.name === 'devProcess') return `#/dev-process/${encodeURIComponent(route.id)}`;
   if (route.name === 'devFlow') return `#/dev-flow/${encodeURIComponent(route.id)}${route.station ? `?station=${encodeURIComponent(route.station)}` : ''}`;

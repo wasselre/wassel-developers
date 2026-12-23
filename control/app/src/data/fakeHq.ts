@@ -58,6 +58,13 @@ const PERMISSIONS: HqPermission[] = [
   { key: 'hq.applications.view', labelEn: 'See job applications', labelAr: 'عرض طلبات التوظيف' },
   { key: 'hq.audit.view', labelEn: 'See the change log', labelAr: 'عرض سجل التغييرات' },
   { key: 'hq.clients.view', labelEn: 'See clients', labelAr: 'عرض العملاء' },
+  { key: 'hq.products.view', labelEn: 'See products, goals, plans and discussions', labelAr: 'عرض المنتجات والأهداف والخطط والنقاشات' },
+  { key: 'hq.products.discuss', labelEn: 'Write in discussions and save decisions', labelAr: 'الكتابة في النقاشات وحفظ القرارات' },
+  { key: 'hq.products.plan', labelEn: 'Create goals and write plans', labelAr: 'إنشاء الأهداف وكتابة الخطط' },
+  { key: 'hq.products.build', labelEn: 'Move goals through building and send them for checking', labelAr: 'العمل على الأهداف وإرسالها للفحص' },
+  { key: 'hq.products.check', labelEn: 'Check goals before they go live', labelAr: 'فحص الأهداف قبل وصولها للعملاء' },
+  { key: 'hq.products.dashboard', labelEn: 'See the development dashboard', labelAr: 'عرض لوحة التطوير' },
+  { key: 'hq.products.manage', labelEn: 'Add products, choose who leads them, and delete goals', labelAr: 'إضافة المنتجات واختيار المسؤولين عنها وحذف الأهداف' },
   { key: 'hq.dev.use', labelEn: 'Use the development space', labelAr: 'استخدام مساحة التطوير' },
   { key: 'hq.jobs.manage', labelEn: 'Edit job posts', labelAr: 'تعديل إعلانات الوظائف' },
   { key: 'hq.jobs.view', labelEn: 'See job posts', labelAr: 'عرض إعلانات الوظائف' },
@@ -127,7 +134,7 @@ const WEBSITE_REQUESTS: HqWebsiteRequest[] = [
 ];
 
 export function createFakeHqSource(options: { keys?: string[]; failWith?: { code: string; message: string } } = {}): HqSource {
-  const keys = options.keys ?? ['hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.goals.manage', 'hq.users.manage', 'fleet.view', 'hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage', 'hq.sales.visits', 'hq.sales.visits.all'];
+  const keys = options.keys ?? ['hq.products.view', 'hq.products.discuss', 'hq.products.plan', 'hq.products.build', 'hq.products.check', 'hq.products.dashboard', 'hq.products.manage', 'hq.clients.view', 'hq.switches.manage', 'hq.prices.view', 'hq.prices.manage', 'hq.wallet.view', 'hq.tickets.view', 'hq.tickets.manage', 'hq.requests.view', 'hq.requests.manage', 'hq.audit.view', 'hq.jobs.view', 'hq.jobs.manage', 'hq.applications.view', 'hq.applications.manage', 'hq.dev.use', 'hq.goals.manage', 'hq.users.manage', 'fleet.view', 'hq.sales.view', 'hq.sales.manage', 'hq.sales.brokers.view', 'hq.sales.brokers.manage', 'hq.sales.visits', 'hq.sales.visits.all'];
   const prices: { item: string; period: Period; amountSar: number | null; from: string }[] = [];
   const users: HqUser[] = [
     { id: OPERATOR, email: 'owner@example.test', active: true, addedAt: '2026-11-13T05:00:00Z', lastSignInAt: new Date().toISOString(), keys: [...keys].sort() },
@@ -485,7 +492,7 @@ export function createFakeHqSource(options: { keys?: string[]; failWith?: { code
     async rpc(name, args = {}) {
       if (options.failWith) return { data: null, error: options.failWith };
       // The development space and sales run the real control chain on the in-page PGlite (devFake.ts).
-      if (name.startsWith('hq_dev') || name.startsWith('hq_sales_')) return (await devSpace()).rpc(name, args);
+      if (name === 'hq_products' || name.startsWith('hq_dev') || name.startsWith('hq_sales_')) return (await devSpace()).rpc(name, args);
       const handler = handlers[name];
       return handler ? handler(args) : { data: null, error: { code: 'P0001', message: 'unknown_request' } };
     },

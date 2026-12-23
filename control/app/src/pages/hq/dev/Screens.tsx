@@ -210,7 +210,7 @@ function Decision({ source, screen, navigate, onSaved }: { source: HqSource; scr
         <button type="button" className={outlineButton} disabled={busy} onClick={() => void save()}><Busy busy={busy}>{null}</Busy>{T('حفظ القرار', 'Save the decision')}</button>
         {choice === 'remove' && (
           <HqLink className={quietButton} navigate={navigate} to={{ name: 'devTicket', id: 'new', ws: screen.workspace, targets: `screen:${screen.key}` }}>
-            {screen.openTickets > 0 ? T('تذكرة إزالة أخرى', 'Another removal ticket') : T('فتح تذكرة إزالة', 'Open a removal ticket')}
+            {screen.openTickets > 0 ? T('هدف إزالة آخر', 'Another removal goal') : T('إنشاء هدف لإزالتها', 'Create a goal to remove it')}
           </HqLink>
         )}
       </div>

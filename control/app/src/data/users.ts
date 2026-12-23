@@ -33,7 +33,8 @@ export const saveMyAccount = (s: HqSource, name: string, phone: string) =>
   call<{ name: string | null; phone: string | null }>(s, 'hq_my_account_save', { p_name: name, p_phone: phone });
 
 /** The groups the permissions are shown in, by their key's start. */
-export function permissionGroup(key: string): 'dev' | 'clients' | 'jobs' | 'money' | 'fleet' | 'other' {
+export function permissionGroup(key: string): 'products' | 'dev' | 'clients' | 'jobs' | 'money' | 'fleet' | 'other' {
+  if (key.startsWith('hq.products.')) return 'products';
   if (key.startsWith('hq.dev')) return 'dev';
   if (/^hq\.(clients|switches|tickets|requests)\./.test(key)) return 'clients';
   if (/^hq\.(jobs|applications)\./.test(key)) return 'jobs';

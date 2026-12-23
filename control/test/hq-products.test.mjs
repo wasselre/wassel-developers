@@ -415,9 +415,12 @@ describe('emails from before', () => {
     expect((await bring(list('builder@example.test'))).given).toBe(1);
     expect((await hq(OWNER, 'discussion', { id: t.id })).list[1].by.id).toBe(BUILDER);
   });
-  it('refuses keys, and anyone but the service', async () => {
+  it('refuses keys, a thread without a product, and anyone but the service', async () => {
     const l = list(); l[0].messages = [{ ...l[0].messages[0], key: 'email-key00003', body: 'use sk-ant-api03-abcdefghijklmnopqrstuvwxyz' }];
     await fails(bring(l), /looks_like_secret/);
+    // Without a product it would land in someone's turn.
+    await fails(bring([{ ...list()[0], productId: undefined }]), /productId/);
+    await fails(bring([{ ...list()[0], productId: MANAGER }]), /product_not_found/);
     await fails(as(OWNER, `SELECT public.hq_products_bring_emails('[]')`), /permission denied/);
     await fails(as(OWNER, 'SELECT public.hq_notify_secret()'), /permission denied/);
   });

@@ -2130,11 +2130,13 @@ DECLARE d jsonb; m jsonb; v_talk uuid; v_who uuid; v_talks integer := 0; v_new i
 BEGIN
   IF jsonb_typeof(p_list) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'invalid_arguments' USING ERRCODE = '22023'; END IF;
   FOR d IN SELECT x FROM jsonb_array_elements(p_list) x LOOP
+    -- Without a product it would become someone's to place.
+    IF NOT EXISTS (SELECT 1 FROM public.hq_products y WHERE y.id = control_private.hq_dev_uuid(d, 'productId', true)) THEN RAISE EXCEPTION 'product_not_found' USING ERRCODE = 'P0002'; END IF;
     v_talk := NULL;
     SELECT y.discussion_id INTO v_talk FROM public.hq_product_messages y WHERE y.brought_at IS NOT NULL AND y.client_key IN (SELECT z ->> 'key' FROM jsonb_array_elements(d -> 'messages') z) LIMIT 1;
     IF v_talk IS NULL THEN
       INSERT INTO public.hq_product_discussions(product_id, title, via, created_at, last_at)
-      VALUES (nullif(d ->> 'productId', '')::uuid, control_private.hq_pr_clean(d ->> 'title'), 'email', (SELECT min((z ->> 'at')::timestamptz) FROM jsonb_array_elements(d -> 'messages') z),
+      VALUES ((d ->> 'productId')::uuid, control_private.hq_pr_clean(d ->> 'title'), 'email', (SELECT min((z ->> 'at')::timestamptz) FROM jsonb_array_elements(d -> 'messages') z),
         (SELECT max((z ->> 'at')::timestamptz) FROM jsonb_array_elements(d -> 'messages') z)) RETURNING id INTO v_talk;
       v_talks := v_talks + 1;
     END IF;

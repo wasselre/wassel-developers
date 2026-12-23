@@ -196,7 +196,7 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
   );
 
   const phoneLogo = (
-    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex min-h-11 items-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex min-h-11 min-w-11 items-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
       <img src="/hq/logo.svg" alt="" className="h-9 w-auto" />
     </a>
   );

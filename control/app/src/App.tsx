@@ -243,8 +243,7 @@ function SignInPage({ onPassword, onSendCode, onVerifyCode, connectionFailed }: 
         </div>
         <div className="standard-account__content">
           <header className="standard-account__heading">
-            <img src="/brand/wassel-logo-earth.svg" alt={language === 'ar' ? 'وصل' : 'Wassel'} className="brand-logo" />
-            <p>{t('hqTagline')}</p>
+            <img src="/hq/logo.svg" alt={language === 'ar' ? 'مقر وصل' : 'Wassel HQ'} className="h-20 w-auto" />
             <h1>{t('signInTitle')}</h1>
           </header>
           <div className="standard-account__card">

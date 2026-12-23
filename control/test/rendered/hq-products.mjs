@@ -209,10 +209,12 @@ async function sweep(size, language) {
         // The shared step bar keeps its own small size on every page of the product.
         small: [...main.querySelectorAll('*')].filter((el) => words(el) && seen(el) && !el.closest('.standard-stage-bar') && parseFloat(getComputedStyle(el).fontSize) < 14).slice(0, 4).map((el) => `${getComputedStyle(el).fontSize} "${el.textContent.trim().slice(0, 40)}"`),
         short: [...main.querySelectorAll('button, [role="tab"], a[href^="#/"]')].filter((el) => seen(el) && !el.closest('p, li p, .pr-text, nav[aria-label]') && el.getBoundingClientRect().height < min - 0.5).slice(0, 4).map((el) => `${Math.round(el.getBoundingClientRect().height)}px "${(el.getAttribute('aria-label') ?? el.textContent).trim().slice(0, 40)}"`),
+        logo: [...document.querySelectorAll('img[src="/hq/logo.svg"]')].some((img) => seen(img) && img.naturalWidth > 0),
         underlined: [...main.querySelectorAll('a')].filter((el) => seen(el) && getComputedStyle(el).textDecorationLine.includes('underline')).length,
       };
     }, phone ? 44 : 40);
     if (!found.heading) fail(label, 'no page heading');
+    if (!found.logo) fail(label, 'the HQ logo does not show');
     if (found.wide > 1) fail(label, `scrolls sideways by ${found.wide}px`);
     for (const item of found.small) fail(label, `small text ${item}`);
     for (const item of found.short) fail(label, `low button ${item}`);

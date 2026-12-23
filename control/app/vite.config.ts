@@ -11,7 +11,7 @@ const appRoot = path.dirname(fileURLToPath(import.meta.url));
 // HQ's own icon, manifest and service worker sit beside the repository's shared public files, which every company's app
 // also ships; these never go into a company's app.
 const hqFiles = path.resolve(appRoot, 'public');
-const types: Record<string, string> = { '.png': 'image/png', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json' };
+const types: Record<string, string> = { '.png': 'image/png', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json' };
 function hqPublic(): Plugin {
   let outDir = '';
   return {

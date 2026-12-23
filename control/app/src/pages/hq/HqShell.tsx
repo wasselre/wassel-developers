@@ -185,21 +185,19 @@ export default function HqShell({ hqSource, fleetSource, fakeMode, onSignOut, in
     </div>
   );
   const logo = (
-    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex flex-col items-start gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
-      <img src="/brand/wassel-logo-earth.svg" alt="" className="h-auto w-28" />
-      <span className="rounded-full bg-brand-sand px-2.5 py-0.5 text-xs font-bold leading-5 text-brand-earth">{t('hqTagline')}</span>
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+      <img src="/hq/logo.svg" alt="" className="h-14 w-auto" />
     </a>
   );
   const foldedLogo = (
     <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex size-11 items-center justify-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
-      <img src="/brand/wassel-symbol-earth.svg" alt="" className="size-8 object-contain" />
+      <img src="/hq/logo.svg" alt="" className="h-9 w-auto" />
     </a>
   );
 
   const phoneLogo = (
-    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex min-h-11 items-center gap-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
-      <img src="/brand/wassel-logo-earth.svg" alt="" className="h-8 w-auto" />
-      <span className="rounded-full bg-brand-sand px-2.5 py-0.5 text-sm font-bold leading-6 text-brand-earth">{t('hqTagline')}</span>
+    <a href={routeHref(home)} onClick={(event) => { event.preventDefault(); navigate(home); }} aria-label={t('hqName')} className="flex min-h-11 items-center rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-copper">
+      <img src="/hq/logo.svg" alt="" className="h-9 w-auto" />
     </a>
   );
 

@@ -3,7 +3,6 @@ import { useControlI18n, type Language } from './i18n';
 
 const en = {
   hqName: 'Wassel HQ',
-  hqTagline: 'Head office',
   navClients: 'Clients',
   navTickets: 'Tickets',
   navPrices: 'Prices',
@@ -499,7 +498,6 @@ export type HqKey = keyof typeof en;
 
 const ar: Record<HqKey, string> = {
   hqName: 'مقر وصل',
-  hqTagline: 'المقر الرئيسي',
   navClients: 'العملاء',
   navTickets: 'التذاكر',
   navPrices: 'الأسعار',

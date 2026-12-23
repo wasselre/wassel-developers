@@ -48,9 +48,9 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 .pr-steps th:first-child, .pr-steps td:first-child { text-align: start; }
 @media (min-width: 768px) { .pr-steps th, .pr-steps td { padding-inline: 10px; } }
 
-/* HQ's folded menu has more items than a short screen holds: it scrolls, and the logo and its arrow keep their height. */
+/* HQ's menu has more items than a short screen holds: it scrolls, and the logo keeps its height. */
 .standard-side-menu--folded { scrollbar-width: none; }
-.standard-side-menu--folded .standard-side-menu__logo, .standard-side-menu--folded .standard-side-menu__foot { flex-shrink: 0; }
+.standard-side-menu__logo, .standard-side-menu--folded .standard-side-menu__foot { flex-shrink: 0; }
 
 .pr-row__end { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .standard-overlay__body .pr-rows { margin-inline: 0; }

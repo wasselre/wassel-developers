@@ -77,8 +77,6 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 .pr-band__words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .pr-band__name { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.5; color: inherit; overflow-wrap: anywhere; }
 .pr-band__note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; line-height: 1.6; color: var(--color-brand-sand); }
-.pr-band__track { height: 4px; max-width: 240px; margin-top: 6px; border-radius: 4px; background: rgb(232 217 192 / 0.28); overflow: hidden; }
-.pr-band__track > span { display: block; height: 100%; border-radius: 4px; background: var(--color-brand-sand); }
 .pr-band__parts { display: flex; flex-wrap: wrap; gap: 1px; margin: 0; padding: 0; list-style: none; background: rgb(107 66 38 / 0.14); }
 .pr-band__parts > li { display: flex; flex: 1 1 calc(50% - 1px); min-width: 0; background: white; }
 .pr-part { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 10px; min-width: 0; min-height: 64px; padding: 8px 16px; color: var(--color-brand-shade); text-decoration: none; }

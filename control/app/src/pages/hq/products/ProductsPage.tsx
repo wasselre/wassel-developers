@@ -1,13 +1,13 @@
-// Products at a glance: each product and its parts, how many of its goals are live, and what is late. The rest is inside each one.
+// Products at a glance: each product, the parts it is made of, and what is late. The rest is inside each one.
 import { useState } from 'react';
 import { Building2, Calculator, Handshake, KeyRound, Layers, Megaphone, Package, type LucideIcon } from 'lucide-react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
-import { MANAGE, STEPS, type ProductRow } from '../../../data/products';
+import { MANAGE, type ProductRow } from '../../../data/products';
 import { PageState, useArea, useMay, useOne, useWords } from './parts';
 import { ProductForm } from './forms';
-import { goalsWords, lateGoalsWords, nameOf } from './words';
+import { lateGoalsWords, nameOf } from './words';
 import { EmptyState } from '@/components/ui/standard/States';
 import { HqLink } from '../routes';
 
@@ -45,9 +45,6 @@ function ProductBand({ product, parts }: { product: ProductRow; parts: ProductRo
   const { navigate } = useArea();
   const { t, language } = useWords();
   const Icon = iconOf(product.nameEn);
-  const all = [product, ...parts];
-  const total = all.reduce((sum, row) => sum + goalsOf(row), 0);
-  const live = all.reduce((sum, row) => sum + (row.steps.live ?? 0), 0);
   const name = nameOf(product, language);
   return (
     <section className={`pr-band ${parts.length ? '' : 'pr-band--whole'} ${product.archivedAt ? 'pr-band--away' : ''}`} aria-labelledby={`product-${product.id}`}>
@@ -55,11 +52,7 @@ function ProductBand({ product, parts }: { product: ProductRow; parts: ProductRo
         <span className="pr-band__icon" aria-hidden="true"><Icon size={22} /></span>
         <span className="pr-band__words">
           <h2 id={`product-${product.id}`} className="pr-band__name"><bdi>{name}</bdi></h2>
-          <span className="pr-band__note">
-            <span>{product.archivedAt ? t('مؤرشف', 'Put away') : goalsWords(total, language)}{!product.archivedAt && live > 0 && t(total === 1 ? ' · أُطلق' : ` · أُطلق منها ${live}`, ` · ${live} live`)}</span>
-            <Late count={product.late} />
-          </span>
-          {live > 0 && <span className="pr-band__track" aria-hidden="true"><span style={{ width: `${(live / total) * 100}%` }} /></span>}
+          {(product.archivedAt || product.late > 0) && <span className="pr-band__note">{product.archivedAt && t('مؤرشف', 'Put away')}<Late count={product.late} /></span>}
         </span>
       </HqLink>
       {parts.length > 0 && (
@@ -68,7 +61,7 @@ function ProductBand({ product, parts }: { product: ProductRow; parts: ProductRo
             <li key={part.id}>
               <HqLink to={{ name: 'product', id: part.id }} navigate={navigate} className={`pr-part ${part.archivedAt ? 'pr-part--away' : ''}`}>
                 <span className="pr-part__name"><bdi>{nameOf(part, language)}</bdi></span>
-                {part.late > 0 ? <Late count={part.late} /> : (part.archivedAt || goalsOf(part) > 0) && <span className="pr-part__note">{part.archivedAt ? t('مؤرشف', 'Put away') : goalsWords(goalsOf(part), language)}</span>}
+                {part.archivedAt && <span className="pr-part__note">{t('مؤرشف', 'Put away')}</span>}<Late count={part.late} />
               </HqLink>
             </li>
           ))}
@@ -84,7 +77,6 @@ function Late({ count }: { count: number }) {
 }
 
 const awayLast = (rows: ProductRow[]) => [...rows].sort((a, b) => Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)));
-const goalsOf = (row: ProductRow) => STEPS.reduce((sum, step) => sum + (row.steps[step] ?? 0), 0);
 /** How many parts stand side by side on a computer, so that the rows fill the band. */
 const across = (n: number) => (n === 2 || n === 4 ? 2 : Math.min(n, 3));
 const ICONS: [RegExp, LucideIcon][] = [[/market/i, Megaphone], [/sales/i, Handshake], [/property/i, KeyRound], [/project|inventory/i, Building2], [/platform/i, Layers], [/account|financ/i, Calculator]];

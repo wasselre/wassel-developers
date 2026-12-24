@@ -1,6 +1,6 @@
 // A plan's or a document's own page: only the text. Its versions, what changed between them, who agreed, and small marks
 // in the margin that open the discussion where a line is being talked about.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { RecordLayout } from '@/components/ui/standard/RecordLayout';
 import { Button } from '@/components/ui/standard/Button';
@@ -31,6 +31,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
   const [picked, setPicked] = useState<PickedLines | null>(null);
   const [open, setOpen] = useState<'edit' | 'disagree' | 'archive' | null>(null);
   const [agreeing, setAgreeing] = useState(false);
+  const text = useRef<HTMLDivElement>(null);
   if (state.kind !== 'ready') return <><PageTop title={t('الخطة', 'Plan')} phone={phone} /><PageState state={state} onRetry={reload} back={() => navigate({ name: 'products' })} /></>;
   const doc = state.data;
   const plan = doc.kind === 'plan';
@@ -55,7 +56,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
           </div>
         )}
         {version.state === 'current' && <CheckAgain doc={doc} onChanged={after} />}
-        <div><VersionLine version={version} /><FitsLine version={version} /></div>
+        <div><VersionLine version={version} /><FitsLine version={version} business={doc.business} /></div>
         {version.brief && <p className="m-0 whitespace-pre-line text-base font-bold leading-7" dir="auto">{version.brief}</p>}
         {version.change && <p className="m-0 rounded-xl bg-brand-cream px-3 py-2 text-base leading-7" dir="auto"><strong>{t('ما الذي تغيّر:', 'What changed:')}</strong> {version.change}</p>}
         {version.comment && <div><Button tone="quiet" onClick={() => navigate({ name: 'discussion', id: version.comment!.discussionId, message: version.comment!.messageId })}>{t('فتح التعليق الذي جاء منه', 'Open the comment it came from')}</Button></div>}
@@ -81,7 +82,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
         </Card>
       ) : null}
       <Card title={t('النسخ', 'Versions')}>
-        <VersionRows all={doc.all} chosen={version?.id} onChoose={(v) => { setChosen(v.id); setChanges(false); window.scrollTo({ top: 0 }); }} />
+        <VersionRows all={doc.all} chosen={version?.id} onChoose={(v) => { setChosen(v.id); setChanges(false); text.current?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }} />
       </Card>
       <Card title={t('الارتباطات', 'Relationships')}><RelationsList about={{ docId: doc.id }} /></Card>
     </>
@@ -98,7 +99,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
             ...(answering ? [{ key: 'edit', label: t('اقتراح تعديل', 'Propose a change'), onClick: () => setOpen('edit') }] : []),
             ...(!plan ? [{ key: 'away', label: doc.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('archive'), disabledReason: writes ? undefined : t('تحتاج صلاحية', 'You need permission') }] : []),
           ]} />
-        <RecordLayout main={main} side={side} />
+        <RecordLayout main={<div ref={text} tabIndex={-1} role="group" aria-label={t('النص المعروض', 'The text shown')} className="outline-none">{main}</div>} side={side} />
         {picked && <CommentWhere picked={picked} subject={subject} onClose={() => setPicked(null)} />}
         {open === 'edit' && <WithEdit doc={doc} subject={subject} onClose={() => setOpen(null)} onSaved={() => { setChosen(null); after(); }} />}
         {open === 'disagree' && version && <Disagree versionId={version.id} onClose={() => setOpen(null)} onSaved={after} />}

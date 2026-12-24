@@ -8,7 +8,7 @@ import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchBox } from '@/components/ui/standard/SearchBox';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { fileLink, pr, type Doc, type DocDetail, type Mark, type Plans, type PlanType, type StoredFile, type Version } from '../../../data/products';
+import { fileLink, plansOf, pr, type Doc, type DocDetail, type Mark, type PlanType, type StoredFile, type Version } from '../../../data/products';
 import { blocks, plain, type Section } from './markdown';
 import { DocForm, FormWindow, PlacePicker, StartForm, type Subject } from './forms';
 import { Card, InlineText, LiveLinks, PageState, useArea, useBusy, useFail, useOne, useWords, whenWords } from './parts';
@@ -195,24 +195,31 @@ export function CheckAgain({ doc, onChanged }: { doc: DocDetail; onChanged: () =
       <p className="m-0"><StatusChip tone="sand">{t('تحتاج مراجعة', 'Check again')}</StatusChip> {t(`اعتُمدت النسخة ${business.no} من خطة العمل بعد كتابة هذه الخطة. عدّلها، أو أكّد أنها ما زالت مناسبة.`, `Version ${business.no} of the business plan was agreed after this was written. Update this plan, or confirm it still fits.`)}</p>
       <div className="flex flex-wrap gap-2">
         <Button tone="secondary" onClick={() => navigate({ name: 'doc', id: business.docId, version: business.id })}>{t('فتح خطة العمل', 'Open the business plan')}</Button>
-        <Button tone="secondary" busy={busy === 'fits'} disabledReason={doc.canFit ? undefined : t('للمسؤول التقني', 'For the technical lead')} onClick={() => { void run('fits', async () => { await pr(source, 'plan.fits', { id: doc.id, businessVersionId: business.id }); onChanged(); }); }}>{t('ما زالت مناسبة', 'It still fits')}</Button>
+        <Button tone="secondary" busy={busy === 'fits'} disabledReason={doc.canFit ? undefined : t('هذا التأكيد للمسؤول التقني', 'Only the technical lead confirms this')} onClick={() => { void run('fits', async () => { await pr(source, 'plan.fits', { id: doc.id, businessVersionId: business.id }); onChanged(); }); }}>{t('ما زالت مناسبة', 'It still fits')}</Button>
       </div>
     </div>
   );
 }
 
 /** Which business plan version the technical plan answers. */
-export function FitsLine({ version }: { version: Version }) {
+export function FitsLine({ version, business }: { version: Version; business?: DocDetail['business'] }) {
   const { t, language } = useWords();
-  if (!version.fits) return null;
-  return <p className="m-0 text-sm leading-6 text-brand-earth">{version.fits.by
-    ? <>{t(`تناسب النسخة ${version.fits.no} من خطة العمل، أكّد ذلك`, `Fits version ${version.fits.no} of the business plan, confirmed by`)} <bdi>{version.fits.by.name}</bdi>{version.fits.at && ` · ${whenWords(version.fits.at, language)}`}</>
-    : t(`مكتوبة على النسخة ${version.fits.no} من خطة العمل`, `Written for version ${version.fits.no} of the business plan`)}</p>;
+  const { writtenFor, fits } = version;
+  // Agreeing to a waiting technical plan: say when the business plan moved on since it was written.
+  const late = version.state === 'proposed' && business && business.id !== (fits ?? writtenFor)?.id ? business : null;
+  if (!writtenFor && !fits && !late) return null;
+  return (
+    <div className="text-sm leading-6 text-brand-earth">
+      {writtenFor && <p className="m-0">{t(`مكتوبة على النسخة ${writtenFor.no} من خطة العمل`, `Written for version ${writtenFor.no} of the business plan`)}</p>}
+      {fits && <p className="m-0">{t(`تناسب النسخة ${fits.no} من خطة العمل، أكّد ذلك`, `Fits version ${fits.no} of the business plan, confirmed by`)} <bdi>{fits.by?.name}</bdi>{fits.at && ` · ${whenWords(fits.at, language)}`}</p>}
+      {late && <p className="m-0 mt-2 rounded-xl bg-brand-cream px-3 py-2 text-base leading-7 text-brand-dark">{t(`اعتُمدت النسخة ${late.no} من خطة العمل بعد كتابة هذه الخطة، فتأكد أنها ما زالت تناسبها.`, `Version ${late.no} of the business plan was agreed after this was written. Check that it still fits.`)}</p>}
+    </div>
+  );
 }
 
 /** The two plans on a goal's or product's page: what we imagine and why, then how we build it. */
-export function PlanCards({ plans, subject, canPlan, onChanged }: { plans: Plans; subject: Subject; canPlan: boolean; onChanged: () => void }) {
-  return <>{(['business', 'technical'] as const).map((type) => <PlanCard key={type} type={type} plan={plans[type]} business={plans.business} subject={subject} canPlan={canPlan} onChanged={onChanged} />)}</>;
+export function PlanCards({ plans, subject, canPlan, onChanged }: { plans: ReturnType<typeof plansOf>; subject: Subject; canPlan: boolean; onChanged: () => void }) {
+  return <>{(['business', 'technical'] as const).filter((type) => plans[type] !== undefined).map((type) => <PlanCard key={type} type={type} plan={plans[type] ?? null} business={plans.business ?? null} subject={subject} canPlan={canPlan} onChanged={onChanged} />)}</>;
 }
 
 function PlanCard({ type, plan, business, subject, canPlan, onChanged }: { type: PlanType; plan: Doc | null; business: Doc | null; subject: Subject; canPlan: boolean; onChanged: () => void }) {
@@ -222,11 +229,11 @@ function PlanCard({ type, plan, business, subject, canPlan, onChanged }: { type:
   const isBusiness = type === 'business';
   const none = isBusiness
     ? (subject.goalId ? t('لا توجد خطة عمل. يمكن للهدف الصغير أن يكتفي بالخطة التقنية.', 'No business plan. A small goal can do with the technical plan alone.') : t('لا توجد خطة عمل بعد', 'No business plan yet'))
-    : business && !business.current ? t('لا توجد خطة تقنية بعد. تُكتب بعد اعتماد خطة العمل.', 'No technical plan yet. It is written once the business plan is agreed.') : t('لا توجد خطة تقنية بعد', 'No technical plan yet');
+    : business && !business.current && business.proposed ? t('لا توجد خطة تقنية بعد. الأفضل أن تُكتب بعد اعتماد خطة العمل.', 'No technical plan yet. It is best written after the business plan is agreed.') : t('لا توجد خطة تقنية بعد', 'No technical plan yet');
   const waits = plan?.proposed;
   return (
     <Card title={t(...docWords[type])} help={isBusiness
-      ? t('ما الذي نتخيله ولماذا. يكتبها مدير المنتج أو محلل الأعمال، ويوافق عليها المسؤول التقني.', 'What we imagine, and why. The product manager or a business analyst writes it, and the technical lead agrees it.')
+      ? t('ما الذي نتخيله ولماذا. يكتبها مدير المنتج ويوافق عليها المسؤول التقني، وإن كتبها محلل الأعمال وافق عليها الاثنان.', 'What we imagine, and why. The product manager writes it and the technical lead agrees it. When a business analyst writes it, both agree it.')
       : t('كيف نبنيه. يكتبها المسؤول التقني، ويوافق عليها مدير المنتج.', 'How we will build it. The technical lead writes it, and the product manager agrees it.')}
       actions={plan && plan.versions > 1 ? <Button tone="secondary" onClick={() => setOpen('versions')}>{t(`النسخ (${plan.versions})`, `Versions (${plan.versions})`)}</Button> : undefined}>
       {!plan ? <EmptyLine message={none} action={{ label: isBusiness ? t('كتابة خطة العمل', 'Write the business plan') : t('كتابة الخطة التقنية', 'Write the technical plan'), onClick: () => setOpen('write'), disabledReason: canPlan ? undefined : t('تحتاج صلاحية كتابة الخطط', 'You need permission to write plans') }} /> : (

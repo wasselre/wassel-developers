@@ -8,7 +8,7 @@ import { PageTop } from '@/components/ui/standard/PageTop';
 import { RecordLayout } from '@/components/ui/standard/RecordLayout';
 import { FilterChip } from '@/components/ui/standard/Chips';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
-import { pr, MANAGE, PLAN, BUILD, type Goal, type Product } from '../../../data/products';
+import { plansOf, pr, MANAGE, PLAN, BUILD, type Goal, type Product } from '../../../data/products';
 import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { Card, Fold, GoalRow, LiveLinks, PageState, Pairs, Row, Rows, useArea, useBusy, useFail, useMay, useOne, useWords } from './parts';
@@ -34,7 +34,7 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
   const main = (
     <>
       <NowCard now={product.now} subject={subject} mine={product.answersNow} waits={product.waits} onChanged={refresh} />
-      <PlanCards plans={product.plans} subject={subject} canPlan={plans || may(BUILD)} onChanged={() => { refresh(); reloadTurn(); }} />
+      <PlanCards plans={plansOf(product)} subject={subject} canPlan={plans || may(BUILD)} onChanged={() => { refresh(); reloadTurn(); }} />
       <section className="rounded-2xl border border-brand-earth/15 bg-white px-4 pb-2 pt-1">
         <SharedTabs subject={subject} counts={product.counts} canLead={product.canLead} onChanged={refresh} tab={route.tab ?? 'goals'} onTab={(tab) => navigate({ name: 'product', id: product.id, tab: tab === 'goals' ? undefined : tab })}
           first={[{ key: 'goals', label: t('الأهداف', 'Goals'), count: product.goals.filter((g) => g.step !== 'live').length, content: <GoalList goals={product.goals} canLead={product.canLead} onAdd={plans ? () => setOpen('goal') : undefined} onChanged={refresh} /> }]} />

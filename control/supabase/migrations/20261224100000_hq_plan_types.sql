@@ -14,8 +14,10 @@ DROP INDEX public.hq_product_docs_plan_goal;
 CREATE UNIQUE INDEX hq_product_docs_plan_product ON public.hq_product_docs(product_id, doc_type) WHERE kind = 'plan' AND product_id IS NOT NULL;
 CREATE UNIQUE INDEX hq_product_docs_plan_goal ON public.hq_product_docs(goal_id, doc_type) WHERE kind = 'plan' AND goal_id IS NOT NULL;
 
--- The business version a technical version was written for, or was last confirmed to fit (then with who and when).
+-- The business version a technical version was written for, which never changes, and the later one it was confirmed to
+-- fit, with who and when.
 ALTER TABLE public.hq_product_doc_versions
+  ADD COLUMN written_for_id uuid REFERENCES public.hq_product_doc_versions(id) ON DELETE SET NULL,
   ADD COLUMN fits_id uuid REFERENCES public.hq_product_doc_versions(id) ON DELETE SET NULL,
   ADD COLUMN fits_by uuid, ADD COLUMN fits_at timestamptz;
 
@@ -29,7 +31,7 @@ $$;
 -- An agreed technical plan that was not yet looked at beside the current business plan.
 CREATE FUNCTION control_private.hq_pr_plan_again(p_doc uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-  SELECT coalesce((SELECT v.fits_id IS DISTINCT FROM b.id FROM public.hq_product_docs t JOIN public.hq_product_doc_versions v ON v.id = t.current_id
+  SELECT coalesce((SELECT coalesce(v.fits_id, v.written_for_id) IS DISTINCT FROM b.id FROM public.hq_product_docs t JOIN public.hq_product_doc_versions v ON v.id = t.current_id
     CROSS JOIN (SELECT control_private.hq_pr_business(p_doc) AS id) b WHERE t.id = p_doc AND b.id IS NOT NULL), false);
 $$;
 
@@ -51,6 +53,7 @@ END $$;
 -- What is read -------------------------------------------------------------------------------------------------------
 SELECT pg_temp.swap('control_private.hq_pr_version(public.hq_product_doc_versions, boolean)', $q$'agreedAt', v.agreed_at,$q$,
   $q$'agreedAt', v.agreed_at,
+    'writtenFor', (SELECT jsonb_build_object('id', b.id, 'docId', b.doc_id, 'no', b.no) FROM public.hq_product_doc_versions b WHERE b.id = v.written_for_id),
     'fits', (SELECT jsonb_build_object('id', b.id, 'docId', b.doc_id, 'no', b.no, 'by', control_private.hq_pr_person(v.fits_by), 'at', v.fits_at) FROM public.hq_product_doc_versions b WHERE b.id = v.fits_id),$q$);
 SELECT pg_temp.swap('control_private.hq_pr_doc(public.hq_product_docs, boolean)', $q$'archivedAt', d.archived_at,$q$,
   $q$'archivedAt', d.archived_at, 'again', control_private.hq_pr_plan_again(d.id),$q$);
@@ -85,24 +88,37 @@ SELECT pg_temp.swap('control_private.hq_pr_turn(uuid)', $q$SELECT 2, g.sort, jso
       FROM public.hq_product_docs b JOIN public.hq_product_doc_versions v ON v.id = b.current_id
       LEFT JOIN public.hq_dev_goals g ON g.id = b.goal_id LEFT JOIN public.hq_products p ON p.id = b.product_id
       LEFT JOIN public.hq_product_docs t ON t.kind = 'plan' AND t.doc_type = 'technical' AND (t.goal_id = b.goal_id OR t.product_id = b.product_id)
-      WHERE b.kind = 'plan' AND b.doc_type = 'business' AND p_user = coalesce(control_private.hq_pr_lead(coalesce(b.product_id, g.product_id)), control_private.hq_pr_owner())
-        AND (g.id IS NULL OR (g.step <> 'live' AND g.status NOT IN ('done', 'dropped', 'paused'))) AND p.archived_at IS NULL
+      WHERE b.kind = 'plan' AND b.doc_type = 'business' AND p_user = coalesce((SELECT z.who FROM (SELECT control_private.hq_pr_lead(coalesce(b.product_id, g.product_id)) AS who) z WHERE control_private.hq_goals_can(z.who, 'hq.products.check')), control_private.hq_pr_owner())
+        AND (g.id IS NULL OR (g.step <> 'live' AND g.status NOT IN ('done', 'dropped', 'paused'))) AND NOT EXISTS (SELECT 1 FROM public.hq_products z WHERE z.id = coalesce(b.product_id, g.product_id) AND z.archived_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM public.hq_product_doc_versions w WHERE w.doc_id = t.id AND w.state = 'proposed')
         AND (t.current_id IS NULL OR control_private.hq_pr_plan_again(t.id))
       UNION ALL
       SELECT 2, g.sort, jsonb_build_object('type', 'goal',$q$);
 
 -- What is written ----------------------------------------------------------------------------------------------------
--- Only the technical plan is needed to build; a business plan, when there is one, is agreed first and the technical fits it.
+-- Two people stand behind every plan: the owner answers for a lead the product does not have.
+SELECT pg_temp.swap('control_private.hq_pr_plan_waits(uuid)',
+  $q$SELECT coalesce(array_agg(DISTINCT u), '{}') INTO v_need FROM unnest(ARRAY[control_private.hq_pr_manager(v_product), control_private.hq_pr_lead(v_product)]) u
+  WHERE u IS NOT NULL AND control_private.hq_goals_can(u, 'hq.products.check');$q$,
+  $q$SELECT coalesce(array_agg(DISTINCT x.who), '{}') INTO v_need FROM (
+    SELECT CASE WHEN u IS NOT NULL AND control_private.hq_goals_can(u, 'hq.products.check') THEN u ELSE v_owner END AS who
+    FROM unnest(ARRAY[control_private.hq_pr_manager(v_product), control_private.hq_pr_lead(v_product)]) u) x WHERE x.who IS NOT NULL;$q$);
+
+-- Only the technical plan is needed to build. A business plan waiting for an answer is answered first, and the technical
+-- plan fits the agreed one; a business plan that was refused holds nothing up. Work that already started is not stopped.
 SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)',
   $q$IF NOT EXISTS (SELECT 1 FROM public.hq_product_docs y WHERE y.goal_id = g.id AND y.kind = 'plan' AND y.current_id IS NOT NULL) THEN RAISE EXCEPTION 'goal_needs_plan' USING ERRCODE = '22023'; END IF;$q$,
-  $q$IF EXISTS (SELECT 1 FROM public.hq_product_docs y WHERE y.goal_id = g.id AND y.kind = 'plan' AND y.doc_type = 'business' AND y.current_id IS NULL) THEN RAISE EXCEPTION 'goal_needs_business_plan' USING ERRCODE = '22023'; END IF;
+  $q$IF g.step IN ('wanted', 'planning') AND EXISTS (SELECT 1 FROM public.hq_product_docs y JOIN public.hq_product_doc_versions z ON z.doc_id = y.id AND z.state = 'proposed'
+        WHERE y.goal_id = g.id AND y.kind = 'plan' AND y.doc_type = 'business' AND y.current_id IS NULL) THEN RAISE EXCEPTION 'goal_needs_business_plan' USING ERRCODE = '22023'; END IF;
       IF NOT EXISTS (SELECT 1 FROM public.hq_product_docs y WHERE y.goal_id = g.id AND y.kind = 'plan' AND y.doc_type = 'technical' AND y.current_id IS NOT NULL) THEN RAISE EXCEPTION 'goal_needs_plan' USING ERRCODE = '22023'; END IF;
-      IF EXISTS (SELECT 1 FROM public.hq_product_docs y WHERE y.goal_id = g.id AND y.kind = 'plan' AND control_private.hq_pr_plan_again(y.id)) THEN RAISE EXCEPTION 'plan_check_again' USING ERRCODE = '22023'; END IF;$q$);
+      IF g.step IN ('wanted', 'planning') AND EXISTS (SELECT 1 FROM public.hq_product_docs y WHERE y.goal_id = g.id AND y.kind = 'plan' AND control_private.hq_pr_plan_again(y.id)) THEN RAISE EXCEPTION 'plan_check_again' USING ERRCODE = '22023'; END IF;$q$);
 SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)',
   $q$IF v_text = 'plan' THEN SELECT * INTO d FROM public.hq_product_docs y WHERE y.kind = 'plan' AND (y.goal_id = s.goal OR y.product_id = s.product) FOR UPDATE; END IF;$q$,
   $q$IF v_text = 'plan' THEN
-        v_note := coalesce(nullif(control_private.hq_dev_text(a, 'type', 0, 20), ''), 'technical');
+        v_note := nullif(control_private.hq_dev_text(a, 'type', 0, 20), '');
+        -- Claude says which plan it writes; the screens from before had only the technical one.
+        IF v_note IS NULL AND p_via = 'connector' THEN RAISE EXCEPTION 'plan_type_required' USING ERRCODE = '22023'; END IF;
+        v_note := coalesce(v_note, 'technical');
         IF v_note NOT IN ('business', 'technical') THEN RAISE EXCEPTION 'invalid_type' USING ERRCODE = '22023'; END IF;
         SELECT * INTO d FROM public.hq_product_docs y WHERE y.kind = 'plan' AND y.doc_type = v_note AND (y.goal_id = s.goal OR y.product_id = s.product) FOR UPDATE;
       END IF;$q$);
@@ -111,7 +127,7 @@ SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)', $q$le
   $q$left(CASE v_note WHEN 'business' THEN 'خطة العمل: ' ELSE 'الخطة التقنية: ' END || coalesce(y.title, z.name_ar), 200)$q$);
 SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)', $q$d.current_id, v.comment_id, p_actor, p_via) RETURNING * INTO v;$q$,
   $q$d.current_id, v.comment_id, p_actor, p_via) RETURNING * INTO v;
-      IF d.doc_type = 'technical' THEN UPDATE public.hq_product_doc_versions SET fits_id = control_private.hq_pr_business(d.id) WHERE id = v.id RETURNING * INTO v; END IF;$q$);
+      IF d.doc_type = 'technical' THEN UPDATE public.hq_product_doc_versions SET written_for_id = control_private.hq_pr_business(d.id) WHERE id = v.id RETURNING * INTO v; END IF;$q$);
 SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)', $q$  WHEN 'plan.answer' THEN$q$,
   $q$  -- The technical lead looked at the newer business plan and the technical plan needs no change.
   WHEN 'plan.fits' THEN
@@ -120,9 +136,11 @@ SELECT pg_temp.swap('control_private.hq_pr_work(uuid, text, text, jsonb)', $q$  
     SELECT coalesce(d.product_id, (SELECT y.product_id FROM public.hq_dev_goals y WHERE y.id = d.goal_id)) INTO v_id;
     IF p_actor IS DISTINCT FROM control_private.hq_pr_lead(v_id) AND p_actor IS DISTINCT FROM control_private.hq_pr_owner() THEN RAISE EXCEPTION 'technical_lead_required' USING ERRCODE = '42501'; END IF;
     IF NOT control_private.hq_pr_plan_again(d.id) THEN RAISE EXCEPTION 'already_answered' USING ERRCODE = '22023'; END IF;
-    IF control_private.hq_dev_uuid(a, 'businessVersionId', true) IS DISTINCT FROM control_private.hq_pr_business(d.id) THEN RAISE EXCEPTION 'version_conflict' USING ERRCODE = '40001'; END IF;
-    UPDATE public.hq_product_doc_versions SET fits_id = control_private.hq_pr_business(d.id), fits_by = p_actor, fits_at = now() WHERE id = d.current_id;
-    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_plan_fits', jsonb_build_object('doc', d.id, 'version', d.current_id, 'business', control_private.hq_pr_business(d.id)));
+    -- Read once: what is confirmed is the very version the person named, even when a newer one is agreed meanwhile.
+    SELECT * INTO v FROM public.hq_product_doc_versions WHERE id = control_private.hq_pr_business(d.id);
+    IF control_private.hq_dev_uuid(a, 'businessVersionId', true) IS DISTINCT FROM v.id THEN RAISE EXCEPTION 'version_conflict' USING ERRCODE = '40001'; END IF;
+    UPDATE public.hq_product_doc_versions SET fits_id = v.id, fits_by = p_actor, fits_at = now() WHERE id = d.current_id;
+    PERFORM control_private.hq_dev_audit(p_actor, p_via, 'hq_plan_fits', jsonb_build_object('doc', d.id, 'version', d.current_id, 'business', v.id));
     RETURN control_private.hq_pr_read(p_actor, 'doc', jsonb_build_object('id', d.id));
 
   WHEN 'plan.answer' THEN$q$);

@@ -12,8 +12,9 @@ export type Health = 'on_track' | 'at_risk' | 'stuck' | 'paused' | 'ready_to_che
 export type Need = 'business' | 'technical' | 'owner';
 /** What we imagine and why, and how we build it: two plans, each with its own versions. */
 export type PlanType = 'business' | 'technical';
-export type DocType = PlanType | 'spec' | 'research' | 'notes' | 'guide' | 'design' | 'other';
-export const DOC_TYPES: Exclude<DocType, PlanType>[] = ['spec', 'research', 'design', 'guide', 'notes', 'other'];
+/** `plan` is a plan as it was before the two-plan database update. */
+export type DocType = PlanType | 'plan' | 'spec' | 'research' | 'notes' | 'guide' | 'design' | 'other';
+export const DOC_TYPES: Exclude<DocType, PlanType | 'plan'>[] = ['spec', 'research', 'design', 'guide', 'notes', 'other'];
 export type TalkKind = 'discussion' | 'idea' | 'problem';
 export type Via = 'app' | 'connector' | 'email';
 
@@ -39,7 +40,8 @@ export type Version = {
   id: string; docId: string; no: number; state: 'proposed' | 'current' | 'old' | 'refused'; brief: string; change: string; baseId: string | null; by: Person | null; via: Via; at: string; agreedAt: string | null;
   comment: { id: string; discussionId: string; messageId: string } | null; file: StoredFile | null;
   answers: { by: Person; agree: boolean; final: boolean; note: string; at: string }[]; waitingOn: Person[] | null; body?: string;
-  /** The business plan version a technical version was written for, or was last confirmed to fit (then by whom). */
+  /** Of a technical version: the business version it was written for, and a later one it was confirmed to fit. */
+  writtenFor?: { id: string; docId: string; no: number } | null;
   fits?: { id: string; docId: string; no: number; by: Person | null; at: string | null } | null;
 };
 export type Doc = {
@@ -49,6 +51,8 @@ export type Doc = {
   again?: boolean;
 };
 export type Plans = Record<PlanType, Doc | null>;
+/** Before the two-plan database update a goal or product has one plan, the technical one; `business` is then missing. */
+export const plansOf = (item: { plans?: Plans; plan?: Doc | null }): Partial<Plans> & { technical: Doc | null } => item.plans ?? { technical: item.plan ?? null };
 export type Mark = { commentId: string; discussionId: string; messageId: string; versionId: string; from: number; to: number; quote: string; text: string };
 export type DocDetail = Doc & { canLead: boolean; myAnswer: boolean; all: Version[]; marks: Mark[]; canFit?: boolean; business?: { id: string; docId: string; no: number } | null };
 export type Counts = { discussions: number; decisions: number; documents: number; relations: number };
@@ -85,7 +89,7 @@ export type Message = {
   id: string; by: Person | null; via: Via; at: string; editedAt: string | null; broughtAt?: string | null; body: string; mine: boolean; files: StoredFile[]; asks: (Person & { answered: boolean })[]; myTurn: string | null; comments: Comment[];
 };
 export type TalkDetail = Talk & {
-  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document'; type: DocType; ofProduct: boolean }[]; decisions: Decision[]; list: Message[];
+  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document'; type?: DocType; ofProduct?: boolean }[]; decisions: Decision[]; list: Message[];
 };
 export type TurnItem = {
   type: 'mention' | 'named' | 'decide' | 'place' | 'placeGoal' | 'returned' | 'now' | 'goal' | 'lines' | 'plan' | 'live' | 'write' | 'again';

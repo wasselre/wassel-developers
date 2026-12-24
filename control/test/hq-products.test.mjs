@@ -191,7 +191,7 @@ describe('planning', () => {
     await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_plan/);
 
     const technical = await hq(LEAD, 'doc.save', { goalId: g.id, kind: 'plan', type: 'technical', body: 'How we build it' });
-    expect([technical.id === business.id, technical.proposed.waitingOn.map((p) => p.id), technical.proposed.fits.no]).toEqual([false, [MANAGER], 1]);
+    expect([technical.id === business.id, technical.proposed.waitingOn.map((p) => p.id), technical.proposed.writtenFor.no, technical.proposed.fits]).toEqual([false, [MANAGER], 1, null]);
     expect((await hq(LEAD, 'turn')).do.filter((x) => x.goalId === g.id)).toEqual([]);
     await hq(MANAGER, 'plan.answer', { versionId: technical.proposed.id, agree: true });
     g = await hq(READER, 'goal', { id: g.id });
@@ -209,7 +209,7 @@ describe('planning', () => {
     await fails(hq(MANAGER, 'plan.fits', { id: technical.id, businessVersionId: doc.business.id }), /technical_lead_required/);
     await fails(hq(LEAD, 'plan.fits', { id: technical.id, businessVersionId: first.id }), /version_conflict/);
     const fits = await hq(LEAD, 'plan.fits', { id: technical.id, businessVersionId: doc.business.id });
-    expect([fits.again, fits.canFit, fits.current.fits.no, fits.current.fits.by.id, fits.versions]).toEqual([false, false, 2, LEAD, 1]);
+    expect([fits.again, fits.canFit, fits.current.writtenFor.no, fits.current.fits.no, fits.current.fits.by.id, fits.versions]).toEqual([false, false, 1, 2, LEAD, 1]);
     await fails(hq(LEAD, 'plan.fits', { id: technical.id, businessVersionId: doc.business.id }), /already_answered/);
     expect((await hq(BUILDER, 'goal.step', { id: g.id, step: 'building' })).step).toBe('building');
 
@@ -217,6 +217,38 @@ describe('planning', () => {
     const all = (await hq(READER, 'doc', { id: business.id })).all;
     expect(all.map((v) => [v.no, v.state])).toEqual([[2, 'current'], [1, 'old']]);
     expect((await hq(READER, 'version', { id: all[1].id })).body).toBe('What we imagine');
+  });
+  it('lets the owner answer for a lead the product does not have', async () => {
+    const only = async (nameEn, people) => (await hq(OWNER, 'product.save', { nameAr: nameEn, nameEn, ...people })).id;
+    const waits = async (user, productId, type) => (await hq(user, 'doc.save', { productId, kind: 'plan', type, body: 'A plan of one person' })).proposed?.waitingOn.map((p) => p.id);
+    const led = await only('Only a lead', { leadId: LEAD }); const managed = await only('Only a manager', { managerId: MANAGER });
+    expect(await waits(LEAD, led, 'technical')).toEqual([OWNER]);
+    expect(await waits(MANAGER, managed, 'business')).toEqual([OWNER]);
+    // Nobody yet: the owner alone, and their own plan needs no second person.
+    const none = await only('Nobody yet', {});
+    expect(await waits(OWNER, none, 'business')).toBeUndefined();
+    await db.query('UPDATE hq_products SET archived_at = now() WHERE id = ANY ($1)', [[led, managed, none]]);
+    expect((await hq(OWNER, 'turn')).do.filter((x) => x.productId === none)).toEqual([]);
+  });
+  it('lets a refused business plan go, and never stops work that already started', async () => {
+    const g = await building('Small and simple');
+    await hq(MANAGER, 'goal.step', { id: g.id, step: 'planning', note: 'One more look' });
+    const business = await hq(MANAGER, 'doc.save', { goalId: g.id, kind: 'plan', type: 'business', body: 'Too much for this' });
+    await fails(hq(BUILDER, 'goal.step', { id: g.id, step: 'building' }), /goal_needs_business_plan/);
+    await hq(LEAD, 'plan.answer', { versionId: business.proposed.id, agree: false, note: 'Not needed here' });
+    await hq(OWNER, 'plan.answer', { versionId: business.proposed.id, agree: false, note: 'Agreed, too small' });
+    expect((await hq(BUILDER, 'goal.step', { id: g.id, step: 'building' })).step).toBe('building');
+    // On TEST with a business plan agreed since: going back to building is not held up; the mark stays.
+    await hq(BUILDER, 'goal.ready', { id: g.id, testUrl: 'https://test.example.test', how: 'Open it' });
+    const later = await hq(MANAGER, 'doc.save', { goalId: g.id, kind: 'plan', type: 'business', body: 'What we learned' });
+    await hq(LEAD, 'plan.answer', { versionId: later.proposed.id, agree: true });
+    expect([(await hq(BUILDER, 'goal.step', { id: g.id, step: 'building', note: 'Found a problem' })).step, (await hq(READER, 'goal', { id: g.id })).plans.technical.again]).toEqual(['building', true]);
+  });
+  it('asks Claude which of the two plans it writes', async () => {
+    const g = await hq(MANAGER, 'goal.save', { title: 'By Claude', want: 'A plan written through Claude', productId: posts, ownerId: BUILDER });
+    const claude = async (args) => (await db.query('SELECT control_private.hq_pr_run($1, $2, $3, $4::jsonb) AS r', [MANAGER, 'connector', 'doc.save', JSON.stringify({ goalId: g.id, kind: 'plan', body: 'What we imagine', ...args })])).rows[0].r;
+    await fails(claude({}), /plan_type_required/);
+    expect((await claude({ type: 'business' })).type).toBe('business');
   });
   it('gives a product its own two plans', async () => {
     const business = await hq(BUILDER, 'doc.save', { productId: posts, kind: 'plan', type: 'business', body: 'The big picture' });

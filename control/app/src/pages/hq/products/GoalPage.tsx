@@ -15,7 +15,7 @@ import { formatDate } from '@/components/ui/standard/dates';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import type { OverlayAction } from '@/components/ui/standard/Overlay';
-import { pr, MANAGE, PLAN, STEPS, type GoalDetail, type History, type Line } from '../../../data/products';
+import { plansOf, pr, MANAGE, PLAN, STEPS, type GoalDetail, type History, type Line } from '../../../data/products';
 import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { Card, Fold, LiveLinks, PageState, Pairs, useArea, useBusy, useFail, useMay, useOne, useWords, whenWords } from './parts';
@@ -60,7 +60,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
   const main = (
     <>
       <NowCard now={goal.now} subject={subject} mine={goal.answersNow} waits={goal.waits} onChanged={() => { refresh(); reloadTurn(); }} />
-      <PlanCards plans={goal.plans} subject={subject} canPlan={(may(PLAN) || goal.builds) && !finished} onChanged={() => { refresh(); reloadTurn(); }} />
+      <PlanCards plans={plansOf(goal)} subject={subject} canPlan={(may(PLAN) || goal.builds) && !finished} onChanged={() => { refresh(); reloadTurn(); }} />
       <LinesCard goal={goal} spot={route.line} onOpen={setOpen} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
       <section className="rounded-2xl border border-brand-earth/15 bg-white px-4 pb-2 pt-1">
         <SharedTabs subject={subject} counts={goal.counts} canLead={goal.canLead} onChanged={refresh} tab={route.tab ?? 'discussions'} onTab={(tab) => navigate({ name: 'goal', id: goal.id, tab })} />

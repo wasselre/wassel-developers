@@ -375,8 +375,8 @@ function DocPick({ docs, id, all, version, onChoose, onVersion }: Omit<Shown, 'o
   const { t } = useWords();
   return (
     <div className="flex flex-col gap-3">
-      {docs.length > 1 && <SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.kind === 'plan' ? `${t(...docWords[d.type])}${d.ofProduct ? t(' للمنتج', ' of the product') : ''}` : d.title }))} onChange={onChoose} />}
-      {all.length > 1 && version && <SelectField label={t('النسخة', 'Version')} value={version.id} options={all.map((v) => ({ value: v.id, label: `${v.no} · ${versionState(v, t)}` }))} onChange={onVersion} />}
+      {docs.length > 1 && <SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.kind === 'plan' ? `${t(...docWords[d.type ?? 'plan'])}${d.ofProduct ? t(' للمنتج', ' of the product') : ''}` : d.title }))} onChange={onChoose} />}
+      {all.length > 1 && version && <SelectField label={t('النسخ', 'Versions')} value={version.id} options={all.map((v) => ({ value: v.id, label: `${t('النسخة', 'Version')} ${v.no} · ${versionState(v, t)}` }))} onChange={onVersion} />}
     </div>
   );
 }
@@ -392,7 +392,7 @@ function Beside({ docs, id, version, onChoose, onVersion, onPick, onFull, onClos
   return (
     <section aria-label={t('الخطة', 'The plan')} className="min-w-0 rounded-2xl border border-brand-earth/15 bg-white p-4">
       <div className="mb-3 flex items-start justify-between gap-2">
-        <h2 className="m-0 min-w-0 flex-1 text-xl font-bold leading-8">{!doc ? t('الخطة', 'The plan') : <bdi>{doc.kind === 'plan' ? t(...docWords[doc.type]) : doc.title}</bdi>}</h2>
+        <h2 className="m-0 min-w-0 flex-1 text-xl font-bold leading-8">{!doc ? t('الخطة', 'The plan') : <bdi>{doc.kind === 'plan' ? `${t(...docWords[doc.type])}${docs.find((d) => d.id === id)?.ofProduct ? t(' للمنتج', ' of the product') : ''}` : doc.title}</bdi>}</h2>
         <Button tone="quiet" icon={<PanelRightOpen aria-hidden="true" size={18} />} onClick={onClose}>{t('إخفاء', 'Hide')}</Button>
       </div>
       <div className="mb-3 empty:hidden"><DocPick docs={docs} id={id} all={doc?.all ?? []} version={shown} onChoose={onChoose} onVersion={onVersion} /></div>

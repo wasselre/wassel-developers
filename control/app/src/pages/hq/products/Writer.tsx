@@ -52,7 +52,7 @@ export function Writer({ label, value, onChange, rows = 3, hideLabel, error, hin
       ...found.products.slice(0, 8).map((p) => ({ key: `r${p.id}`, group: t('منتجات', 'Products'), name: fullName(p, language), note: '', shown: `+${nameOf(p, language)}`, stored: linkText('product', p.id, nameOf(p, language)) })),
       ...found.docs.flatMap((d) => [
         { key: `d${d.id}`, group: t('خطط ومستندات', 'Plans and documents'), name: docName(d.title, language), note: d.goalTitle ?? fullName(d.product, language), shown: `+${docName(d.title, language)}`, stored: linkText('doc', d.id, d.title) },
-        ...d.parts.filter((part) => query.length > 1 && part.includes(query)).slice(0, 4).map((part) => ({ key: `d${d.id}#${part}`, group: t('خطط ومستندات', 'Plans and documents'), name: `${docName(d.title, language)} › ${part}`, note: t('قسم منه', 'One part'), shown: `+${d.title} › ${part}`, stored: linkText('doc', d.id, d.title, part) })),
+        ...d.parts.filter((part) => query.length > 1 && part.includes(query)).slice(0, 4).map((part) => ({ key: `d${d.id}#${part}`, group: t('خطط ومستندات', 'Plans and documents'), name: `${docName(d.title, language)} › ${part}`, note: t('قسم منه', 'One part'), shown: `+${docName(d.title, language)} › ${part}`, stored: linkText('doc', d.id, d.title, part) })),
       ]),
       ...found.discussions.map((d) => ({ key: `t${d.id}`, group: t('نقاشات', 'Discussions'), name: d.title, note: d.goalTitle ?? fullName(d.product, language), shown: `+${d.title}`, stored: linkText('discussion', d.id, d.title) })),
     ]),

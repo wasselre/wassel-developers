@@ -31,11 +31,11 @@ All in `control/supabase/migrations/20261223200000_hq_products.sql` and `2026122
 - **Two plans**, on a product and on a goal. The *business plan* says what we imagine and why (product manager or
   business analyst); the *technical plan* says how we build it (technical lead). On a product they cover the whole and
   the order of its goals; on a goal, only that goal. A small goal can do with the technical plan alone, but a business
-  plan that exists is agreed before building starts.
+  plan that waits for an answer is answered before building starts. One that was refused holds nothing up.
 - **Versions:** each plan has one current version, and every earlier one stays readable. A change is proposed with its
   reason, and both leads agree. Writing it counts as the writer's own agreement, so the product manager's plan waits for
-  the technical lead only, and the other way round.
-- **Check again:** a technical version remembers the business version it was written for. When a newer business plan is
+  the technical lead only, and the other way round. The owner answers for a lead the product does not have.
+- **Check again:** a technical version always remembers the business version it was written for. When a newer business plan is
   agreed, the technical lead updates the technical plan or confirms that it still fits (`plan.fits`); building does not
   start before that. A goal already being built keeps going and shows the mark.
 - **"Now":** at most eight lines that replace the old text. Anyone but the responsible person, and Claude, saves a draft.
@@ -94,6 +94,17 @@ Built to the published web push and mail provider documents. Not yet seen workin
 
 Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page stays read-only until
 `control_private.hq_goals_entry` is restored by a new migration. No goal, ask or ticket is deleted by this one.
+
+### The two-plan release (`20261224100000_hq_plan_types.sql`)
+
+1. HQ first, and wait until it is live. It works on the database from before: one plan, shown as it was.
+2. The control migration, in one transaction. It stops without changing anything if a function it changes is not the
+   expected one.
+3. The functions `hq-dev` and `hq-notify`. Not before the migration: the old database would take a business plan for the
+   only plan. Between the two, Claude cannot start a new plan.
+
+Way back: `hq-dev` can be put back. HQ and the database only go forward: the HQ from before does not know the two plan
+types.
 
 ## Checks
 

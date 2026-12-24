@@ -1,4 +1,5 @@
 // The products area's words in both languages: steps, health, needs, kinds, events, notices and refusals.
+import { plansOf } from '../../../data/products';
 import type { Doc, DocType, GoalDetail, Health, Label, Need, NoticeRow, Person, Step, TalkKind, Via } from '../../../data/products';
 import { HqAccessError, HqRefusal } from '../../../data/hq';
 import { refusalMessage } from '../ui';
@@ -17,7 +18,7 @@ export const needWords: Record<Need, Words> = {
 };
 export const talkWords: Record<TalkKind, Words> = { discussion: ['نقاش', 'Discussion'], idea: ['فكرة', 'Idea'], problem: ['مشكلة', 'Problem'] };
 export const docWords: Record<DocType, Words> = {
-  business: ['خطة العمل', 'Business plan'], technical: ['الخطة التقنية', 'Technical plan'], spec: ['مواصفات', 'Specification'], research: ['بحث', 'Research'], notes: ['ملاحظات', 'Notes'], guide: ['دليل', 'Guide'], design: ['تصميم', 'Design'], other: ['مستند', 'Document'],
+  plan: ['الخطة', 'Plan'], business: ['خطة العمل', 'Business plan'], technical: ['الخطة التقنية', 'Technical plan'], spec: ['مواصفات', 'Specification'], research: ['بحث', 'Research'], notes: ['ملاحظات', 'Notes'], guide: ['دليل', 'Guide'], design: ['تصميم', 'Design'], other: ['مستند', 'Document'],
 };
 
 export const nameOf = (label: Pick<Label, 'nameAr' | 'nameEn'>, language: 'ar' | 'en') => (language === 'ar' ? label.nameAr : label.nameEn);
@@ -59,8 +60,8 @@ export function buildBlock(goal: GoalDetail, t: T): string {
   if (!goal.product) return t('ضع الهدف تحت منتج أولاً.', 'Put the goal under a product first.');
   if (!goal.owner) return t('حدد المسؤول عن الهدف أولاً.', 'Choose the responsible person first.');
   if (goal.lines.length === 0) return t('اكتب بنود «متى يُعد منجزاً» أولاً.', 'Write the “done when” lines first.');
-  const { business, technical } = goal.plans;
-  if (business && !business.current) return business.proposed ? t('خطة العمل تنتظر الموافقة.', 'The business plan is waiting to be agreed.') : t('عدّل خطة العمل حتى تُعتمد.', 'Update the business plan until it is agreed.');
+  const { business, technical } = plansOf(goal);
+  if (business?.proposed && !business.current) return t('خطة العمل تنتظر الموافقة.', 'The business plan is waiting to be agreed.');
   if (!technical?.current) return technical?.proposed ? t('الخطة التقنية تنتظر الموافقة.', 'The technical plan is waiting to be agreed.') : t('اكتب الخطة التقنية واعتمدوها أولاً.', 'Write the technical plan and agree it first.');
   if (technical.again) return t('تغيّرت خطة العمل. راجع الخطة التقنية أولاً.', 'The business plan changed. Check the technical plan first.');
   return '';
@@ -102,7 +103,7 @@ export function noticeText(n: NoticeRow, t: T, language: 'ar' | 'en'): string {
     default: {
       const what: Record<string, Words> = {
         plan_write: [`اعتُمدت ${title}، ويمكنك كتابة الخطة التقنية`, `${title} is agreed; you can write the technical plan`], plan_again: [`تغيّرت ${title}، فراجع الخطة التقنية`, `${title} changed; check the technical plan`],
-        plan_agreed: [`تمت الموافقة على الخطة ${title}`, `The plan ${title} is agreed`], plan_refused: [`لم يُوافَق على تعديل الخطة ${title}`, `The change to the plan ${title} was not agreed`],
+        plan_agreed: [`تمت الموافقة على ${title}`, `${title} is agreed`], plan_refused: [`لم يُوافَق على تعديل ${title}`, `The change to ${title} was not agreed`],
         decided: [`قرار: ${title}`, `Decided: ${title}`], given: [`أُسند إليك الهدف ${title}`, `You are responsible for the goal ${title}`], live: [`أُطلق ${title}`, `${title} is live`],
         waited_on: [`هدف آخر ينتظر ${title}`, `Another goal waits on ${title}`],
       };
@@ -125,7 +126,7 @@ const REFUSALS: Record<string, Words> = {
   goal_needs_done_when: ['اكتب بنود «متى يُعد منجزاً» أولاً.', 'Write the “done when” lines first.'],
   goal_needs_owner: ['حدد المسؤول عن الهدف أولاً.', 'Choose the responsible person first.'],
   goal_needs_plan: ['يجب أن تُعتمد الخطة التقنية أولاً.', 'Agree the technical plan first.'],
-  goal_needs_business_plan: ['يجب أن تُعتمد خطة العمل أولاً.', 'Agree the business plan first.'],
+  goal_needs_business_plan: ['خطة العمل تنتظر الموافقة. يجب البت فيها أولاً.', 'The business plan is waiting to be agreed. Answer it first.'],
   plan_check_again: ['تغيّرت خطة العمل. راجع الخطة التقنية أولاً.', 'The business plan changed. Check the technical plan first.'],
   technical_lead_required: ['هذا الإجراء للمسؤول التقني.', 'This is for the technical lead.'],
   goal_needs_product: ['ضع الهدف تحت منتج أولاً.', 'Put the goal under a product first.'],

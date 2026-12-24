@@ -416,7 +416,7 @@ export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', pla
       {!first && <TextField label={t('ما الذي تغيّر ولماذا؟', 'What changed and why?')} textarea rows={2} required maxLength={2000} value={form.change} onChange={(change) => set({ change })} />}
       <Writer label={plan ? t('نص الخطة', 'The plan') : t('النص', 'Text')} rows={14} value={form.body} onChange={(next) => set({ body: next })}
         hint={`${!plan ? '' : business
-          ? t('من يستخدمه، وكيف نتخيله يعمل لهم، وما الأهم، وأمثلة، وما لا نريده. ', 'Who uses it, how we imagine it working for them, what matters most, examples, and what we don’t want. ')
+          ? t('من يستخدمه، وكيف نتصور أن يخدمهم، وما الأهم، وأمثلة، وما لا نريده. ', 'Who uses it, how we imagine it working for them, what matters most, examples, and what we don’t want. ')
           : t('الطريقة، والخطوات وترتيبها، والمخاطر، وما نحتاجه، وكيف نختبره. ', 'The approach, the steps and their order, the risks, what it needs, and how we test it. ')}${t('اكتب العناوين بـ # والقوائم بـ - ، أو ارفع ملف MD جاهزاً.', 'Use # for headings and - for lists, or upload a ready MD file.')}`} />
       <FormError text={readError} />
       <FormRow>

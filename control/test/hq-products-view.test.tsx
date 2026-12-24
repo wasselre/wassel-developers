@@ -1,6 +1,6 @@
 // HQ's product pages when a read fails or is refused, and what a person without a permission is offered. The full walk
 // through the real database rules is control/test/rendered/hq-products.mjs.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeFleetSource } from '../app/src/data/fake';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
@@ -44,6 +44,35 @@ async function open(route: HqRoute, answer: (op: string) => unknown, keys = KEYS
   });
   return mounted!;
 }
+
+describe('HQ product pages on the database from before the two plans', () => {
+  const old: Record<string, unknown> = {};
+  let goalId = ''; let docId = '';
+  // The sample database, read before a page is imitated, with its answers put back in their earlier shape.
+  beforeAll(async () => {
+    vi.unstubAllGlobals();
+    const base = createFakeHqSource();
+    const read = async (op: string, args: Record<string, unknown> = {}) => { const { data, error } = await base.rpc('hq_products' as never, { p_op: op, p_args: args } as never) as { data: unknown; error: { message: string } | null }; if (error) throw new Error(error.message); return data; };
+    const before = (item: unknown) => { const { again: _again, canFit: _canFit, business: _business, ...rest } = item as Record<string, unknown>; return { ...rest, type: 'plan' }; };
+    goalId = (await read('goals') as { id: string; title: string }[]).find((g) => g.title === 'قراءة قوائم الأسعار')!.id;
+    const { plans: _plans, ...goal } = await read('goal', { id: goalId }) as Record<string, unknown>;
+    docId = (goal.plan as { id: string }).id;
+    old.goal = { ...goal, plan: before(goal.plan) };
+    old.doc = before(await read('doc', { id: docId }));
+    const current = old.doc as { all: { id: string; state: string }[] };
+    old.version = await read('version', { id: current.all.find((v) => v.state === 'current')!.id });
+    for (const op of ['turn', 'live']) old[op] = await read(op, op === 'live' ? { items: [] } : {});
+    old.relations = await read('relations', { goalId });
+  }, 60_000);
+  it('show the one plan there is, and no business plan', async () => {
+    const page = await open({ name: 'goal', id: goalId }, (op) => old[op] ?? []);
+    expect(text(page.root)).toContain('Technical plan');
+    expect(text(page.root)).not.toContain('Business plan');
+  });
+  it('open its own page', async () => {
+    expect(text((await open({ name: 'doc', id: docId }, (op) => old[op] ?? [])).root)).toMatch(/Plan: .*Version 2/);
+  });
+});
 
 describe('HQ product pages when something goes wrong', () => {
   it('a failed read says so and offers to try again', async () => {

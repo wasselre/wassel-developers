@@ -7,7 +7,7 @@ import { TextField } from '@/components/ui/standard/Field';
 import { pr, type Found } from '../../../data/products';
 import { addToken, linkText, type Token } from './markdown';
 import { useArea, useWords } from './parts';
-import { fullName, nameOf, stepWords } from './words';
+import { docName, fullName, nameOf, stepWords } from './words';
 
 export type Written = { text: string; tokens: Token[] };
 export const EMPTY: Written = { text: '', tokens: [] };
@@ -51,8 +51,8 @@ export function Writer({ label, value, onChange, rows = 3, hideLabel, error, hin
       ...found.goals.map((g) => ({ key: `g${g.id}`, group: t('أهداف', 'Goals'), name: g.title, note: `${t(...stepWords[g.step])}${g.product ? ` · ${fullName(g.product, language)}` : ''}`, shown: `+${g.title}`, stored: linkText('goal', g.id, g.title) })),
       ...found.products.slice(0, 8).map((p) => ({ key: `r${p.id}`, group: t('منتجات', 'Products'), name: fullName(p, language), note: '', shown: `+${nameOf(p, language)}`, stored: linkText('product', p.id, nameOf(p, language)) })),
       ...found.docs.flatMap((d) => [
-        { key: `d${d.id}`, group: t('خطط ومستندات', 'Plans and documents'), name: d.title, note: d.goalTitle ?? fullName(d.product, language), shown: `+${d.title}`, stored: linkText('doc', d.id, d.title) },
-        ...d.parts.filter((part) => query.length > 1 && part.includes(query)).slice(0, 4).map((part) => ({ key: `d${d.id}#${part}`, group: t('خطط ومستندات', 'Plans and documents'), name: `${d.title} › ${part}`, note: t('قسم منه', 'One part'), shown: `+${d.title} › ${part}`, stored: linkText('doc', d.id, d.title, part) })),
+        { key: `d${d.id}`, group: t('خطط ومستندات', 'Plans and documents'), name: docName(d.title, language), note: d.goalTitle ?? fullName(d.product, language), shown: `+${docName(d.title, language)}`, stored: linkText('doc', d.id, d.title) },
+        ...d.parts.filter((part) => query.length > 1 && part.includes(query)).slice(0, 4).map((part) => ({ key: `d${d.id}#${part}`, group: t('خطط ومستندات', 'Plans and documents'), name: `${docName(d.title, language)} › ${part}`, note: t('قسم منه', 'One part'), shown: `+${d.title} › ${part}`, stored: linkText('doc', d.id, d.title, part) })),
       ]),
       ...found.discussions.map((d) => ({ key: `t${d.id}`, group: t('نقاشات', 'Discussions'), name: d.title, note: d.goalTitle ?? fullName(d.product, language), shown: `+${d.title}`, stored: linkText('discussion', d.id, d.title) })),
     ]),

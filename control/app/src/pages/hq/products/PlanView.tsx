@@ -8,13 +8,13 @@ import { EmptyLine } from '@/components/ui/standard/EmptyLine';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchBox } from '@/components/ui/standard/SearchBox';
 import { LoadingShapes } from '@/components/ui/standard/States';
-import { fileLink, pr, type Doc, type DocDetail, type Mark, type StoredFile, type Version } from '../../../data/products';
+import { fileLink, pr, type Doc, type DocDetail, type Mark, type Plans, type PlanType, type StoredFile, type Version } from '../../../data/products';
 import { blocks, plain, type Section } from './markdown';
 import { DocForm, FormWindow, PlacePicker, StartForm, type Subject } from './forms';
-import { InlineText, LiveLinks, PageState, useArea, useFail, useOne, useWords, whenWords } from './parts';
+import { Card, InlineText, LiveLinks, PageState, useArea, useBusy, useFail, useOne, useWords, whenWords } from './parts';
 import { Rich, SectionNames, sections, type Picked } from './Rich';
 import { EMPTY } from './Writer';
-import { count, viaWords } from './words';
+import { count, docTitle, docWords, viaWords, type T } from './words';
 import type { Talk } from '../../../data/products';
 
 export const linesText = (body: string, lines: Picked) => body.split('\n').slice(lines.from - 1, lines.to).join('\n').trim();
@@ -154,49 +154,123 @@ export function FullReader({ version, docTitle, onPick, marks, onMark }: ReaderP
   );
 }
 
-/** The plan on a goal's or product's page. */
-export function PlanCard({ plan, subject, canPlan, onChanged }: { plan: Doc | null; subject: Subject; canPlan: boolean; onChanged: () => void }) {
-  const { t } = useWords();
-  const { navigate } = useArea();
-  const [writing, setWriting] = useState(false);
-  if (!plan) {
-    return (
-      <>
-        <EmptyLine message={t('لا توجد خطة بعد', 'No plan yet')} action={{ label: t('كتابة الخطة', 'Write the plan'), onClick: () => setWriting(true), disabledReason: canPlan ? undefined : t('تحتاج صلاحية كتابة الخطط', 'You need permission to write plans') }} />
-        {writing && <DocForm kind="plan" subject={subject} onClose={() => setWriting(false)} onSaved={onChanged} />}
-      </>
-    );
-  }
+/** What a version is now, in one word. */
+export const versionState = (v: Version, t: T) => (v.state === 'current' ? t('الحالية', 'Current') : v.state === 'proposed' ? t('تنتظر الموافقة', 'Waiting to be agreed') : v.state === 'refused' ? t('لم يوافَق عليها', 'Not agreed') : t('سابقة', 'Earlier'));
+
+/** Every version, newest first: its number, what changed, who wrote it and when. Choosing one opens its text. */
+export function VersionRows({ all, chosen, onChoose }: { all: Version[]; chosen?: string; onChoose: (version: Version) => void }) {
+  const { t, language } = useWords();
   return (
-    <div className="flex flex-col gap-3">
-      {plan.proposed && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-brand-cream px-3 py-2 text-base">
-          <StatusChip tone="sand">{t('تعديل ينتظر الموافقة', 'A change waits to be agreed')}</StatusChip>
-          <span className="min-w-0 flex-1 text-brand-earth">{plan.proposed.waitingOn?.length ? `${t('ننتظر', 'Waiting on')} ${plan.proposed.waitingOn.map((p) => p.name).join(t('، ', ', '))}` : ''}</span>
-          <Button onClick={() => navigate({ name: 'doc', id: plan.id, version: plan.proposed!.id })}>{t('فتحه', 'Open it')}</Button>
-        </div>
-      )}
-      {plan.current && <PlanBody id={plan.id} subject={subject} />}
+    <ul className="pr-rows m-0 list-none p-0">
+      {all.map((v) => (
+        <li key={v.id}><button type="button" className="pr-row" aria-current={v.id === chosen ? 'true' : undefined} onClick={() => onChoose(v)}>
+          <span className="min-w-0 flex-1"><span className="block font-bold">{t(`النسخة ${v.no}`, `Version ${v.no}`)} · {versionState(v, t)}</span><span className="block text-sm leading-6 text-brand-earth" dir="auto">{v.change || t('النسخة الأولى', 'First version')}</span><span className="block text-sm text-brand-earth"><bdi>{v.by?.name}</bdi> · {whenWords(v.at, language)}</span></span>
+        </button></li>
+      ))}
+    </ul>
+  );
+}
+
+function VersionsWindow({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+  const { navigate } = useArea();
+  const [state, reload] = useOne<DocDetail>('doc', { id });
+  return (
+    <Overlay open title={title} onClose={onClose}>
+      {state.kind === 'ready' ? <VersionRows all={state.data.all} onChoose={(v) => { onClose(); navigate({ name: 'doc', id, version: v.id }); }} /> : <PageState state={state} onRetry={reload} variant="list" />}
+    </Overlay>
+  );
+}
+
+/** The business plan changed after the technical one was agreed: update it, or say that it still fits. */
+export function CheckAgain({ doc, onChanged }: { doc: DocDetail; onChanged: () => void }) {
+  const { source, navigate } = useArea();
+  const { t } = useWords();
+  const { report, banner } = useFail();
+  const { busy, run } = useBusy(report);
+  const { business } = doc;
+  if (!doc.again || !business) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-brand-cream px-3 py-2 text-base leading-7">
+      {banner}
+      <p className="m-0"><StatusChip tone="sand">{t('تحتاج مراجعة', 'Check again')}</StatusChip> {t(`اعتُمدت النسخة ${business.no} من خطة العمل بعد كتابة هذه الخطة. عدّلها، أو أكّد أنها ما زالت مناسبة.`, `Version ${business.no} of the business plan was agreed after this was written. Update this plan, or confirm it still fits.`)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button tone="secondary" onClick={() => navigate({ name: 'doc', id: business.docId, version: business.id })}>{t('فتح خطة العمل', 'Open the business plan')}</Button>
+        <Button tone="secondary" busy={busy === 'fits'} disabledReason={doc.canFit ? undefined : t('للمسؤول التقني', 'For the technical lead')} onClick={() => { void run('fits', async () => { await pr(source, 'plan.fits', { id: doc.id, businessVersionId: business.id }); onChanged(); }); }}>{t('ما زالت مناسبة', 'It still fits')}</Button>
+      </div>
     </div>
   );
 }
 
-function PlanBody({ id, subject }: { id: string; subject: Subject }) {
+/** Which business plan version the technical plan answers. */
+export function FitsLine({ version }: { version: Version }) {
+  const { t, language } = useWords();
+  if (!version.fits) return null;
+  return <p className="m-0 text-sm leading-6 text-brand-earth">{version.fits.by
+    ? <>{t(`تناسب النسخة ${version.fits.no} من خطة العمل، أكّد ذلك`, `Fits version ${version.fits.no} of the business plan, confirmed by`)} <bdi>{version.fits.by.name}</bdi>{version.fits.at && ` · ${whenWords(version.fits.at, language)}`}</>
+    : t(`مكتوبة على النسخة ${version.fits.no} من خطة العمل`, `Written for version ${version.fits.no} of the business plan`)}</p>;
+}
+
+/** The two plans on a goal's or product's page: what we imagine and why, then how we build it. */
+export function PlanCards({ plans, subject, canPlan, onChanged }: { plans: Plans; subject: Subject; canPlan: boolean; onChanged: () => void }) {
+  return <>{(['business', 'technical'] as const).map((type) => <PlanCard key={type} type={type} plan={plans[type]} business={plans.business} subject={subject} canPlan={canPlan} onChanged={onChanged} />)}</>;
+}
+
+function PlanCard({ type, plan, business, subject, canPlan, onChanged }: { type: PlanType; plan: Doc | null; business: Doc | null; subject: Subject; canPlan: boolean; onChanged: () => void }) {
   const { t } = useWords();
   const { navigate } = useArea();
-  const [state, reload] = useOne<DocDetail>('doc', { id });
+  const [open, setOpen] = useState<'write' | 'versions' | null>(null);
+  const isBusiness = type === 'business';
+  const none = isBusiness
+    ? (subject.goalId ? t('لا توجد خطة عمل. يمكن للهدف الصغير أن يكتفي بالخطة التقنية.', 'No business plan. A small goal can do with the technical plan alone.') : t('لا توجد خطة عمل بعد', 'No business plan yet'))
+    : business && !business.current ? t('لا توجد خطة تقنية بعد. تُكتب بعد اعتماد خطة العمل.', 'No technical plan yet. It is written once the business plan is agreed.') : t('لا توجد خطة تقنية بعد', 'No technical plan yet');
+  const waits = plan?.proposed;
+  return (
+    <Card title={t(...docWords[type])} help={isBusiness
+      ? t('ما الذي نتخيله ولماذا. يكتبها مدير المنتج أو محلل الأعمال، ويوافق عليها المسؤول التقني.', 'What we imagine, and why. The product manager or a business analyst writes it, and the technical lead agrees it.')
+      : t('كيف نبنيه. يكتبها المسؤول التقني، ويوافق عليها مدير المنتج.', 'How we will build it. The technical lead writes it, and the product manager agrees it.')}
+      actions={plan && plan.versions > 1 ? <Button tone="secondary" onClick={() => setOpen('versions')}>{t(`النسخ (${plan.versions})`, `Versions (${plan.versions})`)}</Button> : undefined}>
+      {!plan ? <EmptyLine message={none} action={{ label: isBusiness ? t('كتابة خطة العمل', 'Write the business plan') : t('كتابة الخطة التقنية', 'Write the technical plan'), onClick: () => setOpen('write'), disabledReason: canPlan ? undefined : t('تحتاج صلاحية كتابة الخطط', 'You need permission to write plans') }} /> : (
+        <div className="flex flex-col gap-3">
+          {waits ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-brand-cream px-3 py-2 text-base">
+              <StatusChip tone="sand">{plan.current ? t('تعديل ينتظر الموافقة', 'A change waits to be agreed') : t('تنتظر الموافقة', 'Waiting to be agreed')}</StatusChip>
+              <span className="min-w-0 flex-1 text-brand-earth">{waits.waitingOn?.length ? `${t('ننتظر', 'Waiting on')} ${waits.waitingOn.map((p) => p.name).join(t('، ', ', '))}` : ''}</span>
+              <Button onClick={() => navigate({ name: 'doc', id: plan.id, version: waits.id })}>{t('فتحها', 'Open it')}</Button>
+            </div>
+          ) : !plan.current && (
+            <div className="flex flex-wrap items-center gap-2 text-base">
+              <span className="min-w-0 flex-1">{t('لم يوافَق على آخر نسخة.', 'The last version was not agreed.')}</span>
+              <Button onClick={() => navigate({ name: 'doc', id: plan.id })}>{t('فتحها', 'Open it')}</Button>
+            </div>
+          )}
+          {/* Read again when the business plan beside it changes, or it was looked at. */}
+          {(plan.current ?? waits) && <PlanBody key={`${(plan.current ?? waits)!.id}:${business?.current?.id ?? ''}:${plan.again ?? ''}`} id={plan.id} subject={subject} onChanged={onChanged} />}
+        </div>
+      )}
+      {open === 'write' && <DocForm kind="plan" planType={type} subject={subject} onClose={() => setOpen(null)} onSaved={onChanged} />}
+      {open === 'versions' && plan && <VersionsWindow id={plan.id} title={isBusiness ? t('نسخ خطة العمل', 'Versions of the business plan') : t('نسخ الخطة التقنية', 'Versions of the technical plan')} onClose={() => setOpen(null)} />}
+    </Card>
+  );
+}
+
+function PlanBody({ id, subject, onChanged }: { id: string; subject: Subject; onChanged: () => void }) {
+  const { t, language } = useWords();
+  const { navigate } = useArea();
+  const [state, reload, , refresh] = useOne<DocDetail>('doc', { id });
   const [full, setFull] = useState(false);
   const [picked, setPicked] = useState<PickedLines | null>(null);
   if (state.kind !== 'ready') return state.kind === 'loading' ? <LoadingShapes variant="list" label={t('جارٍ التحميل', 'Loading')} /> : <PageState state={state} onRetry={reload} />;
-  const version = state.data.current;
+  const version = state.data.current ?? state.data.proposed;
   if (!version) return null;
+  const title = docTitle(state.data, language);
   return (
     <>
-      <VersionLine version={version} />
-      <ShortReader version={version} docTitle={state.data.title} onFull={() => setFull(true)} onPick={setPicked} />
+      <CheckAgain doc={state.data} onChanged={() => { refresh(); onChanged(); }} />
+      <div><VersionLine version={version} /><FitsLine version={version} /></div>
+      <ShortReader version={version} docTitle={title} onFull={() => setFull(true)} onPick={setPicked} />
       {full && (
-        <Overlay open size="wide" title={state.data.title} onClose={() => setFull(false)} secondary={{ label: t('فتح صفحة الخطة', 'Open the plan’s page'), onClick: () => { setFull(false); navigate({ name: 'doc', id }); } }}>
-          <FullReader version={version} docTitle={state.data.title} onPick={(next) => { setFull(false); setPicked(next); }} />
+        <Overlay open size="wide" title={title} onClose={() => setFull(false)} secondary={{ label: t('فتح صفحة الخطة', 'Open the plan’s page'), onClick: () => { setFull(false); navigate({ name: 'doc', id }); } }}>
+          <FullReader version={version} docTitle={title} onPick={(next) => { setFull(false); setPicked(next); }} />
         </Overlay>
       )}
       {picked && <CommentWhere picked={picked} subject={subject} onClose={() => setPicked(null)} />}

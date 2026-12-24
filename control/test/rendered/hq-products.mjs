@@ -113,7 +113,7 @@ async function walk() {
   });
   await step('no building without an agreed plan', page, async () => { await button('Start planning').click(); await closed('Start building'); });
   await step('the plan is written and agreed', page, async () => {
-    await button('Write the plan').first().click();
+    await button('Write the technical plan').first().click();
     await write('Summary in three lines', 'One short way through.');
     await write('The plan', '## Steps\n1. Open the page\n2. Try the button\n3. Read the answer');
     await inside('Send to be agreed').click(); await gone();
@@ -125,6 +125,20 @@ async function walk() {
     await page.locator('.pr-choose').first().focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /Comment on this/ }).click(); await page.locator('blockquote, .pr-quote').getByText('Open the page').first().waitFor();
     await go(page, goal);
+  });
+  await step('a business plan changes, its first version stays, and the technical plan is looked at again', page, async () => {
+    await button('Write the business plan').click(); await write('Summary in three lines', 'Anyone can finish it.'); await write('The plan', '## Who\nA new employee');
+    await inside('Send to be agreed').click(); await gone();
+    await page.getByText('Anyone can finish it.').first().waitFor();
+    await closed('Start building'); await shot('two-plans');
+    await button('It still fits').click(); await button('It still fits').waitFor({ state: 'detached' });
+    await page.goto(`${origin}/${goal}`); await heading('Sample walk goal');
+    await page.getByRole('button', { name: 'Full view' }).first().click(); await inside('Open the plan’s page').click(); await heading(/^Business plan/);
+    await button('Propose a change').click(); await write('What changed and why?', 'Two people now'); await write('The plan', '## Who\nTwo new employees'); await inside('Send to be agreed').click(); await gone();
+    await go(page, goal); await heading('Sample walk goal'); await button('Versions (2)').click(); await shot('versions');
+    await dialog().getByRole('button', { name: /Version 1/ }).click();
+    await page.getByText('This is an earlier version, kept as it was.').waitFor(); await page.getByText('A new employee').first().waitFor(); await shot('old-version');
+    await go(page, goal); await heading('Sample walk goal'); await button('It still fits').click(); await button('It still fits').waitFor({ state: 'detached' });
   });
   await step('building, then sent for checking', page, async () => {
     await button('Start building').click();
@@ -195,10 +209,27 @@ async function sweep(size, language) {
     const href = await page.evaluate((name) => [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).find((h) => h.startsWith(`#/${name}/`)), kind);
     if (href) list.push(href.slice(2)); else fail(where.name, `no ${kind} to open from ${from}`);
   }
-  for (const path of list) {
-    const label = `${where.name} ${path.split('/')[0]}${path.startsWith('account/') ? `-${path.split('/')[1]}` : ''}`;
+  // A plan's own page, and a goal whose plans changed, reached the way a person does.
+  const goalPath = list.find((path) => path.startsWith('goal/'));
+  if (goalPath) {
+    const ar = language === 'ar';
+    await go(page, `#/${goalPath}`); await page.getByRole('button', { name: ar ? 'عرض كامل' : 'Full view', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: ar ? 'فتح صفحة الخطة' : 'Open the plan’s page' }).click(); await page.waitForFunction(() => window.location.hash.startsWith('#/doc/'));
+    list.push((await page.evaluate(() => window.location.hash)).slice(2));
+    await go(page, `#/${goalPath}?tab=relations`); await page.locator('main a[href^="#/goal/"]').filter({ hasText: 'قراءة قوائم الأسعار' }).first().click();
+    await page.getByRole('heading', { name: 'قراءة قوائم الأسعار', level: 1 }).waitFor();
+    const talk = page.locator('main a[href^="#/discussion/"]').first(); await talk.waitFor();
+    list.push(`${(await talk.getAttribute('href')).slice(2)}#beside`);
+  }
+  for (const spot of list) {
+    const [path, beside] = spot.split('#');
+    const label = `${where.name} ${path.split('/')[0]}${path.startsWith('account/') ? `-${path.split('/')[1]}` : ''}${beside ? ' beside' : ''}`;
     await go(page, `#/${path}`);
     await page.waitForTimeout(700); await settle(page, label);
+    if (beside) {
+      await page.getByRole('button', { name: /^(More actions|إجراءات أخرى)$/ }).filter({ visible: true }).first().click();
+      await page.getByRole('menuitem', { name: /Plan beside it|عرض الخطة بجانب النقاش/ }).click(); await page.locator('.pr-side-by-side--two .pr-choose, .pr-side-by-side--two .pr-rich').first().waitFor(); await settle(page, label);
+    }
     const found = await page.evaluate((min) => {
       const seen = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.opacity !== '0' && !el.closest('.sr-only'); };
       const words = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());

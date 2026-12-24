@@ -63,8 +63,12 @@ async function seed(db: Db, owner: string, lead: string, manager: string) {
   const prices = await run(manager, 'goal.save', { title: 'قراءة قوائم الأسعار', productId: engineer, want: 'العميل يرفع قائمة أسعار بأي شكل، فتظهر وحداته بأسعارها جاهزة للمراجعة خلال دقيقة.', ownerId: lead, helpers: [], targetOn: day(9), versionOne: true, doneWhen: ['قائمة PDF واضحة تُقرأ كاملة بلا خطأ', 'الصفحة المصورة تُقرأ أو يظهر سؤال واضح', 'لا يُحفظ أي سعر قبل موافقة شخص'] });
   await run(manager, 'line.save', { goalId: prices.id, title: 'الأسعار المحفوظة تطابق القائمة تماماً', need: 'owner' });
   await run(lead, 'goal.step', { id: prices.id, step: 'planning' });
-  const plan = await run(lead, 'doc.save', { goalId: prices.id, kind: 'plan', brief: 'نقرأ الملف على جهاز العميل، ونستعين بالذكاء الاصطناعي في الصفحات المصورة فقط.\nما لم نفهمه يظهر أولاً.\nلا يُحفظ شيء قبل موافقة شخص.', body: PLAN_ONE });
   const agree = async (docId: string) => { const doc = await run(owner, 'doc', { id: docId }); for (const p of doc.proposed?.waitingOn ?? []) await run(p.id, 'plan.answer', { versionId: doc.proposed.id, agree: true }); return run(owner, 'doc', { id: docId }); };
+  const BUSINESS = '## من يستخدمه\nموظف المبيعات أو مدير المشروع، وغالباً ليس تقنياً.\n\n## كيف نتخيله\n- يرفع القائمة كما وصلته\n- يرى كل وحدة وسعرها قبل الحفظ\n- يوافق مرة واحدة\n\n## الأهم\nألا يُحفظ سعر خاطئ أبداً، حتى لو استغرقت القراءة وقتاً أطول.\n\n## ما لا نريده\nشاشة إعدادات قبل أن يبدأ.';
+  const wish = await agree((await run(manager, 'doc.save', { goalId: prices.id, kind: 'plan', type: 'business', brief: 'يرفع الموظف قائمة الأسعار كما هي، ويراجع وحداته، ثم يوافق مرة واحدة.', body: BUSINESS })).id);
+  await run(manager, 'doc.save', { id: wish.id, baseId: wish.current.id, brief: wish.current.brief, change: 'أضفنا أن يعرف الموظف ما الذي تغيّر عن القائمة السابقة.', body: BUSINESS.replace('- يوافق مرة واحدة', '- يرى ما تغيّر عن القائمة السابقة\n- يوافق مرة واحدة') });
+  await agree(wish.id);
+  const plan = await run(lead, 'doc.save', { goalId: prices.id, kind: 'plan', type: 'technical', brief: 'نقرأ الملف على جهاز العميل، ونستعين بالذكاء الاصطناعي في الصفحات المصورة فقط.\nما لم نفهمه يظهر أولاً.\nلا يُحفظ شيء قبل موافقة شخص.', body: PLAN_ONE });
   const agreed = await agree(plan.id);
   const talk = await run(manager, 'discussion.start', { goalId: prices.id, kind: 'discussion', title: 'ماذا يحدث لو تكرر رقم الوحدة؟', body: `[@المسؤول التقني (مثال)](hq:person/${lead}) بعض المشاريع تستخدم رقم الوحدة نفسه في كل مبنى. في الخطة نطابق بالرقم والمبنى، لكن الملفات لا تذكر المبنى دائماً.`, needsReply: [lead], comments: [] });
   const lines = PLAN_ONE.split('\n'); const spot = lines.findIndex((l) => l.startsWith('3. نطابق')) + 1; const shot = lines.findIndex((l) => l.startsWith('2. الصفحات')) + 1;
@@ -82,9 +86,11 @@ async function seed(db: Db, owner: string, lead: string, manager: string) {
 
   const units = await run(manager, 'goal.save', { title: 'قراءة مخططات الوحدات', productId: engineer, want: 'من مخطط الوحدة نعرف غرفها ومساحة كل غرفة، وتظهر في صفحة الوحدة.', ownerId: owner, helpers: [lead], targetOn: day(5), versionOne: true, doneWhen: ['مخطط واضح يعطي الغرف ومساحاتها'] });
   await run(owner, 'goal.step', { id: units.id, step: 'planning' });
-  const unitsPlan = await run(lead, 'doc.save', { goalId: units.id, kind: 'plan', brief: 'نبدأ بالمخططات الواضحة، ونسأل عند الشك.', body: '## الخطوات\n- نقرأ المخطط ونسمي كل غرفة\n- نقارن مجموع المساحات بمساحة الوحدة' });
+  const unitsPlan = await run(lead, 'doc.save', { goalId: units.id, kind: 'plan', type: 'technical', brief: 'نبدأ بالمخططات الواضحة، ونسأل عند الشك.', body: '## الخطوات\n- نقرأ المخطط ونسمي كل غرفة\n- نقارن مجموع المساحات بمساحة الوحدة' });
   await agree(unitsPlan.id);
   await run(owner, 'goal.step', { id: units.id, step: 'building' });
+  // Its business plan came later, so the technical plan waits to be looked at again.
+  await agree((await run(manager, 'doc.save', { goalId: units.id, kind: 'plan', type: 'business', brief: 'يرى العميل غرف الوحدة ومساحاتها من دون أن يكتبها أحد.', body: '## كيف نتخيله\n- يُرفع المخطط مرة واحدة\n- تظهر الغرف بأسمائها المعتادة\n\n## الأهم\nأن تطابق المساحات المخطط تماماً.' })).id);
   await run(owner, 'wait.add', { goalId: units.id, onGoalId: prices.id, why: 'نستخدم شاشة المراجعة نفسها' });
   await run(lead, 'now.save', { goalId: units.id, body: 'قرأنا 30 مخططاً.\nالخطأ الباقي في الغرف المفتوحة على بعضها.' }, 'connector');
 
@@ -93,7 +99,8 @@ async function seed(db: Db, owner: string, lead: string, manager: string) {
   const whats = await run(manager, 'goal.save', { title: 'ربط رقم واتساب الرسمي', productId: id('WhatsApp'), want: 'العميل يربط رقمه الرسمي بنفسه خلال عشر دقائق وتصل رسائله إلى التطبيق.', ownerId: lead, targetOn: day(14), versionOne: true, doneWhen: ['عميل يربط رقماً تجريبياً بلا مساعدة'] });
   await run(manager, 'wait.add', { goalId: whats.id, outside: 'مراجعة Meta', contactId: manager, why: 'موافقة التطبيق' });
   await run(lead, 'goal.step', { id: whats.id, step: 'planning' });
-  await run(manager, 'doc.save', { goalId: whats.id, kind: 'plan', brief: 'نبدأ بتسجيل واحد داخل التطبيق، ثم نفحص الرقم ونرسل رسالة تجربة.', body: '## الخطوات\n- زر واحد «ربط الرقم»\n- رسالة تجربة بعد الربط\n\n## متى نعرف أنه نجح\n- وصول الرسالة والرد عليها من التطبيق' });
+  await run(manager, 'doc.save', { goalId: whats.id, kind: 'plan', type: 'business', brief: 'نبدأ بتسجيل واحد داخل التطبيق، ثم نفحص الرقم ونرسل رسالة تجربة.', body: '## الخطوات\n- زر واحد «ربط الرقم»\n- رسالة تجربة بعد الربط\n\n## متى نعرف أنه نجح\n- وصول الرسالة والرد عليها من التطبيق' });
+  await agree((await run(manager, 'doc.save', { productId: engineer, kind: 'plan', type: 'business', brief: 'نبدأ بقوائم الأسعار، ثم المخططات، ثم النموذج ثلاثي الأبعاد.', body: '## الصورة الكاملة\nيرفع العميل ملفات مشروعه مرة واحدة، فتكتمل بيانات كل وحدة.\n\n## الترتيب\n1. قوائم الأسعار\n2. مخططات الوحدات\n3. النموذج ثلاثي الأبعاد' })).id);
   const pay = await run(owner, 'goal.save', { title: 'روابط الدفع', productId: id('Payments'), want: 'المستأجر يدفع من رابط يصله، ويُسجل المبلغ على فاتورته وحده.', ownerId: lead, targetOn: day(30), versionOne: true, doneWhen: ['دفعة تجريبية تُسجل على فاتورتها'] });
   await run(lead, 'goal.step', { id: pay.id, step: 'planning' });
   await run(manager, 'goal.save', { title: 'توزيع العملاء على فريق المبيعات', productId: id('CRM'), want: 'كل عميل جديد يصل إلى البائع المناسب فوراً حسب القواعد التي تختارها الشركة.', ownerId: owner, targetOn: day(20), versionOne: true });

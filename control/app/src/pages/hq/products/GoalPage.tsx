@@ -20,7 +20,7 @@ import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { Card, Fold, LiveLinks, PageState, Pairs, useArea, useBusy, useFail, useMay, useOne, useWords, whenWords } from './parts';
 import { GoalForm, HealthForm, LineForm, ReadyForm, ResultForm, StepForm, type Subject } from './forms';
-import { FileOpen, PlanCard } from './PlanView';
+import { FileOpen, PlanCards } from './PlanView';
 import { NowCard, SharedTabs } from './Shared';
 import { Rich } from './Rich';
 import { buildBlock, eventText, fullName, healthWords, lateWords, needWords, personName, stepWords, viaWords } from './words';
@@ -60,7 +60,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
   const main = (
     <>
       <NowCard now={goal.now} subject={subject} mine={goal.answersNow} waits={goal.waits} onChanged={() => { refresh(); reloadTurn(); }} />
-      <Card title={t('الخطة', 'Plan')}><PlanCard plan={goal.plan} subject={subject} canPlan={(may(PLAN) || goal.builds) && !finished} onChanged={refresh} /></Card>
+      <PlanCards plans={goal.plans} subject={subject} canPlan={(may(PLAN) || goal.builds) && !finished} onChanged={() => { refresh(); reloadTurn(); }} />
       <LinesCard goal={goal} spot={route.line} onOpen={setOpen} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
       <section className="rounded-2xl border border-brand-earth/15 bg-white px-4 pb-2 pt-1">
         <SharedTabs subject={subject} counts={goal.counts} canLead={goal.canLead} onChanged={refresh} tab={route.tab ?? 'discussions'} onTab={(tab) => navigate({ name: 'goal', id: goal.id, tab })} />
@@ -113,7 +113,7 @@ export default function GoalPage({ route }: { route: Extract<HqRoute, { name: 'g
           onConfirm={async () => { saved(await pr<GoalDetail>(source, 'goal.step', { id: goal.id, step: 'live' })); close(); }} />
         <ConfirmAction open={open?.kind === 'removeLine'} onClose={close} title={t('حذف هذا البند؟', 'Remove this line?')} consequence={t('لن يُفحص بعد الآن. يبقى ذكره في سجل الهدف.', 'It will no longer be checked. The goal’s history keeps it.')} actionLabel={t('حذف', 'Remove')}
           onConfirm={async () => { if (open?.kind === 'removeLine') saved(await pr<GoalDetail>(source, 'line.delete', { id: open.line.id })); close(); }} />
-        <ConfirmAction open={open?.kind === 'delete'} onClose={close} title={t('حذف الهدف نهائياً؟', 'Delete the goal for good?')} consequence={t('تُحذف خطته ونقاشاته وقراراته ومستنداته، ولا يمكن استرجاعها. إن كنت تريد إيقافه فقط فاختر «أُلغي» من حالته.', 'Its plan, discussions, decisions and documents are deleted and cannot be brought back. To stop it only, set its state to Dropped.')} actionLabel={t('حذف نهائي', 'Delete for good')} typeToConfirm={goal.title}
+        <ConfirmAction open={open?.kind === 'delete'} onClose={close} title={t('حذف الهدف نهائياً؟', 'Delete the goal for good?')} consequence={t('تُحذف خططه ونقاشاته وقراراته ومستنداته، ولا يمكن استرجاعها. إن كنت تريد إيقافه فقط فاختر «أُلغي» من حالته.', 'Its plans, discussions, decisions and documents are deleted and cannot be brought back. To stop it only, set its state to Dropped.')} actionLabel={t('حذف نهائي', 'Delete for good')} typeToConfirm={goal.title}
           onConfirm={async () => { await pr(source, 'goal.delete', { id: goal.id }); reloadTurn(); navigate(up); }} />
       </div>
     </LiveLinks>

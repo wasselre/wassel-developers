@@ -13,7 +13,8 @@ function lines(n, language) {
 export function noticeWords(kind, data = {}, language = 'ar') {
   const t = (ar, en) => (language === 'en' ? en : ar);
   const by = data.by ?? '';
-  const title = `«${data.title ?? ''}»`;
+  const name = data.title ?? '';
+  const title = `«${language === 'en' ? name.replace(/^خطة العمل: /, 'Business plan: ').replace(/^الخطة التقنية: /, 'Technical plan: ') : name}»`;
   switch (kind) {
     case 'mention': return t(`${by} ذكرك في ${title}`, `${by} mentioned you in ${title}`);
     case 'reply': return t(`${by} ينتظر ردك في ${title}`, `${by} needs your answer in ${title}`);

@@ -9,7 +9,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { pr, type Turn, type TurnItem } from '../../../data/products';
 import type { LoadState } from '../ui';
 import { Card, GoalRow, PageState, Row, Rows, useArea, useFail, useWords, whenWords } from './parts';
-import { commentsWords, fullName, linesWords, talkWords } from './words';
+import { docName, commentsWords, fullName, linesWords, talkWords } from './words';
 
 export default function TurnPage({ state, reload, refresh }: { state: LoadState<Turn>; reload: () => void; refresh: () => void }) {
   const { navigate, me } = useArea();
@@ -49,7 +49,7 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
   const where = item.goalTitle ?? fullName(item.product, language);
   const words: Record<TurnItem['type'], [title: string, note: string]> = {
     mention: [item.title, `${by}: ${item.text ?? ''}`],
-    named: [item.titleAr && language === 'ar' ? item.titleAr : item.title, t(`${by} ذكرك في هذه الخطة أو المستند`, `${by} mentioned you in this plan or document`)],
+    named: [docName(item.title, language), t(`${by} ذكرك في هذه الخطة أو المستند`, `${by} mentioned you in this plan or document`)],
     decide: [item.title, t(`${by} يقترح هذا القرار وينتظر اعتمادك`, `${by} suggests this decision and waits for you`)],
     place: [item.title, t('بلا منتج: ضعه تحت منتج أو أغلقه', 'No product yet: put it under one, or close it')],
     placeGoal: [item.title, t('هدف بلا منتج: ضعه تحت منتج', 'A goal with no product: put it under one')],
@@ -57,7 +57,9 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
     now: [language === 'ar' ? item.titleAr ?? item.title : item.title, t(`كتب ${by} مسودة «الآن» وتنتظر اعتمادك`, `${by} drafted “Now”; it waits for your approval`)],
     goal: [item.title, ''],
     lines: [item.title, `${linesWords(item.lines?.length ?? 0, language)}: ${item.lines?.map((line) => line.title).join(t('، ', ', ')) ?? ''}`],
-    plan: [item.title, item.disagreed ? t('لم يتفق المراجعون على الخطة، والقرار لك', 'They disagree; the decision is yours') : `${t('خطة تنتظر موافقتك', 'A plan waits for your agreement')}${item.text ? `: ${item.text}` : ''}`],
+    write: [language === 'ar' ? item.titleAr ?? item.title : item.title, t('اعتُمدت خطة العمل. اكتب الخطة التقنية', 'The business plan is agreed. Write the technical plan')],
+    again: [language === 'ar' ? item.titleAr ?? item.title : item.title, t('تغيّرت خطة العمل. راجع الخطة التقنية', 'The business plan changed. Check the technical plan')],
+    plan: [docName(item.title, language), item.disagreed ? t('لم يتفق المراجعون على الخطة، والقرار لك', 'They disagree; the decision is yours') : `${t('خطة تنتظر موافقتك', 'A plan waits for your agreement')}${item.text ? `: ${item.text}` : ''}`],
     live: [item.title, t('جميع البنود تعمل. أطلقه للعملاء ثم سجّل إطلاقه', 'Every line works. Release it, then mark it live')],
   };
   const [title, note] = words[item.type];

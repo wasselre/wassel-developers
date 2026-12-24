@@ -9,9 +9,9 @@ email. It replaces the Goals page, New asks, the daily update form and developme
 | Page | Address | What it answers |
 | --- | --- | --- |
 | My turn | `#/turn` (first page) | who needs my answer (Reply), what I build next (Do), what I must try or agree (Check) |
-| Products | `#/products`, `#/product/<id>` | what we want, where it stands now, the plan, what a client can be told today, its goals |
-| Goal | `#/goal/<id>` | its step, one responsible person, the plan, "Done when", the builder's checklist |
-| Discussion | `#/discussion/<id>` | the only place people talk; the plan opens beside it and chosen lines are commented on |
+| Products | `#/products`, `#/product/<id>` | what we want, where it stands now, its two plans, what a client can be told today, its goals |
+| Goal | `#/goal/<id>` | its step, one responsible person, its two plans, "Done when", the builder's checklist |
+| Discussion | `#/discussion/<id>` | the only place people talk; either plan, in any version, opens beside it and chosen lines are commented on |
 | Plan or document | `#/doc/<id>` | the text, its versions, what changed between two of them, who agreed |
 | Dashboard | `#/dashboard` | goals live of the total, product by step, what holds most back; no counts per person |
 | + (every page) | | the quick actions, linked to any product or goal without opening it |
@@ -20,16 +20,24 @@ Products have parts, two levels only. A part's product manager and technical lea
 
 ## Rules the database keeps
 
-All in `control/supabase/migrations/20261223200000_hq_products.sql`, `control_private.hq_pr_run(actor, via, op, args)`.
+All in `control/supabase/migrations/20261223200000_hq_products.sql` and `20261224100000_hq_plan_types.sql`, `control_private.hq_pr_run(actor, via, op, args)`.
 
-- **Steps:** Wanted, Planning, Building, On TEST, Live. Building needs a product, a responsible person, an agreed plan
-  and at least one "Done when" line. Live needs every line to work, and a lead marks it. Late, stuck and postponed are
+- **Steps:** Wanted, Planning, Building, On TEST, Live. Building needs a product, a responsible person, an agreed
+  technical plan that fits the business plan, and at least one "Done when" line. Live needs every line to work, and a lead marks it. Late, stuck and postponed are
   separate from the step.
 - **Who checks:** each line is a business need (product manager), technical (technical lead), or the owner's (money,
   prices, permissions, company access), or a named person. Whoever builds the goal never checks it. A line left with
   nobody can take an independent Claude review, with its report. A failed line returns to the builder alone.
-- **Plans:** one current version. A change is proposed with its reason, and both leads agree. Writing it counts as the
-  writer's own agreement.
+- **Two plans**, on a product and on a goal. The *business plan* says what we imagine and why (product manager or
+  business analyst); the *technical plan* says how we build it (technical lead). On a product they cover the whole and
+  the order of its goals; on a goal, only that goal. A small goal can do with the technical plan alone, but a business
+  plan that exists is agreed before building starts.
+- **Versions:** each plan has one current version, and every earlier one stays readable. A change is proposed with its
+  reason, and both leads agree. Writing it counts as the writer's own agreement, so the product manager's plan waits for
+  the technical lead only, and the other way round.
+- **Check again:** a technical version remembers the business version it was written for. When a newer business plan is
+  agreed, the technical lead updates the technical plan or confirms that it still fits (`plan.fits`); building does not
+  start before that. A goal already being built keeps going and shows the mark.
 - **"Now":** at most eight lines that replace the old text. Anyone but the responsible person, and Claude, saves a draft.
 - **Discussions:** a comment keeps the words and version it was written on. Whoever is asked stays "waited on" until
   they answer or press Seen.

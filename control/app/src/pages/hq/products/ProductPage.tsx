@@ -13,13 +13,13 @@ import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { Card, Fold, GoalRow, LiveLinks, PageState, Pairs, Row, Rows, useArea, useBusy, useFail, useMay, useOne, useWords } from './parts';
 import { GoalForm, ProductForm, type Subject } from './forms';
-import { PlanCard } from './PlanView';
+import { PlanCards } from './PlanView';
 import { NowCard, SharedTabs } from './Shared';
 import { Rich } from './Rich';
 import { fullName, goalsWords, nameOf, personName } from './words';
 
 export default function ProductPage({ route }: { route: Extract<HqRoute, { name: 'product' }> }) {
-  const { source, navigate } = useArea();
+  const { source, navigate, reloadTurn } = useArea();
   const { t, language } = useWords();
   const may = useMay();
   const phone = useNarrowScreen();
@@ -34,7 +34,7 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
   const main = (
     <>
       <NowCard now={product.now} subject={subject} mine={product.answersNow} waits={product.waits} onChanged={refresh} />
-      <Card title={t('الخطة العامة', 'General plan')}><PlanCard plan={product.plan} subject={subject} canPlan={plans || may(BUILD)} onChanged={refresh} /></Card>
+      <PlanCards plans={product.plans} subject={subject} canPlan={plans || may(BUILD)} onChanged={() => { refresh(); reloadTurn(); }} />
       <section className="rounded-2xl border border-brand-earth/15 bg-white px-4 pb-2 pt-1">
         <SharedTabs subject={subject} counts={product.counts} canLead={product.canLead} onChanged={refresh} tab={route.tab ?? 'goals'} onTab={(tab) => navigate({ name: 'product', id: product.id, tab: tab === 'goals' ? undefined : tab })}
           first={[{ key: 'goals', label: t('الأهداف', 'Goals'), count: product.goals.filter((g) => g.step !== 'live').length, content: <GoalList goals={product.goals} canLead={product.canLead} onAdd={plans ? () => setOpen('goal') : undefined} onChanged={refresh} /> }]} />

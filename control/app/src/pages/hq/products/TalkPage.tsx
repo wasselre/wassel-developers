@@ -12,16 +12,16 @@ import { SelectField } from '@/components/ui/standard/SelectField';
 import { ViewSwitch } from '@/components/ui/standard/ViewSwitch';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import type { ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
-import { pr, BUILD, DISCUSS, PLAN, type Comment, type DocDetail, type Message, type StoredFile, type TalkDetail } from '../../../data/products';
+import { pr, BUILD, DISCUSS, PLAN, type Comment, type DocDetail, type Message, type StoredFile, type TalkDetail, type Version } from '../../../data/products';
 import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { AskField, Attach, DecisionForm, DocForm, FormWindow, GoalForm, written, type Subject } from './forms';
 import { plain, toStored } from './markdown';
 import { Fold, LiveLinks, PageState, useArea, useBusy, useFail, useKept, useMay, useOne, useWords, whenWords, Card } from './parts';
-import { FileOpen, FullReader, MoveTalk, ShortReader, VersionLine, WithBody, draftKey, linesText, newDraft, type Held, type PickedLines, type TalkDraft } from './PlanView';
+import { FileOpen, FullReader, MoveTalk, ShortReader, VersionLine, WithBody, draftKey, versionState, linesText, newDraft, type Held, type PickedLines, type TalkDraft } from './PlanView';
 import { Rich } from './Rich';
 import { EMPTY, Writer, type Written } from './Writer';
-import { fullName, talkWords, viaWords } from './words';
+import { docName, docTitle, docWords, fullName, talkWords, viaWords } from './words';
 
 type Actions = {
   reply: (comment: Comment) => void; settle: (comment: Comment, settled: boolean) => void; apply: (comment: Comment) => void; quote: (message: Message, lines: { from: number; to: number }) => void;
@@ -39,7 +39,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
   const [draft, setDraft, clearDraft] = useKept<TalkDraft>(draftKey(route.id), useMemo(newDraft, [route.id]));
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [beside, setBeside] = useState<string | null>(null);
-  const [besideVersion, setBesideVersion] = useState<{ id: string; from: number; to: number } | null>(null);
+  const [besideVersion, setBesideVersion] = useState<{ id: string; from?: number; to?: number } | null>(null);
   const [full, setFull] = useState<'talk' | 'plan' | null>(null);
   const [window_, setWindow] = useState<'decision' | 'goal' | 'move' | 'close' | 'rename' | null>(null);
   const [applying, setApplying] = useState<Comment | null>(null);
@@ -115,7 +115,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
         <Decisions talk={talk} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
         <div className={`pr-side-by-side ${beside ? 'pr-side-by-side--two' : ''}`}>
           {beside && (
-            <Beside docs={talk.docs} id={beside} version={besideVersion} onChoose={(id) => { setBeside(id); setBesideVersion(null); }} onPick={can ? pickPlan : undefined} onFull={() => setFull('plan')} onClose={() => setBeside(null)} />
+            <Beside docs={talk.docs} id={beside} version={besideVersion} onChoose={(id) => { setBeside(id); setBesideVersion(null); }} onVersion={(id) => setBesideVersion({ id })} onPick={can ? pickPlan : undefined} onFull={() => setFull('plan')} onClose={() => setBeside(null)} />
           )}
           <section aria-label={t('الرسائل', 'Messages')} className="flex min-w-0 flex-col gap-3">
             {thread(false)}
@@ -127,7 +127,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
             <div className="flex flex-col gap-3">
               {planId && <ViewSwitch id="talk-full" panelId="talk-full-panel" label={t('ما يُعرض', 'What is shown')} value={full} onChange={(key) => setFull(key as 'talk' | 'plan')} items={[{ key: 'talk', label: t('النقاش', 'Discussion') }, { key: 'plan', label: t('الخطة', 'Plan') }]} />}
               <div id="talk-full-panel" role={planId ? 'tabpanel' : undefined}>
-                {full === 'plan' && planId ? <FullDoc id={planId} onPick={can ? pickPlan : undefined} /> : (
+                {full === 'plan' && planId ? <FullDoc docs={talk.docs} id={planId} version={besideVersion?.id ?? null} onChoose={(id) => { setBeside(id); setBesideVersion(null); }} onVersion={(id) => { setBeside(planId); setBesideVersion({ id }); }} onPick={can ? pickPlan : undefined} /> : (
                   <>
                     <FullTalk talk={talk} actions={actions} can={can} />
                     <div className="sticky bottom-0 -mx-1 mt-3 bg-white px-1 pt-2">{composer}</div>
@@ -219,13 +219,13 @@ function MessageCard({ message, actions, jump, can, open, inFull }: { message: M
 }
 
 function CommentCard({ comment, actions, can, open }: { comment: Comment; actions: Actions; can: boolean; open?: boolean }) {
-  const { t } = useWords();
+  const { t, language } = useWords();
   return (
     <li className={`rounded-xl bg-brand-cream p-3 ${comment.settledAt ? 'opacity-80' : ''}`}>
       {comment.replyTo ? <p className="m-0 mb-1 text-sm font-bold text-brand-earth">{t('رداً على تعليق', 'Answer to a comment')} <bdi>{comment.toBy?.name ?? ''}</bdi></p> : (
         <div className="mb-1 flex flex-wrap items-center gap-2 text-sm text-brand-earth">
           <button type="button" className="min-h-11 rounded-lg px-1 text-start font-bold text-brand-earth hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper" onClick={() => actions.openQuote(comment)}>
-            <bdi>{comment.docTitle ?? t('رسالة سابقة', 'An earlier message')}</bdi>{comment.versionNo && ` · ${t(`النسخة ${comment.versionNo}`, `version ${comment.versionNo}`)}`}
+            <bdi>{comment.docTitle ? docName(comment.docTitle, language) : t('رسالة سابقة', 'An earlier message')}</bdi>{comment.versionNo && ` · ${t(`النسخة ${comment.versionNo}`, `version ${comment.versionNo}`)}`}
           </button>
           {comment.changed && <StatusChip tone="sand">{t('تغيّر النص بعد التعليق', 'Changed since')}</StatusChip>}
           {comment.appliedNo ? <StatusChip tone="success">{t(`أُدرج في النسخة ${comment.appliedNo}`, `In version ${comment.appliedNo}`)}</StatusChip> : comment.settledAt && <StatusChip tone="success">{t('حُسم', 'Settled')}</StatusChip>}
@@ -368,38 +368,56 @@ function Decisions({ talk, onChanged, report }: { talk: TalkDetail; onChanged: (
   );
 }
 
-function Beside({ docs, id, version, onChoose, onPick, onFull, onClose }: {
-  docs: TalkDetail['docs']; id: string; version: { id: string; from: number; to: number } | null; onChoose: (id: string) => void; onPick?: (picked: PickedLines) => void; onFull: () => void; onClose: () => void;
-}) {
+type Shown = { docs: TalkDetail['docs']; id: string; onChoose: (id: string) => void; onVersion: (id: string) => void; onPick?: (picked: PickedLines) => void };
+
+/** Which plan or document, and which of its versions: the current one unless another is chosen. */
+function DocPick({ docs, id, all, version, onChoose, onVersion }: Omit<Shown, 'onPick'> & { all: Version[]; version?: Version }) {
   const { t } = useWords();
+  return (
+    <div className="flex flex-col gap-3">
+      {docs.length > 1 && <SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.kind === 'plan' ? `${t(...docWords[d.type])}${d.ofProduct ? t(' للمنتج', ' of the product') : ''}` : d.title }))} onChange={onChoose} />}
+      {all.length > 1 && version && <SelectField label={t('النسخة', 'Version')} value={version.id} options={all.map((v) => ({ value: v.id, label: `${v.no} · ${versionState(v, t)}` }))} onChange={onVersion} />}
+    </div>
+  );
+}
+const shownVersion = (doc: DocDetail, id: string | null) => [doc.current, doc.proposed, ...doc.all].find((v) => v && (id === null || v.id === id)) ?? undefined;
+
+function Beside({ docs, id, version, onChoose, onVersion, onPick, onFull, onClose }: Shown & { version: { id: string; from?: number; to?: number } | null; onFull: () => void; onClose: () => void }) {
+  const { t, language } = useWords();
   const [state, reload] = useOne<DocDetail>('doc', { id });
+  const doc = state.kind === 'ready' ? state.data : null;
+  const shown = doc ? shownVersion(doc, version?.id ?? null) : undefined;
+  const spot = version?.from && version.to ? { from: version.from, to: version.to } : null;
+  const waiting = doc?.current && doc.proposed && shown?.id === doc.current.id ? doc.proposed : null;
   return (
     <section aria-label={t('الخطة', 'The plan')} className="min-w-0 rounded-2xl border border-brand-earth/15 bg-white p-4">
-      <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
-        {docs.length > 1 ? <div className="min-w-0 flex-1"><SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.title }))} onChange={onChoose} /></div>
-          : <h2 className="m-0 text-xl font-bold leading-8"><bdi>{docs[0]?.title ?? t('الخطة', 'The plan')}</bdi></h2>}
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <h2 className="m-0 min-w-0 flex-1 text-xl font-bold leading-8">{!doc ? t('الخطة', 'The plan') : <bdi>{doc.kind === 'plan' ? t(...docWords[doc.type]) : doc.title}</bdi>}</h2>
         <Button tone="quiet" icon={<PanelRightOpen aria-hidden="true" size={18} />} onClick={onClose}>{t('إخفاء', 'Hide')}</Button>
       </div>
-      {state.kind !== 'ready' ? <PageState state={state} onRetry={reload} variant="list" /> : (() => {
-        const shown = [state.data.current, state.data.proposed, ...state.data.all].find((v) => v && (version ? v.id === version.id : true));
-        if (!shown) return <p className="m-0 text-base text-brand-earth">{t('لا نص بعد.', 'No text yet.')}</p>;
-        return (
-          <div className="flex flex-col gap-2">
-            <VersionLine version={shown} />
-            {shown.state === 'old' && <p className="m-0 text-base text-brand-earth">{t('هذه نسخة سابقة، وهي التي كُتب عليها التعليق.', 'This is an earlier version, the one the comment was written on.')}</p>}
-            {onPick && <p className="m-0 text-sm text-brand-earth">{t('اختر سطوراً لتعلّق عليها في رسالتك.', 'Choose lines to comment on them in your message.')}</p>}
-            <WithBody version={shown}>{(whole) => <ShortReader key={`${shown.id}:${version?.from ?? ''}`} version={whole} docTitle={state.data.title} onPick={onPick} spot={version} onFull={onFull} />}</WithBody>
-          </div>
-        );
-      })()}
+      <div className="mb-3 empty:hidden"><DocPick docs={docs} id={id} all={doc?.all ?? []} version={shown} onChoose={onChoose} onVersion={onVersion} /></div>
+      {!doc ? <PageState state={state as Exclude<typeof state, { kind: 'ready' }>} onRetry={reload} variant="list" /> : !shown ? <p className="m-0 text-base text-brand-earth">{t('لا نص بعد.', 'No text yet.')}</p> : (
+        <div className="flex flex-col gap-2">
+          <VersionLine version={shown} />
+          {waiting && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-brand-cream px-3 py-2 text-base"><span className="min-w-0 flex-1">{t(`النسخة ${waiting.no} تنتظر الموافقة.`, `Version ${waiting.no} waits to be agreed.`)}</span><Button tone="secondary" onClick={() => onVersion(waiting.id)}>{t('عرضها', 'Show it')}</Button></div>}
+          {shown.state === 'old' && <p className="m-0 text-base text-brand-earth">{spot ? t('هذه نسخة سابقة، وهي التي كُتب عليها التعليق.', 'This is an earlier version, the one the comment was written on.') : t('هذه نسخة سابقة، محفوظة كما كانت.', 'This is an earlier version, kept as it was.')}</p>}
+          {onPick && <p className="m-0 text-sm text-brand-earth">{t('اختر سطوراً لتعلّق عليها في رسالتك.', 'Choose lines to comment on them in your message.')}</p>}
+          <WithBody key={shown.id} version={shown}>{(whole) => <ShortReader key={`${shown.id}:${spot?.from ?? ''}`} version={whole} docTitle={docTitle(doc, language)} onPick={onPick} spot={spot} onFull={onFull} />}</WithBody>
+        </div>
+      )}
     </section>
   );
 }
 
-function FullDoc({ id, onPick }: { id: string; onPick?: (picked: PickedLines) => void }) {
+function FullDoc({ docs, id, version, onChoose, onVersion, onPick }: Shown & { version: string | null }) {
   const [state, reload] = useOne<DocDetail>('doc', { id });
-  const { t } = useWords();
+  const { t, language } = useWords();
   if (state.kind !== 'ready') return <PageState state={state} onRetry={reload} variant="list" />;
-  const version = state.data.current ?? state.data.proposed;
-  return version ? <FullReader version={version} docTitle={state.data.title} onPick={onPick} /> : <p className="m-0 text-base">{t('لا نص بعد.', 'No text yet.')}</p>;
+  const shown = shownVersion(state.data, version);
+  return (
+    <div className="flex flex-col gap-3">
+      <DocPick docs={docs} id={id} all={state.data.all} version={shown} onChoose={onChoose} onVersion={onVersion} />
+      {shown ? <WithBody key={shown.id} version={shown}>{(whole) => <FullReader version={whole} docTitle={docTitle(state.data, language)} onPick={onPick} />}</WithBody> : <p className="m-0 text-base">{t('لا نص بعد.', 'No text yet.')}</p>}
+    </div>
+  );
 }

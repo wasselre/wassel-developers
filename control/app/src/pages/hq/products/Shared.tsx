@@ -11,7 +11,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { DecisionForm, DocForm, NowForm, StartForm, WaitForm, type Subject } from './forms';
 import { Card, InlineText, PageState, Row, Rows, stepTone, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
 import { Rich } from './Rich';
-import { docWords, fullName, messagesWords, sinceWords, stepWords, talkWords, viaWords } from './words';
+import { docName, docWords, fullName, messagesWords, sinceWords, stepWords, talkWords, viaWords } from './words';
 
 export type SharedTab = 'discussions' | 'decisions' | 'documents' | 'relations';
 
@@ -197,7 +197,7 @@ export function RelationsList({ about, onChanged, canAdd }: { about: Subject & {
         {canAdd && <h3 className="m-0 mb-1 text-lg font-bold">{t('مذكور في', 'Mentioned in')}</h3>}
         {mentioned.length === 0 ? <EmptyLine message={t('لم يُذكر في مكان آخر بعد', 'Not mentioned anywhere else yet')} /> : (
           <Rows label={t('مذكور في', 'Mentioned in')}>{mentioned.map((m) => (
-            <li key={m.id}><Row to={m.discussionId ? { name: 'discussion', id: m.discussionId, message: m.messageId ?? undefined } : { name: 'doc', id: m.docId! }} title={<bdi>{m.title}</bdi>}
+            <li key={m.id}><Row to={m.discussionId ? { name: 'discussion', id: m.discussionId, message: m.messageId ?? undefined } : { name: 'doc', id: m.docId! }} title={<bdi>{docName(m.title, language)}</bdi>}
               note={<><span className="block" dir="auto">«<InlineText text={m.snippet.replace(/\]\(hq:[^)]*\)/g, '').replace(/\[/g, '')} />»</span><span>{m.by?.name} · {whenWords(m.at, language, new Date(), true)}{m.goalTitle ? ` · ${m.goalTitle}` : m.product ? ` · ${fullName(m.product, language)}` : ''}</span></>} /></li>
           ))}</Rows>
         )}

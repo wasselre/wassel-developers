@@ -9,7 +9,7 @@ import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FileAdder } from '@/components/ui/standard/FileAdder';
 import { Button } from '@/components/ui/standard/Button';
 import {
-  addFile, pr, subjectArgs, DOC_TYPES, type Doc, type Found, type GoalDetail, type Health, type Label, type Line, type Need, type Product, type StoredFile, type TalkKind,
+  addFile, pr, subjectArgs, DOC_TYPES, type Doc, type Found, type GoalDetail, type Health, type Label, type Line, type Need, type PlanType, type Product, type StoredFile, type TalkKind,
 } from '../../../data/products';
 import { FormError, useArea, useBusy, useKept, useWords } from './parts';
 import { toShown, toStored } from './markdown';
@@ -368,13 +368,13 @@ export function StartForm({ kind: first = 'discussion', subject, pickPlace, onCl
 
 // Plans and documents --------------------------------------------------------------------------------------------------
 
-export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', subject, pickPlace, commentId, note, onClose, onSaved }: {
-  doc?: Doc; body?: string; baseId?: string | null; kind?: 'plan' | 'document'; subject: Subject; pickPlace?: boolean; commentId?: string; note?: string; onClose: () => void; onSaved: (doc: Doc) => void;
+export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', planType = doc?.type === 'business' ? 'business' : 'technical', subject, pickPlace, commentId, note, onClose, onSaved }: {
+  doc?: Doc; body?: string; baseId?: string | null; kind?: 'plan' | 'document'; planType?: PlanType; subject: Subject; pickPlace?: boolean; commentId?: string; note?: string; onClose: () => void; onSaved: (doc: Doc) => void;
 }) {
   const { source } = useArea();
   const { t } = useWords();
-  const [form, setForm, clear] = useKept(`doc:${doc?.id ?? 'new'}:${kind}:${subject.goalId ?? subject.productId ?? ''}:${baseId ?? ''}:${commentId ?? ''}`, {
-    title: doc?.title ?? '', type: doc && doc.type !== 'plan' ? doc.type : 'spec', place: subject, brief: doc?.current?.brief ?? '', change: note ?? '', body: written(body ?? ''),
+  const [form, setForm, clear] = useKept(`doc:${doc?.id ?? 'new'}:${kind === 'plan' ? planType : kind}:${subject.goalId ?? subject.productId ?? ''}:${baseId ?? ''}:${commentId ?? ''}`, {
+    title: doc?.title ?? '', type: doc && doc.type !== 'business' && doc.type !== 'technical' ? doc.type : 'spec', place: subject, brief: doc?.current?.brief ?? '', change: note ?? '', body: written(body ?? ''),
   });
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [readError, setReadError] = useState<string | null>(null);
@@ -382,6 +382,7 @@ export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', sub
   const text = stored(form.body);
   const first = !doc?.current;
   const plan = kind === 'plan';
+  const business = planType === 'business';
   const place = pickPlace ? form.place : subject;
   const readText = async (picked: File[]) => {
     const file = picked[0]; if (!file) return;
@@ -395,11 +396,11 @@ export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', sub
         : !first && form.change.trim().length < 3 ? t('اكتب ما الذي تغيّر ولماذا', 'Write what changed and why') : undefined;
   return (
     <FormWindow wide onClose={onClose} blocked={blocked}
-      title={plan ? (first ? t('كتابة الخطة', 'Write the plan') : t('اقتراح تعديل على الخطة', 'Propose a change to the plan')) : doc ? t('نسخة جديدة من المستند', 'New version of the document') : t('مستند جديد', 'New document')}
+      title={plan ? (first ? (business ? t('كتابة خطة العمل', 'Write the business plan') : t('كتابة الخطة التقنية', 'Write the technical plan')) : (business ? t('اقتراح تعديل على خطة العمل', 'Propose a change to the business plan') : t('اقتراح تعديل على الخطة التقنية', 'Propose a change to the technical plan'))) : doc ? t('نسخة جديدة من المستند', 'New version of the document') : t('مستند جديد', 'New document')}
       saveLabel={plan ? t('إرسال للموافقة', 'Send to be agreed') : undefined}
       save={async () => {
         const saved = await pr<Doc>(source, 'doc.save', {
-          ...(doc ? { id: doc.id, baseId: baseId ?? doc.current?.id ?? null } : { ...subjectArgs(place), kind }), ...(plan ? {} : { title: form.title, type: form.type }),
+          ...(doc ? { id: doc.id, baseId: baseId ?? doc.current?.id ?? null } : { ...subjectArgs(place), kind, ...(plan ? { type: planType } : {}) }), ...(plan ? {} : { title: form.title, type: form.type }),
           body: text, brief: form.brief, change: form.change, commentId, fileId: files[0]?.id,
         });
         clear(); onSaved(saved);
@@ -414,7 +415,9 @@ export function DocForm({ doc, body, baseId, kind = doc?.kind ?? 'document', sub
       {plan && <TextField label={t('الخلاصة في ثلاثة أسطر', 'Summary in three lines')} textarea rows={3} optional maxLength={600} value={form.brief} onChange={(brief) => set({ brief })} hint={t('هذا ما يظهر أولاً في كل مكان.', 'This is what shows first everywhere.')} />}
       {!first && <TextField label={t('ما الذي تغيّر ولماذا؟', 'What changed and why?')} textarea rows={2} required maxLength={2000} value={form.change} onChange={(change) => set({ change })} />}
       <Writer label={plan ? t('نص الخطة', 'The plan') : t('النص', 'Text')} rows={14} value={form.body} onChange={(next) => set({ body: next })}
-        hint={t('اكتب العناوين بـ # والقوائم بـ - ، أو ارفع ملف MD جاهزاً.', 'Use # for headings and - for lists, or upload a ready MD file.')} />
+        hint={`${!plan ? '' : business
+          ? t('من يستخدمه، وكيف نتخيله يعمل لهم، وما الأهم، وأمثلة، وما لا نريده. ', 'Who uses it, how we imagine it working for them, what matters most, examples, and what we don’t want. ')
+          : t('الطريقة، والخطوات وترتيبها، والمخاطر، وما نحتاجه، وكيف نختبره. ', 'The approach, the steps and their order, the risks, what it needs, and how we test it. ')}${t('اكتب العناوين بـ # والقوائم بـ - ، أو ارفع ملف MD جاهزاً.', 'Use # for headings and - for lists, or upload a ready MD file.')}`} />
       <FormError text={readError} />
       <FormRow>
         <div><p className="m-0 mb-1 text-base font-bold">{t('من ملف MD', 'From an MD file')}</p><FileAdder label={t('ملف MD', 'MD file')} accept=".md,.markdown,.txt,text/markdown,text/plain" multiple={false} onAdd={(picked) => { void readText(picked); }} /></div>

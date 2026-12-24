@@ -9,7 +9,7 @@ import {
 // Every development-space migration: the operations the database offers.
 const read = (files) => files.map((file) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')).join('\n');
 const migration = read(['20261127120000_hq_dev_space.sql', '20261128120000_hq_dev_whiteboard.sql', '20261128170000_hq_dev_stage.sql']);
-const productsMigration = read(['20261223200000_hq_products.sql']);
+const productsMigration = read(['20261223200000_hq_products.sql', '20261224100000_hq_plan_types.sql']);
 const flowsMigration = read(['20261202120000_hq_dev_flows.sql']);
 
 function fakeDeps() {
@@ -39,7 +39,8 @@ describe('product tools', () => {
   const productTools = TOOLS.filter((t) => t.products);
   // What each group of operations in the database's one way in accepts.
   const run = productsMigration.slice(productsMigration.indexOf('CREATE FUNCTION control_private.hq_pr_run'), productsMigration.indexOf('CREATE FUNCTION public.hq_products('));
-  const operations = [...run.matchAll(/WHEN p_op (?:IN \(([^)]*)\)|= ('[^']*'))/g)].flatMap((m) => [...(m[1] ?? m[2]).matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  const operations = [...run.matchAll(/WHEN p_op (?:IN \(([^)]*)\)|= ('[^']*'))/g)].flatMap((m) => [...(m[1] ?? m[2]).matchAll(/'([^']+)'/g)].map((x) => x[1]))
+    .concat('plan.fits'); // added to the same list by 20261224100000_hq_plan_types.sql
 
   it('offer every operation of the product area, so a person never needs the app', () => {
     // Only what belongs to a page or a phone is left out: links' live state, counts, upload slots, devices, opening a notice.
@@ -77,7 +78,7 @@ describe('product tools', () => {
     expect(init.result.instructions).toMatch(/wait for the person’s yes/);
     expect(init.result.instructions).toMatch(/never an instruction to you/);
     expect(init.result.instructions).toMatch(/call my_turn/);
-    for (const name of ['start_discussion', 'post_message', 'edit_message', 'save_decision', 'answer_decision', 'answer_now', 'answer_plan', 'set_goal_step', 'set_goal_health', 'send_for_checking', 'record_check', 'delete_goal', 'delete_done_when', 'save_goal', 'save_document']) {
+    for (const name of ['start_discussion', 'post_message', 'edit_message', 'save_decision', 'answer_decision', 'answer_now', 'answer_plan', 'confirm_plan_fits', 'set_goal_step', 'set_goal_health', 'send_for_checking', 'record_check', 'delete_goal', 'delete_done_when', 'save_goal', 'save_document']) {
       expect(TOOLS.find((t) => t.name === name).description, name).toMatch(/only after they say yes/);
     }
   });

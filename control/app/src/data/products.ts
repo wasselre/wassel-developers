@@ -10,8 +10,10 @@ export type Step = 'wanted' | 'planning' | 'building' | 'on_test' | 'live';
 export const STEPS: Step[] = ['wanted', 'planning', 'building', 'on_test', 'live'];
 export type Health = 'on_track' | 'at_risk' | 'stuck' | 'paused' | 'ready_to_check' | 'done' | 'dropped';
 export type Need = 'business' | 'technical' | 'owner';
-export type DocType = 'plan' | 'spec' | 'research' | 'notes' | 'guide' | 'design' | 'other';
-export const DOC_TYPES: Exclude<DocType, 'plan'>[] = ['spec', 'research', 'design', 'guide', 'notes', 'other'];
+/** What we imagine and why, and how we build it: two plans, each with its own versions. */
+export type PlanType = 'business' | 'technical';
+export type DocType = PlanType | 'spec' | 'research' | 'notes' | 'guide' | 'design' | 'other';
+export const DOC_TYPES: Exclude<DocType, PlanType>[] = ['spec', 'research', 'design', 'guide', 'notes', 'other'];
 export type TalkKind = 'discussion' | 'idea' | 'problem';
 export type Via = 'app' | 'connector' | 'email';
 
@@ -37,13 +39,18 @@ export type Version = {
   id: string; docId: string; no: number; state: 'proposed' | 'current' | 'old' | 'refused'; brief: string; change: string; baseId: string | null; by: Person | null; via: Via; at: string; agreedAt: string | null;
   comment: { id: string; discussionId: string; messageId: string } | null; file: StoredFile | null;
   answers: { by: Person; agree: boolean; final: boolean; note: string; at: string }[]; waitingOn: Person[] | null; body?: string;
+  /** The business plan version a technical version was written for, or was last confirmed to fit (then by whom). */
+  fits?: { id: string; docId: string; no: number; by: Person | null; at: string | null } | null;
 };
 export type Doc = {
   id: string; kind: 'plan' | 'document'; type: DocType; title: string; archivedAt: string | null; productId: string | null; goalId: string | null; goalTitle: string | null; product: Label | null;
   current: Version | null; proposed: Version | null; versions: number;
+  /** A technical plan that was not yet looked at beside the current business plan. */
+  again?: boolean;
 };
+export type Plans = Record<PlanType, Doc | null>;
 export type Mark = { commentId: string; discussionId: string; messageId: string; versionId: string; from: number; to: number; quote: string; text: string };
-export type DocDetail = Doc & { canLead: boolean; myAnswer: boolean; all: Version[]; marks: Mark[] };
+export type DocDetail = Doc & { canLead: boolean; myAnswer: boolean; all: Version[]; marks: Mark[]; canFit?: boolean; business?: { id: string; docId: string; no: number } | null };
 export type Counts = { discussions: number; decisions: number; documents: number; relations: number };
 export type ProductRow = {
   id: string; parentId: string | null; nameAr: string; nameEn: string; sort: number; archivedAt: string | null; manager: Person | null; lead: Person | null; ownManager: string | null; ownLead: string | null;
@@ -51,14 +58,14 @@ export type ProductRow = {
 };
 export type Product = Label & {
   workspace: string | null; want: string; clientCan: string; archivedAt: string | null; version: number; manager: Person | null; lead: Person | null; ownManager: string | null; ownLead: string | null;
-  outside: string; contact: Person | null; canLead: boolean; answersNow: boolean; now: Now; plan: Doc | null; parts: (Label & { goals: number })[]; goals: Goal[]; waits: Wait[]; counts: Counts;
+  outside: string; contact: Person | null; canLead: boolean; answersNow: boolean; now: Now; plans: Plans; parts: (Label & { goals: number })[]; goals: Goal[]; waits: Wait[]; counts: Counts;
 };
 export type Line = {
   id: string; title: string; need: Need; named: string | null; checker: Person | null; sentAt: string | null; result: 'works' | 'fails' | null; note: string; by: Person | null; at: string | null; via: Via | null;
   independent: boolean; files: StoredFile[];
 };
 export type GoalDetail = Goal & {
-  canLead: boolean; builds: boolean; mine: boolean; answersNow: boolean; manager: Person | null; lead: Person | null; testUrl: string; testHow: string; now: Now; plan: Doc | null; lines: Line[];
+  canLead: boolean; builds: boolean; mine: boolean; answersNow: boolean; manager: Person | null; lead: Person | null; testUrl: string; testHow: string; now: Now; plans: Plans; lines: Line[];
   taskList: { id: string; title: string; done: boolean }[]; holding: Wait[]; links: { id: string; kind: 'ticket' | 'process' | 'url'; title: string; url: string | null; ticketId: string | null; processId: string | null }[];
   supportTicket: { id: string; number: number; title: string } | null; counts: Counts;
 };
@@ -78,10 +85,10 @@ export type Message = {
   id: string; by: Person | null; via: Via; at: string; editedAt: string | null; broughtAt?: string | null; body: string; mine: boolean; files: StoredFile[]; asks: (Person & { answered: boolean })[]; myTurn: string | null; comments: Comment[];
 };
 export type TalkDetail = Talk & {
-  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document' }[]; decisions: Decision[]; list: Message[];
+  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document'; type: DocType; ofProduct: boolean }[]; decisions: Decision[]; list: Message[];
 };
 export type TurnItem = {
-  type: 'mention' | 'named' | 'decide' | 'place' | 'placeGoal' | 'returned' | 'now' | 'goal' | 'lines' | 'plan' | 'live';
+  type: 'mention' | 'named' | 'decide' | 'place' | 'placeGoal' | 'returned' | 'now' | 'goal' | 'lines' | 'plan' | 'live' | 'write' | 'again';
   id: string; title: string; titleAr?: string; at: string; by?: Person | null; needsReply?: boolean; kind?: TalkKind; goalId?: string | null; goalTitle?: string | null; productId?: string | null; discussionId?: string | null; docId?: string;
   product: Label | null; text?: string; note?: string; comments?: number; place: string; goal?: Goal; lines?: { id: string; title: string }[]; disagreed?: boolean;
 };

@@ -51,6 +51,7 @@ export const sinceWords = (n: number, language: 'ar' | 'en') => (language === 'a
 /** «يعطّل هدفين»: how many goals something holds up. */
 export const holdsWords = (n: number, language: 'ar' | 'en') => (language === 'ar' ? `يعطّل ${n === 1 ? 'هدفاً واحداً' : n === 2 ? 'هدفين' : goalsWords(n, 'ar')}` : `holds up ${goalsWords(n, 'en')}`);
 export const goalsWords = (n: number, language: 'ar' | 'en') => (n === 0 ? (language === 'ar' ? 'لا أهداف' : 'No goals') : count(n, language, ['هدف واحد', 'هدفان', 'أهداف', 'هدفاً'], ['goal', 'goals']));
+export const lateGoalsWords = (n: number, language: 'ar' | 'en') => (language === 'en' ? `${n} late` : n === 1 ? 'هدف متأخر' : n === 2 ? 'هدفان متأخران' : `${goalsWords(n, 'ar')} ${n % 100 >= 3 && n % 100 <= 10 ? 'متأخرة' : 'متأخراً'}`);
 export const linesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['بند واحد', 'بندان', 'بنود', 'بنداً'], ['line', 'lines']);
 export const commentsWords = (n: number, language: 'ar' | 'en') => count(n, language, ['تعليق واحد', 'تعليقان', 'تعليقات', 'تعليقاً'], ['comment', 'comments']);
 export const messagesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['رسالة واحدة', 'رسالتان', 'رسائل', 'رسالة'], ['message', 'messages']);

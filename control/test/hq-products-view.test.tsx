@@ -74,6 +74,29 @@ describe('HQ product pages on the database from before the two plans', () => {
   });
 });
 
+describe('A product’s page', () => {
+  const label = (id: string, nameEn: string, parentId: string | null = ID) => ({ id, nameAr: nameEn, nameEn, parentId, parentAr: null, parentEn: null });
+  const goal = (id: string, title: string, product: unknown, more = {}) => ({ id, title, want: '', step: 'planning', stepAt: '', health: 'on_track', product, versionOne: false, draft: false, owner: null, helpers: [], startOn: '2026-01-01', targetOn: null,
+    daysLeft: null, late: false, liveAt: null, sort: 0, version: 1, checks: { total: 0, works: 0, fails: 0, waiting: 0 }, tasks: { total: 0, done: 0 }, waits: [], ...more });
+  const whole = label(ID, 'Sample product', null); const first = label('p1', 'First part'); const second = label('p2', 'Second part');
+  const product = { ...whole, workspace: null, want: 'The purpose', clientCan: '', archivedAt: null, version: 1, manager: null, lead: null, ownManager: null, ownLead: null, outside: '', contact: null, canLead: true, answersNow: false, now: null,
+    plans: { business: null, technical: null }, parts: [{ ...first, goals: 1 }, { ...second, goals: 1 }, { ...label('p3', 'Empty part'), goals: 0 }], waits: [], counts: { discussions: 0, decisions: 0, documents: 0, relations: 0 },
+    goals: [goal('g2', 'Goal of the second', second), goal('g0', 'Goal of all', whole), goal('g1', 'Goal of the first', first), goal('g9', 'Finished goal', first, { step: 'live' })] };
+  const answer = (op: string) => (op === 'product' ? product : op === 'relations' ? { waiting: [], holding: [], mentioned: [] } : op === 'live' ? {} : op === 'turn' ? new Error('not asked here') : []);
+  it('shows each open goal under the part it belongs to', async () => {
+    const words = text((await open({ name: 'product', id: ID }, answer)).root);
+    const places = ['The whole product', 'Goal of all', 'First part', 'Goal of the first', 'Second part', 'Goal of the second', 'Empty part', 'No open goals'].map((part) => words.indexOf(part));
+    expect(places, words).toEqual([...places].sort((a, b) => a - b)); expect(places).not.toContain(-1);
+    expect(words).not.toContain('Finished goal'); expect(words).toContain('Show finished (1)');
+  });
+  it('opens links to its earlier tabs where their content is now', async () => {
+    for (const [tab, holds] of [['decisions', 'No decisions yet'], ['documents', 'Write the business plan'], ['relations', 'The purpose']] as const) {
+      expect(text((await open({ name: 'product', id: ID, tab }, answer)).root), tab).toContain(holds);
+      await act(async () => mounted!.unmount()); mounted = null;
+    }
+  });
+});
+
 describe('HQ product pages when something goes wrong', () => {
   it('a failed read says so and offers to try again', async () => {
     let calls = 0;

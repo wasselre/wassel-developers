@@ -43,6 +43,12 @@ a.pr-ref:focus-visible { outline: 2px solid var(--color-brand-copper); }
 a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 .pr-row:focus-visible { outline: 2px solid var(--color-brand-copper); outline-offset: -2px; }
 .pr-rows > li + li { border-top: 1px solid rgb(107 66 38 / 0.12); }
+/* A product's goals stand under the name of the part they belong to. */
+.pr-group { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; margin-inline: -12px; padding: 6px 12px; border-radius: 10px; background: var(--color-brand-cream); color: var(--color-brand-earth); font-size: 16px; font-weight: 700; line-height: 1.6; text-decoration: none; }
+.pr-group--open:hover { background: var(--color-brand-sand); }
+.pr-group--open:focus-visible { outline: 2px solid var(--color-brand-copper); }
+.pr-group-goals .pr-row { padding-inline-start: 28px; }
+.pr-group__none { flex: none; font-size: 14px; font-weight: 500; }
 .pr-steps { border-collapse: collapse; width: 100%; font-size: 15px; }
 .pr-steps th, .pr-steps td { padding: 4px 6px; text-align: center; border-bottom: 1px solid rgb(107 66 38 / 0.14); height: 48px; }
 .pr-steps th:first-child, .pr-steps td:first-child { text-align: start; }

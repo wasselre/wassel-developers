@@ -9,7 +9,7 @@ email. It replaces the Goals page, New asks, the daily update form and developme
 | Page | Address | What it answers |
 | --- | --- | --- |
 | My turn | `#/turn` (first page) | who needs my answer (Reply), what I build next (Do), what I must try or agree (Check) |
-| Products | `#/products`, `#/product/<id>` | what we want, where it stands now, its two plans, what a client can be told today, its goals |
+| Products | `#/products`, `#/product/<id>` | four tabs, one thing at a time: Goals («الآن», then every open goal under the part it belongs to), Discussions (and decisions), Plans and documents, About (what we want, what a client can be told today, who leads, relationships). Earlier tab links open the tab that holds them now |
 | Goal | `#/goal/<id>` | its step, one responsible person, its two plans, "Done when", the builder's checklist |
 | Discussion | `#/discussion/<id>` | the only place people talk; either plan, in any version, opens beside it and chosen lines are commented on |
 | Plan or document | `#/doc/<id>` | the text, its versions, what changed between two of them, who agreed |

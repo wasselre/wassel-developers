@@ -177,13 +177,13 @@ export function HealthChip({ health, late, daysLeft }: { health: Health; late?: 
 }
 
 /** A row that opens something: its main words, a quiet line under them, and what stands at its end. */
-export function Row({ to, onClick, title, note, end, children }: { to?: HqRoute | string; onClick?: () => void; title: ReactNode; note?: ReactNode; end?: ReactNode; children?: ReactNode }) {
+export function Row({ to, onClick, title, note, end, children, line = false }: { to?: HqRoute | string; onClick?: () => void; title: ReactNode; note?: ReactNode; end?: ReactNode; children?: ReactNode; line?: boolean }) {
   const { navigate } = useArea();
   const { language } = useWords();
   const Arrow = language === 'ar' ? ChevronLeft : ChevronRight;
   const body = (
     <>
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className={`flex min-w-0 flex-1 ${line ? 'flex-wrap items-baseline gap-x-3' : 'flex-col'}`}>
         <span className="break-words text-base font-bold leading-7 text-brand-shade">{title}</span>
         {note && <span className="break-words text-sm leading-6 text-brand-earth">{note}</span>}
         {children}
@@ -196,17 +196,18 @@ export function Row({ to, onClick, title, note, end, children }: { to?: HqRoute 
   return onClick ? <button type="button" className="pr-row" onClick={onClick}>{body}</button> : <div className="pr-row">{body}</div>;
 }
 
-export function GoalRow({ goal, showProduct = false }: { goal: Goal; showProduct?: boolean }) {
+/** `line`: one line in a product's list, where a missing responsible person is not repeated on every row. */
+export function GoalRow({ goal, showProduct = false, line = false }: { goal: Goal; showProduct?: boolean; line?: boolean }) {
   const { t, language } = useWords();
   const facts = [
     showProduct && fullName(goal.product, language),
-    goal.owner?.name ?? t('بلا مسؤول', 'No one responsible'),
+    goal.owner?.name ?? (!line && t('بلا مسؤول', 'No one responsible')),
     goal.checks.total > 0 && (goal.step === 'on_test' || goal.step === 'live') && t(`يعمل ${goal.checks.works} من ${goal.checks.total}`, `${goal.checks.works} of ${goal.checks.total} work`),
     goal.step === 'building' && goal.tasks.total > 0 && t(`أُنجز ${goal.tasks.done} من ${goal.tasks.total}`, `${goal.tasks.done} of ${goal.tasks.total} done`),
     goal.waits[0] && <>{t('ينتظر', 'Waits on')} <bdi>{waitName(goal.waits[0], language)}</bdi></>,
   ].filter(Boolean);
   return (
-    <Row to={{ name: 'goal', id: goal.id }} title={<bdi>{goal.title}</bdi>} note={facts.map((fact, i) => <span key={i}>{i > 0 && ' · '}{typeof fact === 'string' ? <bdi>{fact}</bdi> : fact}</span>)}
+    <Row line={line} to={{ name: 'goal', id: goal.id }} title={<bdi>{goal.title}</bdi>} note={facts.length > 0 && facts.map((fact, i) => <span key={i}>{i > 0 && ' · '}{typeof fact === 'string' ? <bdi>{fact}</bdi> : fact}</span>)}
       end={<><HealthChip health={goal.health} late={goal.late} daysLeft={goal.daysLeft} /><StatusChip tone={stepTone(goal.step)}>{t(...stepWords[goal.step])}</StatusChip></>} />
   );
 }

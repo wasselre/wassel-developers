@@ -5,17 +5,19 @@ import { Button } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { EmptyLine } from '@/components/ui/standard/EmptyLine';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { pr, subjectArgs, DISCUSS, PLAN, BUILD, type Counts, type Decision, type Doc, type Now, type Relations, type Talk, type Wait } from '../../../data/products';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { DecisionForm, DocForm, NowForm, StartForm, WaitForm, type Subject } from './forms';
-import { Card, InlineText, PageState, Row, Rows, stepTone, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
+import { Card, Fold, InlineText, PageState, Row, Rows, stepTone, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
 import { Rich } from './Rich';
 import { docName, docWords, fullName, messagesWords, sinceWords, stepWords, talkWords, viaWords } from './words';
 
 export type SharedTab = 'discussions' | 'decisions' | 'documents' | 'relations';
 
-export function NowCard({ now, subject, mine, waits, onChanged }: { now: Now; subject: Subject; mine: boolean; waits: Wait[]; onChanged: () => void }) {
+/** `plain`: without a box of its own, at the top of the list it speaks about. */
+export function NowCard({ now, subject, mine, waits, onChanged, plain = false }: { now: Now; subject: Subject; mine: boolean; waits: Wait[]; onChanged: () => void; plain?: boolean }) {
   const { source } = useArea();
   const { t, language } = useWords();
   const may = useMay();
@@ -24,11 +26,13 @@ export function NowCard({ now, subject, mine, waits, onChanged }: { now: Now; su
   const [open, setOpen] = useState<'now' | null>(null);
   const answer = (accept: boolean) => run(accept ? 'yes' : 'no', async () => { await pr(source, 'now.answer', { ...subjectArgs(subject), accept }); onChanged(); });
   const writes = may(PLAN) || may(BUILD);
+  const Box = plain ? PlainSection : Card;
+  const phone = useNarrowScreen();
   return (
-    <Card title={t('الآن', 'Now')} actions={<><>{now?.old && <StatusChip tone="sand">{t('ربما لم يعد دقيقاً', 'Possibly out of date')}</StatusChip>}</><Button tone="secondary" onClick={() => setOpen('now')} disabledReason={writes ? undefined : t('تحتاج صلاحية', 'You need permission')}>{t('تحديث', 'Update')}</Button></>}>
+    <Box title={t('الآن', 'Now')} actions={<><>{now?.old && <StatusChip tone="sand">{t('ربما لم يعد دقيقاً', 'Possibly out of date')}</StatusChip>}</><Button tone="secondary" onClick={() => setOpen('now')} disabledReason={writes ? undefined : t('تحتاج صلاحية', 'You need permission')}>{t('تحديث', 'Update')}</Button></>}>
       <div className="flex flex-col gap-3">
         {banner}
-        {now?.body ? <div><Rich text={now.body} /><p className="m-0 text-sm text-brand-earth">{now.by?.name} {viaWords(now.via, t)} · {now.at ? whenWords(now.at, language) : ''}</p></div> : <EmptyLine message={t('لم يُكتب أين وصلنا بعد', 'Nobody has written where things stand yet')} />}
+        {now?.body ? <div>{plain ? <Fold lines={phone ? 3 : 6}><Rich text={now.body} /></Fold> : <Rich text={now.body} />}<p className="m-0 text-sm text-brand-earth">{now.by?.name} {viaWords(now.via, t)} · {now.at ? whenWords(now.at, language) : ''}</p></div> : <EmptyLine message={t('لم يُكتب أين وصلنا بعد', 'Nobody has written where things stand yet')} />}
         {now?.draft && (
           <div className="rounded-xl bg-brand-cream p-3">
             <p className="m-0 text-sm font-bold text-brand-earth">{t('مسودة من', 'Draft from')} {now.draftBy?.name} {viaWords(now.draftVia, t)}</p>
@@ -39,7 +43,16 @@ export function NowCard({ now, subject, mine, waits, onChanged }: { now: Now; su
         {waits.length > 0 && <ul className="m-0 flex list-none flex-col gap-1 p-0 text-base leading-7">{waits.map((w) => <li key={w.id}><strong>{t('ننتظر', 'Waiting on')}</strong> <bdi>{waitName(w, language)}</bdi>{w.contact && ` (${t('يتابعه', 'with')} ${w.contact.name})`} · {sinceWords(w.days, language)}</li>)}</ul>}
       </div>
       {open && <NowForm subject={subject} body={now?.draft && mine ? now.draft : now?.body ?? ''} mine={mine} onClose={() => setOpen(null)} onSaved={onChanged} />}
-    </Card>
+    </Box>
+  );
+}
+
+function PlainSection({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="py-3">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2"><h2 className="m-0 text-lg font-bold leading-8">{title}</h2>{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}</div>
+      {children}
+    </section>
   );
 }
 
@@ -58,7 +71,7 @@ export function SharedTabs({ subject, counts, tab, onTab, canLead, first, onChan
   );
 }
 
-function TalkList({ subject }: { subject: Subject }) {
+export function TalkList({ subject }: { subject: Subject }) {
   const { navigate } = useArea();
   const { t, language } = useWords();
   const may = useMay();
@@ -79,13 +92,13 @@ function TalkList({ subject }: { subject: Subject }) {
           ))}</Rows>
         </>
       )}
-      {state.kind === 'ready' && state.data.some((talk) => talk.closedAt) && <FilterChip pressed={closed} onChange={setClosed}>{t('إظهار النقاشات المغلقة', 'Show closed discussions')}</FilterChip>}
+      {state.kind === 'ready' && state.data.some((talk) => talk.closedAt) && <div><FilterChip pressed={closed} onChange={setClosed}>{t('إظهار النقاشات المغلقة', 'Show closed discussions')}</FilterChip></div>}
       {open && <StartForm subject={subject} onClose={() => setOpen(false)} onSaved={(id) => navigate({ name: 'discussion', id })} />}
     </div>
   );
 }
 
-function DecisionList({ subject, canLead, onChanged }: { subject: Subject; canLead: boolean; onChanged: () => void }) {
+export function DecisionList({ subject, canLead, onChanged }: { subject: Subject; canLead: boolean; onChanged: () => void }) {
   const { source, navigate, reloadTurn } = useArea();
   const { t, language } = useWords();
   const may = useMay();
@@ -126,7 +139,7 @@ function DecisionList({ subject, canLead, onChanged }: { subject: Subject; canLe
   );
 }
 
-function DocList({ subject, onChanged }: { subject: Subject; onChanged: () => void }) {
+export function DocList({ subject, onChanged }: { subject: Subject; onChanged: () => void }) {
   const { navigate } = useArea();
   const { t, language } = useWords();
   const may = useMay();
@@ -146,7 +159,7 @@ function DocList({ subject, onChanged }: { subject: Subject; onChanged: () => vo
           })}</Rows>
         </>
       )}
-      <FilterChip pressed={away} onChange={setAway}>{t('إظهار المؤرشف', 'Show what was put away')}</FilterChip>
+      <div><FilterChip pressed={away} onChange={setAway}>{t('إظهار المؤرشف', 'Show what was put away')}</FilterChip></div>
       {open && <DocForm subject={subject} onClose={() => setOpen(false)} onSaved={(doc) => { onChanged(); navigate({ name: 'doc', id: doc.id }); }} />}
     </div>
   );

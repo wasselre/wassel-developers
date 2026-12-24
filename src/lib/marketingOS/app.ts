@@ -385,7 +385,10 @@ export function publicationState(
     execution.published_at
   )
     return "published";
-  if (pub.hold_reason || pub.bundle_error || ["blocked", "failed"].includes(execution?.status ?? "")) return "attention";
+  // A platform still processing the post leaves a note in bundle_error but no hold: the queue sets hold_reason on every real
+  // failure (app_instagram_service, finish), and the server checks the post again by itself.
+  const processing = execution?.status === "submitted" && !pub.hold_reason;
+  if (pub.hold_reason || (pub.bundle_error && !processing) || ["blocked", "failed"].includes(execution?.status ?? "")) return "attention";
   // Handed over and waiting for its time: SCHEDULED at the partner service, WAITING on Wassel's own connection (runner.ts).
   if (execution?.status === 'submitted' && ['SCHEDULED', 'WAITING'].includes(pub.bundle_status ?? '') && pub.scheduled_at && Date.parse(pub.scheduled_at)>now) return 'scheduled';
   if (execution?.status === "processing" || execution?.status === "submitted")

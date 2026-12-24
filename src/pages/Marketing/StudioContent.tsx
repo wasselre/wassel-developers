@@ -234,10 +234,14 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
   }));
 
   // The stage's own action. On a phone it sits in the fixed bar (P13.S9.2), otherwise in the stages strip; never in both.
+  // An approval is named after the work it checks: the last stage before it that is not itself an approval.
+  const approvesDesign = steps.slice(0, Math.max(at, 0)).filter((x) => !x.is_approval).pop()?.key === "design";
   const completeLabel = step?.is_approval
     ? finalApproval
       ? s.text("اعتماد المحتوى النهائي", "Approve final creative")
-      : s.text("اعتماد الكتابة", "Approve writing")
+      : approvesDesign
+        ? s.text("اعتماد التصميم", "Approve design")
+        : s.text("اعتماد الكتابة", "Approve writing")
     : s.text("إكمال وتسليم المرحلة التالية", "Complete & hand off next stage");
   const completeStage = () => void complete(step?.is_approval ? "approved" : "submitted");
   const blockedText = task?.blocked ? task.blocked_reason || s.text("هذه المرحلة متوقفة.", "This stage is blocked.") : null;

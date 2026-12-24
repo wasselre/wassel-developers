@@ -68,6 +68,14 @@ describe("marketing production and execution", () => {
       "publishing",
     );
   });
+  it("says publishing, not needs attention, while the platform still processes the post", () => {
+    const now = Date.parse("2026-12-25T00:10:00Z");
+    const p = { status: "scheduled", scheduled_at: "2026-12-25T00:07:00Z", bundle_status: "PROCESSING_DOWNLOAD", bundle_error: "TikTok is still processing this video." } as Publication;
+    expect(publicationState(p, { status: "submitted" } as Execution, now)).toBe("publishing");
+    expect(publicationState({ ...p, hold_reason: "error" } as Publication, { status: "failed" } as Execution, now)).toBe("attention");
+    expect(publicationState({ ...p, hold_reason: "uncertain" } as Publication, { status: "submitted" } as Execution, now)).toBe("attention");
+    expect(publicationState(p, undefined, now)).toBe("attention");
+  });
   it("says scheduled, not publishing, while a handed-over post waits for its time", () => {
     const now = Date.parse("2026-12-13T09:00:00Z");
     const sent = { status: "submitted" } as Execution;

@@ -47,7 +47,7 @@ export function NowCard({ now, subject, mine, waits, onChanged, plain = false }:
   );
 }
 
-function PlainSection({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
+export function PlainSection({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="py-3">
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-2"><h2 className="m-0 text-lg font-bold leading-8">{title}</h2>{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}</div>

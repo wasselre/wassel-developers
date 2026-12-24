@@ -15,7 +15,7 @@ import { HqLink, routeHref } from '../routes';
 import { Card, Fold, GoalRow, LiveLinks, PageState, Pairs, Rows, useArea, useBusy, useFail, useMay, useOne, useWords } from './parts';
 import { GoalForm, ProductForm, type Subject } from './forms';
 import { PlanCards } from './PlanView';
-import { DecisionList, DocList, NowCard, RelationsList, TalkList } from './Shared';
+import { DecisionList, DocList, NowCard, PlainSection, RelationsList, TalkList } from './Shared';
 import { Rich } from './Rich';
 import { fullName, nameOf, personName } from './words';
 
@@ -39,23 +39,29 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
   const none = t('لمدير المنتج أو المسؤول التقني', 'For the product manager or the technical lead');
   const openGoals = product.goals.filter(isOpen);
   const both = plansOf(product);
-  const waiting = [both.business, both.technical].filter((plan) => plan?.proposed).length;
+  const waiting = (['business', 'technical'] as const).filter((type) => both[type]?.proposed);
   const asked = route.tab ? MOVED[route.tab] ?? route.tab : 'goals';
   const show = (tab: string) => navigate({ name: 'product', id: product.id, tab: tab === 'goals' ? undefined : tab });
   const tabs = [
     { key: 'goals', label: t('الأهداف', 'Goals'), count: openGoals.length, content: (
       <div className={`${surface} pb-3`}>
         <NowCard plain now={product.now} subject={subject} mine={product.answersNow} waits={product.waits} onChanged={refresh} />
+        {waiting.map((type) => (
+          <div key={type} className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-sand/50 px-3 py-2 text-base">
+            <strong className="min-w-0">{type === 'business' ? t('خطة العمل تنتظر الموافقة', 'The business plan is waiting to be agreed') : t('الخطة التقنية تنتظر الموافقة', 'The technical plan is waiting to be agreed')}</strong>
+            <Button tone="secondary" onClick={() => navigate({ name: 'doc', id: both[type]!.id, version: both[type]!.proposed!.id })}>{t('فتحها', 'Open it')}</Button>
+          </div>
+        ))}
         <GoalList product={product} sorting={sorting} onSorted={() => setSorting(false)} onAdd={plans ? () => setOpen('goal') : undefined} onChanged={refresh} />
       </div>
     ) },
     { key: 'discussions', label: t('النقاشات', 'Discussions'), count: product.counts.discussions, content: (
-      <div className="flex flex-col gap-4">
-        <div className={surface}><TalkList subject={subject} /></div>
-        <Card title={t('القرارات', 'Decisions')}><DecisionList subject={subject} canLead={product.canLead} onChanged={refresh} /></Card>
+      <div className={surface}>
+        <TalkList subject={subject} />
+        <PlainSection title={t('القرارات', 'Decisions')}><DecisionList subject={subject} canLead={product.canLead} onChanged={refresh} /></PlainSection>
       </div>
     ) },
-    { key: 'plans', label: t('الخطط والمستندات', 'Plans and documents'), alert: waiting || undefined, alertLabel: (n: number) => t(`خطط تنتظر الموافقة: ${n}`, `Plans waiting to be agreed: ${n}`), content: (
+    { key: 'plans', label: t('الخطط والمستندات', 'Plans and documents'), content: (
       <div className="flex flex-col gap-4">
         <div className={`grid gap-4 ${both.business || both.technical ? '' : 'lg:grid-cols-2'}`}><PlanCards plans={both} subject={subject} canPlan={plans || may(BUILD)} onChanged={() => { refresh(); reloadTurn(); }} /></div>
         <Card title={t('المستندات', 'Documents')}><DocList subject={subject} onChanged={refresh} /></Card>
@@ -126,7 +132,7 @@ function GoalList({ product, sorting, onSorted, onAdd, onChanged }: { product: P
     ))}</Rows>
   );
   const add = onAdd ? { label: t('هدف جديد', 'New goal'), onClick: onAdd } : undefined;
-  const wholeName = t('المنتج كله', 'The whole product');
+  const wholeName = t('المنتج بأكمله', 'The whole product');
   return (
     <div className="flex flex-col gap-2">
       {banner}
@@ -135,7 +141,7 @@ function GoalList({ product, sorting, onSorted, onAdd, onChanged }: { product: P
         ? open.length === 0 ? <EmptyLine message={t('لا توجد أهداف مفتوحة', 'No open goals')} action={add} /> : rows(open, t('الأهداف المفتوحة', 'Open goals'))
         : (
           <>
-            {whole.length > 0 && <section className="pr-group-goals"><h2 className="pr-group">{wholeName}</h2>{rows(whole, wholeName)}</section>}
+            {whole.length > 0 && <section className="pr-group-goals"><h2 className="pr-group pr-group--whole">{wholeName}</h2>{rows(whole, wholeName)}</section>}
             {product.parts.map((part) => <PartGroup key={part.id} part={part}>{inPart(part.id).length > 0 && rows(inPart(part.id), nameOf(part, language))}</PartGroup>)}
           </>
         )}
@@ -152,7 +158,7 @@ function PartGroup({ part, children }: { part: Label; children: React.ReactNode 
   const Arrow = language === 'ar' ? ChevronLeft : ChevronRight;
   return (
     <section className="pr-group-goals">
-      <h2 className="m-0"><HqLink to={{ name: 'product', id: part.id }} navigate={navigate} className="pr-group pr-group--open"><bdi className="min-w-0 flex-1">{nameOf(part, language)}</bdi>{!children && <span className="pr-group__none">{t('لا أهداف مفتوحة', 'No open goals')}</span>}<Arrow aria-hidden="true" size={18} className="flex-none" /></HqLink></h2>
+      <h2 className="m-0"><HqLink to={{ name: 'product', id: part.id }} navigate={navigate} className="pr-group pr-group--open"><bdi className="min-w-0 flex-1">{nameOf(part, language)}</bdi>{!children && <span className="pr-group__none">{t('لا توجد أهداف مفتوحة', 'No open goals')}</span>}<Arrow aria-hidden="true" size={18} className="flex-none" /></HqLink></h2>
       {children}
     </section>
   );

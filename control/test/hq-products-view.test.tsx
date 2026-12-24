@@ -89,6 +89,11 @@ describe('A product’s page', () => {
     expect(places, words).toEqual([...places].sort((a, b) => a - b)); expect(places).not.toContain(-1);
     expect(words).not.toContain('Finished goal'); expect(words).toContain('Show finished (1)');
   });
+  it('says above the goals that a plan waits to be agreed', async () => {
+    const plan = { id: 'd1', current: null, proposed: { id: 'v1', no: 1 }, versions: 1 };
+    const words = text((await open({ name: 'product', id: ID }, (op) => (op === 'product' ? { ...product, plans: { business: plan, technical: null } } : answer(op)))).root);
+    expect(words).toContain('The business plan is waiting to be agreed'); expect(words).not.toContain('The technical plan is waiting');
+  });
   it('opens links to its earlier tabs where their content is now', async () => {
     for (const [tab, holds] of [['decisions', 'No decisions yet'], ['documents', 'Write the business plan'], ['relations', 'The purpose']] as const) {
       expect(text((await open({ name: 'product', id: ID, tab }, answer)).root), tab).toContain(holds);

@@ -45,6 +45,7 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 .pr-rows > li + li { border-top: 1px solid rgb(107 66 38 / 0.12); }
 /* A product's goals stand under the name of the part they belong to. */
 .pr-group { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; margin-inline: -12px; padding: 6px 12px; border-radius: 10px; background: var(--color-brand-cream); color: var(--color-brand-earth); font-size: 16px; font-weight: 700; line-height: 1.6; text-decoration: none; }
+.pr-group--whole { margin-top: 4px; background: none; }
 .pr-group--open:hover { background: var(--color-brand-sand); }
 .pr-group--open:focus-visible { outline: 2px solid var(--color-brand-copper); }
 .pr-group-goals .pr-row { padding-inline-start: 28px; }

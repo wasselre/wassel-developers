@@ -1,7 +1,7 @@
 {
   "_comment": "Product defaults for paused campaign creation and separately reviewed activation. Each needs platform adsEnabled and matching server environment flags. Billing verification, terms, spending protection and any wallet hold are checked again on every activation.",
   "tiktok": {
-    "advertiserAuthEnabled": false,
+    "advertiserAuthEnabled": true,
     "campaignsEnabled": false,
     "activationEnabled": false
   },

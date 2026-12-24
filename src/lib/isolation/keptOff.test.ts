@@ -17,7 +17,9 @@ describe('switches kept off for the TEST Connect recordings', () => {
       // 2 Dec (Google board E5 stage 1, new adwords demo): Google ads are on in config so TEST can create paused Search
       // campaigns on a Google test account. They still need APP_GOOGLE_ADS_ENABLED and APP_GOOGLE_ADS_CAMPAIGNS_ENABLED on the
       // deployment (wd-test only), and turn-on, Wassel billing, fee notice, holds and the spend watcher stay off.
-      expect(platform.adsEnabled).toBe(name === 'google_ads');
+      // 24 Dec (TikTok board, ads stage 1): TikTok ads are on in config for the advertiser sign-in and account read only.
+      // They still need APP_TIKTOK_ENABLED and APP_TIKTOK_ADS_AUTH_ENABLED on the deployment; campaigns and turn-on stay off.
+      expect(platform.adsEnabled).toBe(name === 'google_ads' || name === 'tiktok');
     }
     // 28 Nov (Meta App Review clips 7-10, board M4b): publishing is on in the binding with the reviewed 5-minute timer.
     // Each deployment still needs APP_INSTAGRAM_ENABLED and CRON_SECRET, and the timer answers before any database

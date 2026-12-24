@@ -162,3 +162,41 @@ What this allows on TEST: create a paused Search campaign (Saudi Arabia, Google 
 **Rollback:** set both wd-test values to `false` and redeploy (the routes answer 503 again), then set the two config values back to `false` and run `node scripts/generate-runtime-bindings.mjs`. Paused campaigns stay in the test account; they can't spend.
 
 **Customers:** nothing reaches them until `release` moves. On 2 December wd-mena had no Google or Connect setting names. In the browser the Google campaign section follows config only, so before any rollout either set the config back to `false` or accept that a customer would see the section with its actions answering 503.
+
+## TikTok after both approvals (24 December 2026)
+
+TikTok approved the ads app on 7 December and the posting app on 24 December. They are two apps with separate keys. Each step below needs its own yes; merging this file switches nothing on by itself.
+
+### Posting: move TEST from the sandbox keys to the production keys
+
+TEST has used the sandbox client key and secret since 29 November. App approval makes the production keys usable. It does **not** make posts public: until TikTok's separate Direct Post audit passes, posts are "Only me", the posting account must be private, and at most 5 accounts may post in 24 hours (`docs/marketing/platforms/tiktok.md` §2.8). `tiktokAuditPassed` stays `false`.
+
+Do it in this order:
+
+1. In `/m/connections`, disconnect the sandbox TikTok account. TikTok's account id (`open_id`) belongs to one app, so the same profile is expected to come back under a new id. With the old row still connected, publishing sees two accounts and stops with `several_accounts`.
+2. Check that no TikTok post is waiting in `/m/publishing`; a scheduled job is tied to the old account id.
+3. Add the production client key and secret as new versions of `wd-test-app-app-tiktok-client-id` and `wd-test-app-app-tiktok-client-secret`. Use a secret that was never shown on a screen recording or screenshot. Deploy a new revision, because Cloud Run reads `latest` when an instance starts.
+4. Connect the private test account again and check the granted scopes include `video.publish`.
+5. Make one approved "Only me" post and wait for `PUBLISH_COMPLETE`.
+
+Domain check: `wassel.re` is verified for Production, and a verified domain covers its subdomains, so the video address on `test.app.wassel.re` needs no new file.
+
+**Rollback:** disconnect, re-enable the earlier secret versions (do not delete them), deploy, connect again.
+
+### Ads stage 1: advertiser sign-in and account read only
+
+| Where | Setting | Value |
+| --- | --- | --- |
+| `config/ad-platforms.json` | `platforms.tiktok.adsEnabled` | `true` |
+| `config/tiktok-snapchat-ads.json` | `tiktok.advertiserAuthEnabled` | `true` (`campaignsEnabled` and `activationEnabled` stay `false`) |
+| Cloud Run `test-app` | `APP_TIKTOK_ADS_AUTH_ENABLED` | `true`, to set with a yes (`APP_TIKTOK_ENABLED` is already there for posting) |
+
+What this allows on TEST: "Connect a TikTok ad account" in Paid ads (`/m/campaigns`), TikTok's permission page, and reading each account's name, currency, time zone and status. It cannot create a campaign or spend.
+
+**Rollback:** unset `APP_TIKTOK_ADS_AUTH_ENABLED` and deploy, then set the two config values back to `false` and run `node scripts/generate-runtime-bindings.mjs`.
+
+**Customers:** the browser follows config only. Before any rollout to a customer, either set the config back to `false` or accept that the customer sees the TikTok ads section with its actions answering 503.
+
+### Later ads stages
+
+Stage 2 (paused campaigns) needs `campaignsEnabled` and `APP_TIKTOK_ADS_CAMPAIGNS_ENABLED`. Stage 3 (turn-on) needs `activationEnabled` and a payer check. When the customer pays TikTok directly, the turn-on path opens no wallet hold and does not wait for TikTok's answer about Wassel as payer; only "Wassel pays" does.

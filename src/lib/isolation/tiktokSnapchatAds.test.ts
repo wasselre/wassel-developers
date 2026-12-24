@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  permitsSnapchatAdsSetup, permitsTikTokAdsSetup, snapchatAdsPathEnabled, snapchatCampaignsEnabled, tiktokAdsPathEnabled,
+  permitsSnapchatAdsSetup, permitsTikTokAdsSetup, snapchatAdsPathEnabled, snapchatCampaignsEnabled, tiktokActivationEnabled, tiktokAdsPathEnabled,
   tiktokAdvertiserAuthEnabled, tiktokCampaignsEnabled, tiktokSnapchatAdsCapability, type TikTokSnapchatAdsCapability,
 } from './tiktokSnapchatAds';
 import { adPlatforms } from '../../../config/runtimeBindings';
@@ -14,36 +14,51 @@ const env = {
 };
 
 describe('B14 TikTok and Snapchat switches', () => {
-  it('ship off: config, routes and every set-up permit are closed', () => {
-    expect(tiktokSnapchatAdsCapability.tiktok).toEqual({ advertiserAuthEnabled: false, campaignsEnabled: false, activationEnabled:false });
+  const accessToken = new URL('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/');
+  const advertiserInfo = new URL('https://business-api.tiktok.com/open_api/v1.3/advertiser/info/?advertiser_ids=%5B%221%22%5D&fields=%5B%22name%22%5D');
+
+  it('ship with only TikTok advertiser sign-in on in config: no campaigns, no turn-on, nothing for Snapchat', () => {
+    expect(tiktokSnapchatAdsCapability.tiktok).toEqual({ advertiserAuthEnabled: true, campaignsEnabled: false, activationEnabled:false });
     expect(tiktokSnapchatAdsCapability.snapchat).toEqual({ campaignsEnabled: false,activationEnabled:false });
-    expect(tiktokAdvertiserAuthEnabled(env)).toBe(false);
+    // Even with every env flag set, campaigns stay off until config says otherwise.
+    expect(tiktokAdvertiserAuthEnabled(env)).toBe(true);
     expect(tiktokCampaignsEnabled(env)).toBe(false);
+    expect(tiktokActivationEnabled({ ...env, APP_TIKTOK_ADS_ACTIVATION_ENABLED: 'true' })).toBe(false);
     expect(snapchatCampaignsEnabled(env)).toBe(false);
-    expect(tiktokAdsPathEnabled('/api/tiktok-ads')).toBe(false);
     expect(snapchatAdsPathEnabled('/api/snapchat-ads')).toBe(false);
-    expect(apiPathEnabled('/api/tiktok-ads')).toBe(false);
     expect(apiPathEnabled('/api/snapchat-ads')).toBe(false);
-    expect(permitsTikTokAdsSetup(new URL('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/'), 'POST', env)).toBe(false);
     expect(permitsSnapchatAdsSetup(new URL('https://adsapi.snapchat.com/v1/me/organizations?with_ad_accounts=true'), 'GET', env)).toBe(false);
   });
 
-  it('also needs the platform ads switch (still off in config/ad-platforms.json) and both env flags', () => {
-    expect(adPlatforms.platforms.tiktok.adsEnabled).toBe(false);
+  it('keeps TikTok sign-in closed on every deployment that does not set both env flags', () => {
+    for (const closed of [{}, { APP_TIKTOK_ENABLED: 'true' }, { APP_TIKTOK_ADS_AUTH_ENABLED: 'true' }]) {
+      expect(tiktokAdvertiserAuthEnabled(closed)).toBe(false);
+      expect(permitsTikTokAdsSetup(accessToken, 'POST', closed)).toBe(false);
+      expect(permitsTikTokAdsSetup(advertiserInfo, 'GET', closed)).toBe(false);
+    }
+    expect(permitsTikTokAdsSetup(accessToken, 'POST', env)).toBe(true);
+    expect(permitsTikTokAdsSetup(advertiserInfo, 'GET', env)).toBe(true);
+    // The creative pickers belong to campaigns, which are off.
+    expect(permitsTikTokAdsSetup(new URL('https://business-api.tiktok.com/open_api/v1.3/identity/get/?advertiser_id=1&identity_type=TT_USER&page=1&page_size=100'), 'GET', env)).toBe(false);
+  });
+
+  it('also needs the platform ads switch in config/ad-platforms.json', () => {
+    expect(adPlatforms.platforms.tiktok.adsEnabled).toBe(true);
     expect(adPlatforms.platforms.snapchat.adsEnabled).toBe(false);
     // The route config alone is not enough while adsEnabled is off.
-    expect(tiktokCampaignsEnabled(env, on)).toBe(false);
+    expect(tiktokAdvertiserAuthEnabled(env, on, { tiktok: false, snapchat: false })).toBe(false);
+    expect(tiktokCampaignsEnabled(env, on, { tiktok: false, snapchat: false })).toBe(false);
     expect(snapchatCampaignsEnabled(env, on)).toBe(false);
   });
 
-  it('refuses every set-up request while the switches are off, whatever the URL', async () => {
+  it('refuses every set-up request without the env flags, whatever the URL', async () => {
     for (const [url, method] of [
-      ['https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/', 'POST'],
-      ['https://business-api.tiktok.com/open_api/v1.3/advertiser/info/?advertiser_ids=%5B%221%22%5D&fields=%5B%22name%22%5D', 'GET'],
+      [accessToken.href, 'POST'],
+      [advertiserInfo.href, 'GET'],
       ['https://adsapi.snapchat.com/v1/me/organizations?with_ad_accounts=true', 'GET'],
       ['https://adsapi.snapchat.com/v1/adaccounts/acct_1', 'GET'],
     ] as const) {
-      await expect(permitsAdPlatform(new URL(url), method, { env })).resolves.toBe(false);
+      await expect(permitsAdPlatform(new URL(url), method, { env: {} })).resolves.toBe(false);
     }
   });
 });

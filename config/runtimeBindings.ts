@@ -267,7 +267,7 @@ export const adPlatforms = {
   "platforms": {
     "tiktok": {
       "organicEnabled": true,
-      "adsEnabled": false,
+      "adsEnabled": true,
       "tiktokAuditPassed": false,
       "tiktokSandboxEnabled": false
     },
@@ -393,7 +393,7 @@ export const adsFeeNotice = {
 export const tiktokSnapchatAds = {
   "_comment": "Product defaults for paused campaign creation and separately reviewed activation. Each needs platform adsEnabled and matching server environment flags. Billing verification, terms, spending protection and any wallet hold are checked again on every activation.",
   "tiktok": {
-    "advertiserAuthEnabled": false,
+    "advertiserAuthEnabled": true,
     "campaignsEnabled": false,
     "activationEnabled": false
   },

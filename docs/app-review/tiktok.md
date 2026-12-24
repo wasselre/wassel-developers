@@ -2,6 +2,8 @@
 
 Verified 22 November 2026 against remote main `9b28d859bce2`, the TikTok portals, and current official documentation.
 
+**Update, 24 December 2026:** the ads app "Wassel Advertiser Management" was approved on 7 December and the posting app "Wassel Marketing" on 24 December (TikTok's approval email). The Direct Post audit has not been requested, so posts stay private. Next steps: [test-switch-on.md](../marketing/test-switch-on.md), "TikTok after both approvals". The table below is the state on 22 November, kept as history.
+
 ## Current state
 
 | Track | Recorded evidence |

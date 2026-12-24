@@ -3,7 +3,7 @@
   "platforms": {
     "tiktok": {
       "organicEnabled": true,
-      "adsEnabled": false,
+      "adsEnabled": true,
       "tiktokAuditPassed": false,
       "tiktokSandboxEnabled": false
     },

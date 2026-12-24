@@ -1,17 +1,18 @@
-// Products: every product with its parts, where each stands now, who leads it, and how many goals are at each step.
+// Products at a glance: each product and its parts, how many of its goals are live, and what is late. The rest is inside each one.
 import { useState } from 'react';
+import { Building2, Calculator, Handshake, KeyRound, Layers, Megaphone, Package, type LucideIcon } from 'lucide-react';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { MANAGE, STEPS, type ProductRow } from '../../../data/products';
-import { Card, PageState, Row, Rows, useArea, useMay, useOne, useWords } from './parts';
+import { PageState, useArea, useMay, useOne, useWords } from './parts';
 import { ProductForm } from './forms';
-import { goalsWords, nameOf, stepWords } from './words';
-import type { HqRoute } from '../routes';
+import { goalsWords, nameOf } from './words';
+import { HqLink } from '../routes';
 
 export default function ProductsPage() {
   const { navigate } = useArea();
-  const { t, language } = useWords();
+  const { t } = useWords();
   const may = useMay();
   const phone = useNarrowScreen();
   const [away, setAway] = useState(false);
@@ -21,23 +22,12 @@ export default function ProductsPage() {
     help={{ topic: t('المنتجات', 'Products'), content: t('كل منتج نبنيه وأجزاؤه. لكل منتج مدير يقرر ما نبنيه ولماذا، ومسؤول تقني يقرر كيف نبنيه. ومسؤولا الجزء هما مسؤولا المنتج الذي يتبعه، ما لم يُحدد غيرهما.', 'Every product we build and its parts. Each has a product manager who decides what and why, and a technical lead who decides how. A part follows the product above it unless someone else is chosen.') }}
     primary={may(MANAGE) ? { label: t('منتج جديد', 'New product'), onClick: () => setAdding(true) } : undefined}
     menu={[{ key: 'away', label: away ? t('إخفاء المنتجات المؤرشفة', 'Hide products put away') : t('إظهار المنتجات المؤرشفة', 'Show products put away'), onClick: () => setAway(!away) }]} />;
-  const open = (id: string): HqRoute => ({ name: 'product', id });
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4">
       {top}
       {state.kind !== 'ready' ? <PageState state={state} onRetry={reload} variant="cards" /> : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {state.data.filter((p) => !p.parentId).map((product) => {
-            const parts = state.data.filter((p) => p.parentId === product.id);
-            return (
-              <Card key={product.id} title={nameOf(product, language)} actions={product.archivedAt ? <StatusChip>{t('مؤرشف', 'Put away')}</StatusChip> : undefined}>
-                <Rows label={nameOf(product, language)}>
-                  <li><ProductLine product={product} to={open(product.id)} whole /></li>
-                  {parts.map((part) => <li key={part.id}><ProductLine product={part} to={open(part.id)} /></li>)}
-                </Rows>
-              </Card>
-            );
-          })}
+        <div className="flex flex-col gap-3">
+          {state.data.filter((p) => !p.parentId).map((product) => <ProductBand key={product.id} product={product} parts={state.data.filter((p) => p.parentId === product.id)} />)}
         </div>
       )}
       {adding && <ProductForm onClose={() => setAdding(false)} onSaved={(product) => navigate({ name: 'product', id: product.id })} />}
@@ -45,14 +35,51 @@ export default function ProductsPage() {
   );
 }
 
-function ProductLine({ product, to, whole }: { product: ProductRow; to: HqRoute; whole?: boolean }) {
+/** A product and its parts in one band: the product opens from the coloured side, each part from its own name. */
+function ProductBand({ product, parts }: { product: ProductRow; parts: ProductRow[] }) {
+  const { navigate } = useArea();
   const { t, language } = useWords();
-  const total = STEPS.reduce((sum, step) => sum + (product.steps[step] ?? 0), 0);
-  const steps = STEPS.filter((step) => product.steps[step]).map((step) => `${t(...stepWords[step])}\u00a0${product.steps[step]}`).join(' · ');
-  const people = product.manager?.id && product.manager.id === product.lead?.id ? product.manager.name : [product.manager?.name, product.lead?.name].filter(Boolean).join(t('، ', ', '));
+  const Icon = iconOf(product.nameEn);
+  const all = [product, ...parts];
+  const total = all.reduce((sum, row) => sum + goalsOf(row), 0);
+  const live = all.reduce((sum, row) => sum + (row.steps.live ?? 0), 0);
+  const name = nameOf(product, language);
   return (
-    <Row to={to} title={whole ? t('المنتج كاملاً', 'The whole product') : <bdi>{nameOf(product, language)}</bdi>}
-      note={<>{product.now && <span className="line-clamp-2" dir="auto">{product.now}</span>}<span className="block">{[people || t('بلا مسؤول بعد', 'No lead yet'), total ? steps : goalsWords(0, language)].join(' · ')}</span></>}
-      end={<>{product.late > 0 && <StatusChip tone="danger">{t(`أهداف متأخرة: ${product.late}`, `${product.late} late`)}</StatusChip>}{product.waiting > 0 && <StatusChip tone="sand">{t(`أهداف تنتظر غيرها: ${product.waiting}`, `${product.waiting} waiting`)}</StatusChip>}</>} />
+    <section className="pr-band" aria-labelledby={`product-${product.id}`}>
+      <HqLink to={{ name: 'product', id: product.id }} navigate={navigate} className="pr-band__side">
+        <span className="pr-band__icon" aria-hidden="true"><Icon size={22} /></span>
+        <span className="pr-band__words">
+          <h2 id={`product-${product.id}`} className="pr-band__name"><bdi>{name}</bdi></h2>
+          <span className="pr-band__note">
+            <span>{product.archivedAt ? t('مؤرشف', 'Put away') : total ? t(`الأهداف المُطلقة: ${live} من ${total}`, `${live} of ${goalsWords(total, 'en')} live`) : goalsWords(0, language)}</span>
+            <Late count={product.late} />
+          </span>
+          {total > 0 && <span className="pr-band__track" aria-hidden="true"><span style={{ width: `${(live / total) * 100}%` }} /></span>}
+        </span>
+      </HqLink>
+      {parts.length > 0 && (
+        <ul className="pr-band__parts" aria-label={t(`أجزاء ${name}`, `Parts of ${name}`)} style={{ ['--pr-across' as string]: across(parts.length) }}>
+          {parts.map((part) => (
+            <li key={part.id}>
+              <HqLink to={{ name: 'product', id: part.id }} navigate={navigate} className="pr-part">
+                <span className="pr-part__name"><bdi>{nameOf(part, language)}</bdi></span>
+                {part.late > 0 ? <Late count={part.late} /> : (part.archivedAt || goalsOf(part) > 0) && <span className="pr-part__note">{part.archivedAt ? t('مؤرشف', 'Put away') : goalsWords(goalsOf(part), language)}</span>}
+              </HqLink>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
+
+function Late({ count }: { count: number }) {
+  const { t } = useWords();
+  return count > 0 ? <StatusChip tone="danger">{t(`متأخر: ${count}`, `${count} late`)}</StatusChip> : null;
+}
+
+const goalsOf = (row: ProductRow) => STEPS.reduce((sum, step) => sum + (row.steps[step] ?? 0), 0);
+/** How many parts stand side by side on a computer, so that the rows fill the band. */
+const across = (n: number) => (n <= 4 ? n : n % 4 === 0 ? 4 : 3);
+const ICONS: [RegExp, LucideIcon][] = [[/market/i, Megaphone], [/sales/i, Handshake], [/property/i, KeyRound], [/project|inventory/i, Building2], [/platform/i, Layers], [/account|financ/i, Calculator]];
+const iconOf = (name: string): LucideIcon => ICONS.find(([word]) => word.test(name))?.[1] ?? Package;

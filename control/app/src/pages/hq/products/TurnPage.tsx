@@ -9,7 +9,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { pr, type Turn, type TurnItem } from '../../../data/products';
 import type { LoadState } from '../ui';
 import { Card, GoalRow, PageState, Row, Rows, useArea, useFail, useWords, whenWords } from './parts';
-import { docName, commentsWords, fullName, linesWords, talkWords } from './words';
+import { docName, commentsWords, fullName, planLevel, linesWords, talkWords } from './words';
 
 export default function TurnPage({ state, reload, refresh }: { state: LoadState<Turn>; reload: () => void; refresh: () => void }) {
   const { navigate, me } = useArea();
@@ -46,7 +46,7 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
   const { t, language } = useWords();
   const { run } = useUndoableAction();
   const by = item.by?.name ?? '';
-  const where = [fullName(item.product, language), item.goalTitle].filter(Boolean).join(' › ');
+  const where = [[fullName(item.product, language), item.goalTitle].filter(Boolean).join(' › '), item.plan && planLevel(item.plan, t)].filter(Boolean).join(' · ');
   const words: Record<TurnItem['type'], [title: string, note: string]> = {
     mention: [item.title, `${by}: ${item.text ?? ''}`],
     named: [docName(item.title, language), t(`${by} ذكرك في هذه الخطة أو المستند`, `${by} mentioned you in this plan or document`)],

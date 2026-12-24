@@ -40,10 +40,11 @@ All in `control/supabase/migrations/20261223200000_hq_products.sql` and `2026122
   start before that. A goal already being built keeps going and shows the mark.
 - **"Now":** at most eight lines that replace the old text. Anyone but the responsible person, and Claude, saves a draft.
 - **Where a discussion belongs:** no discussion is loose. Every list row and the discussion itself name its product, its
-  subproduct, its goal and the plan it is about, with whose plan that is ("Business plan of the subproduct …"). The plan
+  subproduct, its goal and the plan it is about, with the level that plan is of ("Business plan of the subproduct"). The plan
   is one of the plans over its place: the goal's, the subproduct's or the product's (`plans` lists them; any other is
   refused, and a plan no longer over the place is not shown after a move). Starting one asks for the place and, where
-  plans exist, the plan or "Not about a plan"; Claude is refused without a place. Quoting a plan's lines links a
+  plans exist, the plan or "Not about a plan", which is kept as an answer; a discussion nobody answered for says "Not
+  chosen" and has its own filter. Claude is refused without a place. Quoting a plan's lines links a
   discussion that had none. A product's page lists and counts the discussions of its subproducts and their goals.
 - **Discussions:** a comment keeps the words and version it was written on. Whoever is asked stays "waited on" until
   they answer or press Seen.
@@ -100,6 +101,11 @@ Built to the published web push and mail provider documents. Not yet seen workin
 
 Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page stays read-only until
 `control_private.hq_goals_entry` is restored by a new migration. No goal, ask or ticket is deleted by this one.
+
+### The discussion-plan release (`20261224200000_hq_discussion_plan.sql`)
+
+The migration in one transaction, `hq-dev` right after it, then the screens: the new screens ask the database for `plans`,
+and from the migration on Claude cannot start a discussion without a place. The screens from before keep working.
 
 ### The two-plan release (`20261224100000_hq_plan_types.sql`)
 

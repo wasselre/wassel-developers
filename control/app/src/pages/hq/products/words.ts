@@ -32,12 +32,10 @@ export const fullName = (label: Label | null | undefined, language: 'ar' | 'en')
 export const docName = (title: string, language: 'ar' | 'en') => (language === 'ar' ? title : title.replace(/^خطة العمل: /, 'Business plan: ').replace(/^الخطة التقنية: /, 'Technical plan: '));
 /** The same for a whole document, where a product's own name in this language is known. */
 export const docTitle = (doc: Doc, language: 'ar' | 'en') => (doc.kind === 'plan' ? `${docWords[doc.type][language === 'ar' ? 0 : 1]}: ${doc.goalTitle ?? fullName(doc.product, language)}` : doc.title);
-/** «خطة العمل للمنتج الفرعي …»: which plan, and whose it is. */
-export const planName = (plan: PlanLabel, t: T, language: 'ar' | 'en') => {
-  const kind = t(...docWords[plan.type]);
-  if (plan.goalId) return `${kind} ${t('للهدف', 'of the goal')} ${plan.goalTitle ?? ''}`;
-  return `${kind} ${plan.product?.parentId ? t('للمنتج الفرعي', 'of the subproduct') : t('للمنتج', 'of the product')} ${plan.product ? nameOf(plan.product, language) : ''}`;
-};
+/** «خطة العمل للمنتج الفرعي»: which plan, and which level it belongs to. The place beside it already gives the names. */
+export const planLevel = (plan: PlanLabel, t: T) => `${t(...docWords[plan.type])} ${plan.goalId ? t('للهدف', 'of the goal') : plan.product?.parentId ? t('للمنتج الفرعي', 'of the subproduct') : t('للمنتج', 'of the product')}`;
+/** The same with the name, where a plan stands alone, as in a list to choose from. */
+export const planName = (plan: PlanLabel, t: T, language: 'ar' | 'en') => `${planLevel(plan, t)} «${plan.goalId ? plan.goalTitle ?? '' : plan.product ? nameOf(plan.product, language) : ''}»`;
 export const personName = (person: Person | null | undefined, t: T) => person?.name ?? t('غير محدد', 'Not set');
 export const viaWords = (via: Via | string | null | undefined, t: T) => (via === 'connector' ? t('عبر Claude', 'via Claude') : via === 'email' ? t('بالبريد', 'by email') : '');
 

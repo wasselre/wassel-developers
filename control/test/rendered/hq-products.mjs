@@ -122,8 +122,8 @@ async function walk() {
   });
   await step('a line of the plan is chosen by keyboard and commented on', page, async () => {
     await plus(/discussion/i); await write('Title', 'Walk talk'); await dialog().getByRole('textbox').last().fill('About the plan'); await closedIn('Send');
-    await dialog().getByText('Technical plan of the goal Sample walk goal').click(); await inside(/Start|Send|Post|Save/).click(); await heading('Walk talk');
-    await page.locator('.pr-place').getByRole('link', { name: 'Technical plan of the goal Sample walk goal' }).waitFor(); await page.locator('.pr-place').getByRole('link', { name: 'Walk product' }).waitFor(); await shot('talk-place');
+    await dialog().getByText('Technical plan of the goal «Sample walk goal»').click(); await inside(/Start|Send|Post|Save/).click(); await heading('Walk talk');
+    await page.locator('.pr-place').getByRole('link', { name: 'Technical plan of the goal' }).waitFor(); await page.getByRole('link', { name: 'Walk product' }).waitFor(); await shot('talk-place');
     await page.getByRole('button', { name: 'More actions' }).first().click(); await page.getByRole('menuitem', { name: 'Plan beside it' }).click();
     await page.locator('.pr-choose').first().focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /Comment on this/ }).click(); await page.locator('blockquote, .pr-quote').getByText('Open the page').first().waitFor();

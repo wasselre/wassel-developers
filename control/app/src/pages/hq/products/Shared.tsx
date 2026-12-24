@@ -71,6 +71,7 @@ export function SharedTabs({ subject, counts, tab, onTab, canLead, first, onChan
   );
 }
 
+const unsaidPlan = (talk: Talk) => !talk.plan && !talk.noPlan;
 export function TalkList({ subject }: { subject: Subject }) {
   const { navigate } = useArea();
   const { t, language } = useWords();
@@ -78,13 +79,15 @@ export function TalkList({ subject }: { subject: Subject }) {
   const [state, reload] = useOne<Talk[]>('discussions', subject.goalId ? subjectArgs(subject) : { ...subjectArgs(subject), inside: true });
   const [open, setOpen] = useState(false);
   const [closed, setClosed] = useState(false);
+  const [loose, setLoose] = useState(false);
   const start = { label: t('نقاش جديد', 'New discussion'), onClick: () => setOpen(true), disabledReason: may(DISCUSS) ? undefined : t('تحتاج صلاحية النقاش', 'You need permission to discuss') };
-  const list = state.kind === 'ready' ? state.data.filter((talk) => closed || !talk.closedAt) : [];
+  const list = state.kind === 'ready' ? state.data.filter((talk) => (closed || !talk.closedAt) && (!loose || unsaidPlan(talk))) : [];
+  const unsaid = state.kind === 'ready' && state.data.some((talk) => !talk.closedAt && unsaidPlan(talk));
   return (
     <div className="flex flex-col gap-2 py-3">
-      {state.kind !== 'ready' ? <PageState state={state} onRetry={reload} variant="list" /> : list.length === 0 ? <EmptyLine message={t('لا توجد نقاشات مفتوحة', 'No open discussions')} action={start} /> : (
+      {state.kind !== 'ready' ? <PageState state={state} onRetry={reload} variant="list" /> : list.length === 0 && !loose ? <EmptyLine message={t('لا توجد نقاشات مفتوحة', 'No open discussions')} action={start} /> : (
         <>
-          <div><Button tone="secondary" onClick={start.onClick} disabledReason={start.disabledReason}>{start.label}</Button></div>
+          <div className="flex flex-wrap items-center gap-2"><Button tone="secondary" onClick={start.onClick} disabledReason={start.disabledReason}>{start.label}</Button>{(unsaid || loose) && <FilterChip pressed={loose} onChange={setLoose}>{t('خطتها لم تُحدد', 'Plan not chosen')}</FilterChip>}</div>
           <Rows label={t('النقاشات', 'Discussions')}>{list.map((talk) => (
             <li key={talk.id}><Row to={{ name: 'discussion', id: talk.id }} title={<bdi>{talk.title}</bdi>}
               note={<><TalkPlace talk={talk} /><span className="line-clamp-1"><bdi>{talk.last?.by?.name ?? talk.by?.name ?? ''}</bdi>: <bdi>{talk.last?.text ?? ''}</bdi></span><span className="block">{messagesWords(talk.messages, language)} · {whenWords(talk.lastAt, language, new Date(), true)}</span></>}

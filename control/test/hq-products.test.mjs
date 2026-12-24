@@ -364,7 +364,13 @@ describe('talking', () => {
     await fails(hq(MANAGER, 'discussion.save', { id: t.id, planId: elsewhere }), /plan_not_here/);
     expect((await hq(OWNER, 'discussion.save', { id: t.id, productId: platform })).plan).toBeNull();
     expect((await hq(OWNER, 'discussion.save', { id: t.id, planId: elsewhere })).plan.id).toBe(elsewhere);
-    expect((await hq(OWNER, 'discussion.save', { id: t.id, planId: null })).plan).toBeNull();
+    expect(await hq(OWNER, 'discussion.save', { id: t.id, planId: null })).toMatchObject({ plan: null, noPlan: false });
+    expect(await hq(OWNER, 'discussion.save', { id: t.id, planId: null, noPlan: true })).toMatchObject({ plan: null, noPlan: true });
+    // The plan it left does not come back by itself; quoting a plan's lines links it again.
+    expect((await hq(OWNER, 'discussion.save', { id: t.id, goalId: g.id })).plan).toBeNull();
+    await hq(OWNER, 'message.post', { discussionId: t.id, comments: [{ versionId: plan.current.id, from: 2, to: 2, body: 'Here' }], needsReply: [LEAD] });
+    expect(await hq(READER, 'discussion', { id: t.id })).toMatchObject({ plan: { id: plan.id }, noPlan: false });
+    expect((await hq(LEAD, 'turn')).reply.find((x) => x.discussionId === t.id).plan.id).toBe(plan.id);
   });
   it('turns an idea into a goal that carries its discussion, or closes it with a no', async () => {
     const idea = await hq(BUILDER, 'discussion.start', { productId: marketing, kind: 'idea', title: 'Stories', body: 'We could make stories' });

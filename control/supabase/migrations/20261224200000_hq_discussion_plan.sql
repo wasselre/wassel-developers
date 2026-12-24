@@ -3,7 +3,9 @@
 -- plan beside a discussion was only guessed from the place. The screens from before keep working on this database: they
 -- send no plan, and a discussion without one says so.
 
-ALTER TABLE public.hq_product_discussions ADD COLUMN plan_id uuid REFERENCES public.hq_product_docs(id) ON DELETE SET NULL;
+-- `plan_none` is a person's answer that it is about no plan; neither one means nobody has said yet.
+ALTER TABLE public.hq_product_discussions ADD COLUMN plan_id uuid REFERENCES public.hq_product_docs(id) ON DELETE SET NULL,
+  ADD COLUMN plan_none boolean NOT NULL DEFAULT false, ADD CHECK (NOT (plan_none AND plan_id IS NOT NULL));
 CREATE INDEX hq_product_discussions_plan ON public.hq_product_discussions(plan_id) WHERE plan_id IS NOT NULL;
 
 -- The plans over a place, nearest first: the goal's, then the subproduct's, then the product's. Only plans with words.
@@ -51,7 +53,7 @@ END $$;
 
 -- What is read. A plan that is no longer over the place (the discussion or its goal moved) is not shown.
 SELECT pg_temp.swap('control_private.hq_pr_talk(public.hq_product_discussions, uuid)', $q$'by', control_private.hq_pr_person(d.created_by), 'at', d.created_at,$q$,
-  $q$'plan', (SELECT control_private.hq_pr_plan_label(o.id) FROM control_private.hq_pr_plans_over(d.product_id, d.goal_id) o WHERE o.id = d.plan_id),
+  $q$'plan', CASE WHEN d.plan_id IS NOT NULL THEN (SELECT control_private.hq_pr_plan_label(o.id) FROM control_private.hq_pr_plans_over(d.product_id, d.goal_id) o WHERE o.id = d.plan_id) END, 'noPlan', d.plan_none,
     'by', control_private.hq_pr_person(d.created_by), 'at', d.created_at,$q$);
 SELECT pg_temp.swap('control_private.hq_pr_read(uuid, text, jsonb)', $q$  WHEN 'docs' THEN$q$,
   $q$  -- The plans a discussion in this place can be about, nearest first.
@@ -88,22 +90,33 @@ SELECT pg_temp.swap('control_private.hq_pr_read(uuid, text, jsonb)', $q$OR (v_al
 SELECT pg_temp.swap('control_private.hq_pr_counts(uuid, uuid)', $q$t.closed_at IS NULL AND (t.goal_id = p_goal OR t.product_id = p_product)),$q$,
   $q$t.closed_at IS NULL AND (t.goal_id = p_goal OR t.id IN (SELECT o.id FROM control_private.hq_pr_under(p_product) o))),$q$);
 
+-- My turn says the plan of a discussion that waits for an answer.
+SELECT pg_temp.swap('control_private.hq_pr_turn(uuid)', $q$'title', d.title, 'kind', d.kind, 'discussionId', d.id, 'messageId', m.id,$q$,
+  $q$'title', d.title, 'kind', d.kind, 'discussionId', d.id, 'messageId', m.id,
+        'plan', CASE WHEN d.plan_id IS NOT NULL THEN (SELECT control_private.hq_pr_plan_label(o.id) FROM control_private.hq_pr_plans_over(d.product_id, d.goal_id) o WHERE o.id = d.plan_id) END,$q$);
+
 -- What is written. Claude says where a discussion belongs; the new screens ask for it too.
 SELECT pg_temp.swap('control_private.hq_pr_say(uuid, text, text, jsonb)', $q$    INSERT INTO public.hq_product_discussions(product_id, goal_id, kind, title, created_by, via)
     VALUES (s.product, s.goal, v_text, control_private.hq_pr_text(a, 'title', 2, 200), p_actor, p_via) RETURNING * INTO d;$q$,
   $q$    IF s.product IS NULL AND s.goal IS NULL AND p_via = 'connector' THEN RAISE EXCEPTION 'place_required' USING ERRCODE = '22023'; END IF;
-    INSERT INTO public.hq_product_discussions(product_id, goal_id, plan_id, kind, title, created_by, via)
-    VALUES (s.product, s.goal, control_private.hq_pr_plan_for(a, s.product, s.goal), v_text, control_private.hq_pr_text(a, 'title', 2, 200), p_actor, p_via) RETURNING * INTO d;$q$);
+    INSERT INTO public.hq_product_discussions(product_id, goal_id, plan_id, plan_none, kind, title, created_by, via)
+    VALUES (s.product, s.goal, control_private.hq_pr_plan_for(a, s.product, s.goal), a ->> 'planId' IS NULL AND coalesce(control_private.hq_pr_bool(a, 'noPlan'), false), v_text, control_private.hq_pr_text(a, 'title', 2, 200), p_actor, p_via) RETURNING * INTO d;$q$);
 SELECT pg_temp.swap('control_private.hq_pr_say(uuid, text, text, jsonb)', $q$    IF a ? 'closed' THEN$q$,
-  $q$    IF a ? 'planId' THEN d.plan_id := control_private.hq_pr_plan_for(a, d.product_id, d.goal_id); END IF;
+  $q$    IF a ? 'planId' OR a ? 'noPlan' THEN
+      d.plan_id := control_private.hq_pr_plan_for(a, d.product_id, d.goal_id);
+      d.plan_none := d.plan_id IS NULL AND coalesce(control_private.hq_pr_bool(a, 'noPlan'), false);
+    ELSIF d.plan_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM control_private.hq_pr_plans_over(d.product_id, d.goal_id) o WHERE o.id = d.plan_id) THEN
+      d.plan_id := NULL; -- moved away from its plan
+    END IF;
     IF a ? 'closed' THEN$q$);
 SELECT pg_temp.swap('control_private.hq_pr_say(uuid, text, text, jsonb)', $q$SET title = d.title, product_id = d.product_id, goal_id = d.goal_id,$q$,
-  $q$SET title = d.title, product_id = d.product_id, goal_id = d.goal_id, plan_id = d.plan_id,$q$);
+  $q$SET title = d.title, product_id = d.product_id, goal_id = d.goal_id, plan_id = d.plan_id, plan_none = d.plan_none,$q$);
 -- Commenting on a plan's lines links a discussion that has no plan yet.
 SELECT pg_temp.swap('control_private.hq_pr_post(uuid, text, uuid, jsonb)', $q$  PERFORM control_private.hq_pr_read_links(v_all, m.id, NULL, p_actor);$q$,
-  $q$  UPDATE public.hq_product_discussions t SET plan_id = (SELECT v.doc_id FROM public.hq_product_comments y JOIN public.hq_product_doc_versions v ON v.id = y.version_id
-      JOIN control_private.hq_pr_plans_over(t.product_id, t.goal_id) o ON o.id = v.doc_id WHERE y.message_id = m.id ORDER BY y.sort LIMIT 1)
-    WHERE t.id = d.id AND NOT EXISTS (SELECT 1 FROM control_private.hq_pr_plans_over(t.product_id, t.goal_id) o WHERE o.id = t.plan_id);
+  $q$  UPDATE public.hq_product_discussions t SET plan_id = q.doc_id, plan_none = false
+    FROM (SELECT v.doc_id FROM public.hq_product_comments y JOIN public.hq_product_doc_versions v ON v.id = y.version_id
+      JOIN control_private.hq_pr_plans_over(d.product_id, d.goal_id) o ON o.id = v.doc_id WHERE y.message_id = m.id ORDER BY y.sort LIMIT 1) q
+    WHERE t.id = d.id AND NOT EXISTS (SELECT 1 FROM control_private.hq_pr_plans_over(d.product_id, d.goal_id) o WHERE o.id = t.plan_id);
   PERFORM control_private.hq_pr_read_links(v_all, m.id, NULL, p_actor);$q$);
 
 DROP FUNCTION pg_temp.swap(regprocedure, text, text);

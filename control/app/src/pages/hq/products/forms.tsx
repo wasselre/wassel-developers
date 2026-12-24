@@ -48,7 +48,7 @@ export function PlacePicker({ label, value, onChange, goalsOnly, productsOnly, e
   const search = async (q: string) => {
     const next = await pr<Found>(source, 'find', { q });
     setFound([
-      ...(goalsOnly ? [] : next.products.map((p) => ({ value: `product:${p.id}`, label: fullName(p, language), description: t('منتج', 'Product') }))),
+      ...(goalsOnly ? [] : next.products.map((p) => ({ value: `product:${p.id}`, label: fullName(p, language), description: p.parentId ? t('منتج فرعي', 'Subproduct') : t('منتج', 'Product') }))),
       ...(productsOnly ? [] : next.goals.map((g) => ({ value: `goal:${g.id}`, label: g.title, description: [t(...stepWords[g.step]), fullName(g.product, language)].filter(Boolean).join(' · ') }))),
     ].filter((option) => !except || !option.value.endsWith(except)));
   };
@@ -79,14 +79,14 @@ export function PlanPicker({ place, value, onChange, onPlans }: { place: Subject
   if (failed) return <div className="flex flex-wrap items-center gap-2"><FormError text={t('لم تُحمّل الخطط.', 'The plans did not load.')} /><Button tone="secondary" onClick={() => setAgain(again + 1)}>{t('إعادة المحاولة', 'Try again')}</Button></div>;
   if (!plans) return <p role="status" className="m-0 text-base text-brand-earth">{t('جارٍ تحميل الخطط…', 'Loading the plans…')}</p>;
   if (plans.length === 0) return <p className="m-0 text-base text-brand-earth">{t('لا توجد خطة هنا بعد. يمكن ربط النقاش بها حين تُكتب.', 'No plan here yet. The discussion can be linked to one once it is written.')}</p>;
-  return <SelectField label={t('الخطة', 'Plan')} value={value} onChange={onChange}
-    options={[...plans.map((plan) => ({ value: plan.id, label: planName(plan, t, language) })), { value: NO_PLAN, label: t('ليس عن خطة', 'Not about a plan') }]} />;
+  return <SelectField label={`${t('الخطة', 'Plan')} *`} value={value} onChange={onChange}
+    options={[...(plans.length > 6 && !value ? [{ value: '', label: t('اختر الخطة', 'Choose the plan') }] : []), ...plans.map((plan) => ({ value: plan.id, label: planName(plan, t, language) })), { value: NO_PLAN, label: t('لا يخص خطة', 'Not about a plan') }]} />;
 }
 export const NO_PLAN = 'none';
 /** What stops a save until the plan is chosen, or known not to exist. */
 export const planMissing = (plans: PlanLabel[] | null, value: string, t: T) => (plans === null ? t('انتظر تحميل الخطط', 'Wait for the plans to load')
   : plans.length > 0 && value !== NO_PLAN && !plans.some((plan) => plan.id === value) ? t('اختر الخطة', 'Choose the plan') : undefined);
-export const planArg = (plans: PlanLabel[] | null, value: string) => (plans?.some((plan) => plan.id === value) ? value : null);
+export const planArg = (plans: PlanLabel[] | null, value: string) => (plans?.some((plan) => plan.id === value) ? { planId: value } : { planId: null, noPlan: !!plans?.length && value === NO_PLAN });
 
 export function usePeopleOptions(none?: string) {
   const { people } = useArea();
@@ -375,7 +375,7 @@ const unsaid = (kind: TalkKind) => (kind === 'discussion' ? '' : NO_PLAN);
 export function StartForm({ kind: first = 'discussion', subject, planId, onClose, onSaved }: { kind?: TalkKind; subject: Subject; planId?: string; onClose: () => void; onSaved: (id: string) => void }) {
   const { source } = useArea();
   const { t } = useWords();
-  const [form, setForm, clear] = useKept(`start:${first}:${subject.goalId ?? subject.productId ?? ''}:${planId ?? ''}`, { kind: first, title: '', body: EMPTY, place: subject, plan: planId ?? unsaid(first), needsReply: [] as string[], key: crypto.randomUUID() });
+  const [form, setForm, clear] = useKept(`start:${first}:${subject.goalId ?? subject.productId ?? ''}${planId ? `:${planId}` : ''}`, { kind: first, title: '', body: EMPTY, place: subject, plan: planId ?? unsaid(first), needsReply: [] as string[], key: crypto.randomUUID() });
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [plans, setPlans] = useState<PlanLabel[] | null>(null);
   const set = (next: Partial<typeof form>) => setForm((now) => ({ ...now, ...next }));
@@ -383,10 +383,10 @@ export function StartForm({ kind: first = 'discussion', subject, planId, onClose
     <FormWindow wide title={form.kind === 'idea' ? t('فكرة جديدة', 'New idea') : form.kind === 'problem' ? t('الإبلاغ عن مشكلة', 'Report a problem') : t('نقاش جديد', 'New discussion')} saveLabel={t('إرسال', 'Send')} onClose={onClose}
       blocked={form.title.trim().length < 2 ? t('اكتب العنوان', 'Write the title') : !form.place.goalId && !form.place.productId ? t('اختر المنتج أو الهدف', 'Choose the product or goal') : planMissing(plans, form.plan, t) ?? (stored(form.body).length < 1 ? t('اكتب الرسالة', 'Write the message') : undefined)}
       save={async () => {
-        const { id } = await pr<{ id: string }>(source, 'discussion.start', { ...subjectArgs(form.place), planId: planArg(plans, form.plan), kind: form.kind, title: form.title, body: stored(form.body), needsReply: form.needsReply, files: files.map((f) => f.id), clientKey: form.key });
+        const { id } = await pr<{ id: string }>(source, 'discussion.start', { ...subjectArgs(form.place), ...planArg(plans, form.plan), kind: form.kind, title: form.title, body: stored(form.body), needsReply: form.needsReply, files: files.map((f) => f.id), clientKey: form.key });
         clear(); onSaved(id);
       }}>
-      <ChoiceButtons label={t('النوع', 'Kind')} value={form.kind} options={(['discussion', 'idea', 'problem'] as TalkKind[]).map((value) => ({ value, label: t(...talkWords[value]) }))} onChange={(kind) => set({ kind: kind as TalkKind })} />
+      <ChoiceButtons label={t('النوع', 'Kind')} value={form.kind} options={(['discussion', 'idea', 'problem'] as TalkKind[]).map((value) => ({ value, label: t(...talkWords[value]) }))} onChange={(kind) => set({ kind: kind as TalkKind, ...(form.plan === unsaid(form.kind) ? { plan: unsaid(kind as TalkKind) } : {}) })} />
       <FormRow>
         <TextField label={t('العنوان', 'Title')} required maxLength={200} autoFocus value={form.title} onChange={(title) => set({ title })} />
         <PlacePicker label={t('المنتج أو المنتج الفرعي أو الهدف', 'Product, subproduct or goal')} required value={form.place} onChange={(place) => set({ place, plan: unsaid(form.kind) })} />

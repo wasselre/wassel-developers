@@ -80,7 +80,7 @@ export type Decision = {
 /** A plan by its kind and whose it is: a goal's, a subproduct's or a product's. */
 export type PlanLabel = { id: string; type: PlanType; goalId: string | null; goalTitle: string | null; product: Label | null };
 export type Talk = {
-  id: string; kind: TalkKind; title: string; goalId: string | null; productId: string | null; goalTitle: string | null; product: Label | null; plan?: PlanLabel | null; by: Person | null; at: string; lastAt: string; closedAt: string | null; closedNote: string;
+  id: string; kind: TalkKind; title: string; goalId: string | null; productId: string | null; goalTitle: string | null; product: Label | null; plan?: PlanLabel | null; noPlan?: boolean; by: Person | null; at: string; lastAt: string; closedAt: string | null; closedNote: string;
   messages: number; unread: number; waitingOn: Person[]; openComments: number; last: { by: Person | null; text: string } | null; decision: Decision | null;
 };
 export type Comment = {
@@ -96,7 +96,7 @@ export type TalkDetail = Talk & {
 export type TurnItem = {
   type: 'mention' | 'named' | 'decide' | 'place' | 'placeGoal' | 'returned' | 'now' | 'goal' | 'lines' | 'plan' | 'live' | 'write' | 'again';
   id: string; title: string; titleAr?: string; at: string; by?: Person | null; needsReply?: boolean; kind?: TalkKind; goalId?: string | null; goalTitle?: string | null; productId?: string | null; discussionId?: string | null; docId?: string;
-  product: Label | null; text?: string; note?: string; comments?: number; place: string; goal?: Goal; lines?: { id: string; title: string }[]; disagreed?: boolean;
+  product: Label | null; plan?: PlanLabel | null; text?: string; note?: string; comments?: number; place: string; goal?: Goal; lines?: { id: string; title: string }[]; disagreed?: boolean;
 };
 export type Turn = { reply: TurnItem[]; do: TurnItem[]; check: TurnItem[] };
 export type Me = { id: string; name: string; today: string; keys: string[]; owner: boolean; turn: number };

@@ -10,7 +10,7 @@ import { SearchBox } from '@/components/ui/standard/SearchBox';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { fileLink, plansOf, pr, type Doc, type DocDetail, type Mark, type PlanType, type StoredFile, type Version } from '../../../data/products';
 import { blocks, plain, type Section } from './markdown';
-import { DocForm, FormWindow, PlacePicker, planArg, planMissing, PlanPicker, StartForm, type Subject } from './forms';
+import { DocForm, FormWindow, NO_PLAN, PlacePicker, planArg, planMissing, PlanPicker, StartForm, type Subject } from './forms';
 import { Card, InlineText, LiveLinks, PageState, useArea, useBusy, useFail, useOne, useWords, whenWords } from './parts';
 import { Rich, SectionNames, sections, type Picked } from './Rich';
 import { EMPTY } from './Writer';
@@ -290,11 +290,11 @@ export function MoveTalk({ talk, onClose, onSaved }: { talk: Talk; onClose: () =
   const { source } = useArea();
   const { t, language } = useWords();
   const [place, setPlace] = useState<Subject>(talk.goalId ? { goalId: talk.goalId, label: talk.goalTitle ?? '' } : talk.productId ? { productId: talk.productId, label: fullName(talk.product, language) } : {});
-  const [plan, setPlan] = useState(talk.plan?.id ?? '');
+  const [plan, setPlan] = useState(talk.plan?.id ?? (talk.noPlan ? NO_PLAN : ''));
   const [plans, setPlans] = useState<PlanLabel[] | null>(null);
   return (
-    <FormWindow title={t('ارتباط النقاش', 'What it is linked to')} blocked={!place.goalId && !place.productId ? t('اختر المنتج أو الهدف', 'Choose the product or goal') : planMissing(plans, plan, t)} onClose={onClose}
-      save={async () => { await pr(source, 'discussion.save', { id: talk.id, ...(place.goalId ? { goalId: place.goalId } : { productId: place.productId }), planId: planArg(plans, plan) }); onSaved(); }}>
+    <FormWindow title={t('ربط النقاش', 'Link the discussion')} blocked={!place.goalId && !place.productId ? t('اختر المنتج أو الهدف', 'Choose the product or goal') : planMissing(plans, plan, t)} onClose={onClose}
+      save={async () => { await pr(source, 'discussion.save', { id: talk.id, ...(place.goalId ? { goalId: place.goalId } : { productId: place.productId }), ...planArg(plans, plan) }); onSaved(); }}>
       <PlacePicker label={t('المنتج أو المنتج الفرعي أو الهدف', 'Product, subproduct or goal')} required value={place} onChange={(next) => { setPlace(next); setPlan(''); }} />
       <PlanPicker place={place} value={plan} onChange={setPlan} onPlans={setPlans} />
     </FormWindow>

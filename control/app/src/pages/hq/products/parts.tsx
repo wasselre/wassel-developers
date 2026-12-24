@@ -1,5 +1,5 @@
 // Shared pieces of the products area: the five states, links between things, text that folds, goal rows and pop-ups.
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { EmptyState, FailedState, LoadingShapes, NoAccessState, type LoadingVariant } from '@/components/ui/standard/States';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -11,7 +11,7 @@ import { useHqText } from '../../../hqI18n';
 import { useLoad, type LoadState } from '../ui';
 import { HqLink, parseRoute, type HqRoute, type Navigate } from '../routes';
 import { inline, refsIn, type Inline, type RefKind } from './markdown';
-import { fullName, healthWords, lateWords, nameOf, planName, refusalText, stepWords, type T } from './words';
+import { fullName, healthWords, lateWords, nameOf, planLevel, refusalText, stepWords, type T } from './words';
 import './products.css';
 
 export { Card, Pairs, whenWords } from '../sales/salesUi';
@@ -214,23 +214,26 @@ export function GoalRow({ goal, showProduct = false, line = false }: { goal: Goa
 
 export const waitName = (w: { onTitle: string | null; onProduct: Goal['product']; outside: string }, language: 'ar' | 'en') => w.onTitle ?? (w.onProduct ? fullName(w.onProduct, language) : w.outside);
 
-/** Where a discussion belongs, each thing by its name: product, subproduct, goal, and the plan with whose plan it is. */
-export function TalkPlace({ talk, links = false }: { talk: Pick<Talk, 'goalId' | 'goalTitle' | 'product' | 'plan'>; links?: boolean }) {
+/** Where a discussion belongs, in one line: product › subproduct › goal, then its plan and the level that plan is of. */
+export function TalkPlace({ talk, links = false, path = true }: { talk: Pick<Talk, 'goalId' | 'goalTitle' | 'product' | 'plan' | 'noPlan'>; links?: boolean; path?: boolean }) {
   const { navigate } = useArea();
   const { t, language } = useWords();
-  const { product, plan } = talk;
-  const top = product?.parentId ? { id: product.parentId, name: (language === 'ar' ? product.parentAr : product.parentEn) ?? '' } : product ? { id: product.id, name: nameOf(product, language) } : null;
-  const list: { key: string; label: string; name: string; to?: HqRoute }[] = [
-    top ? { key: 'product', label: t('المنتج', 'Product'), name: top.name, to: { name: 'product', id: top.id } } : { key: 'product', label: t('المنتج', 'Product'), name: t('لم يُحدد', 'Not set') },
-    ...(product?.parentId ? [{ key: 'sub', label: t('المنتج الفرعي', 'Subproduct'), name: nameOf(product, language), to: { name: 'product', id: product.id } as HqRoute }] : []),
-    ...(talk.goalId ? [{ key: 'goal', label: t('الهدف', 'Goal'), name: talk.goalTitle ?? '', to: { name: 'goal', id: talk.goalId } as HqRoute }] : []),
-    plan ? { key: 'plan', label: t('الخطة', 'Plan'), name: planName(plan, t, language), to: { name: 'doc', id: plan.id } } : { key: 'plan', label: t('الخطة', 'Plan'), name: t('غير مرتبط بخطة', 'Not linked to a plan') },
-  ];
+  const levels = talkLevels(talk, language);
+  const name = (text: string, to: HqRoute) => (links ? <HqLink to={to} navigate={navigate} className="pr-ref pr-place__link"><bdi>{text}</bdi></HqLink> : <bdi>{text}</bdi>);
   return (
     <span className="pr-place">
-      {list.map((item) => <span key={item.key} className="pr-place__item">{item.label}: {links && item.to ? <HqLink to={item.to} navigate={navigate} className="pr-place__link"><bdi>{item.name}</bdi></HqLink> : <bdi className={item.to ? 'font-bold' : undefined}>{item.name}</bdi>}</span>)}
+      {path && <span className="pr-place__path">{levels.length === 0 ? t('بلا منتج', 'No product') : levels.map((level, i) => <Fragment key={level.to.id}>{i > 0 && ' › '}{name(level.name, level.to)}</Fragment>)}</span>}
+      <span>{t('الخطة:', 'Plan:')} {talk.plan ? name(planLevel(talk.plan, t), { name: 'doc', id: talk.plan.id }) : talk.noPlan ? t('لا يخص خطة', 'Not about a plan') : t('لم تُحدد', 'Not chosen')}</span>
     </span>
   );
+}
+export function talkLevels(talk: Pick<Talk, 'goalId' | 'goalTitle' | 'product'>, language: 'ar' | 'en'): { name: string; to: { name: 'product' | 'goal'; id: string } }[] {
+  const { product } = talk;
+  return [
+    ...(product?.parentId ? [{ name: (language === 'ar' ? product.parentAr : product.parentEn) ?? '', to: { name: 'product' as const, id: product.parentId } }] : []),
+    ...(product ? [{ name: nameOf(product, language), to: { name: 'product' as const, id: product.id } }] : []),
+    ...(talk.goalId ? [{ name: talk.goalTitle ?? '', to: { name: 'goal' as const, id: talk.goalId } }] : []),
+  ];
 }
 
 export function Rows({ label, children }: { label: string; children: ReactNode }) {

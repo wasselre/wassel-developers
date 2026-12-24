@@ -84,13 +84,13 @@ export default function ProductPage({ route }: { route: Extract<HqRoute, { name:
   return (
     <LiveLinks texts={[product.want, product.clientCan, product.now?.body ?? '']}>
       <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4">
-        <PageTop title={nameOf(product, language)} kind={product.parentId ? t('جزء من منتج', 'Part of a product') : t('منتج', 'Product')} phone={phone}
+        <PageTop title={nameOf(product, language)} kind={product.parentId ? t('منتج فرعي', 'Subproduct') : t('منتج', 'Product')} phone={phone}
           breadcrumb={[{ label: product.parentId ? (language === 'ar' ? product.parentAr : product.parentEn) ?? '' : t('المنتجات', 'Products'), href: routeHref(up), onClick: () => navigate(up) }]}
           tags={product.archivedAt ? [{ key: 'away', label: t('مؤرشف', 'Put away'), tone: 'quiet' }] : undefined}
           primary={{ label: t('هدف جديد', 'New goal'), onClick: () => setOpen('goal'), disabledReason: product.archivedAt ? t('المنتج مؤرشف', 'The product is put away') : plans ? undefined : t('تحتاج صلاحية التخطيط', 'You need permission to plan') }}
           menu={[
             { key: 'edit', label: t('تعديل المنتج', 'Edit the product'), onClick: () => setOpen('edit'), disabledReason: product.canLead ? undefined : none },
-            ...(may(MANAGE) && !product.parentId ? [{ key: 'part', label: t('جزء جديد', 'New part'), onClick: () => setOpen('part') }] : []),
+            ...(may(MANAGE) && !product.parentId ? [{ key: 'part', label: t('منتج فرعي جديد', 'New subproduct'), onClick: () => setOpen('part') }] : []),
             { key: 'order', label: t('ترتيب الأهداف', 'Reorder goals'), onClick: () => { setSorting(true); show('goals'); }, disabledReason: !product.canLead ? none : openGoals.length < 2 ? t('يحتاج هدفين على الأقل', 'It needs at least two goals') : undefined },
             ...(may(MANAGE) ? [{ key: 'away', label: product.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('away'), disabledReason: product.goals.some((g) => g.step !== 'live' && g.health !== 'dropped') ? t('انقل أهدافه المفتوحة أولاً', 'Move its open goals first') : undefined }] : []),
           ]} />

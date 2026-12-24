@@ -17,11 +17,11 @@ import type { HqRoute } from '../routes';
 import { routeHref } from '../routes';
 import { AskField, Attach, DecisionForm, DocForm, FormWindow, GoalForm, written, type Subject } from './forms';
 import { plain, toStored } from './markdown';
-import { Fold, LiveLinks, PageState, useArea, useBusy, useFail, useKept, useMay, useOne, useWords, whenWords, Card } from './parts';
+import { Fold, LiveLinks, PageState, useArea, useBusy, useFail, useKept, useMay, useOne, TalkPlace, useWords, whenWords, Card } from './parts';
 import { FileOpen, FullReader, MoveTalk, ShortReader, VersionLine, WithBody, draftKey, versionState, linesText, newDraft, type Held, type PickedLines, type TalkDraft } from './PlanView';
 import { Rich } from './Rich';
 import { EMPTY, Writer, type Written } from './Writer';
-import { docName, docTitle, docWords, fullName, talkWords, viaWords } from './words';
+import { docName, docTitle, docWords, fullName, planName, talkWords, viaWords } from './words';
 
 type Actions = {
   reply: (comment: Comment) => void; settle: (comment: Comment, settled: boolean) => void; apply: (comment: Comment) => void; quote: (message: Message, lines: { from: number; to: number }) => void;
@@ -95,7 +95,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
     ...(planId ? [{ key: 'plan', label: beside ? t('إخفاء الخطة', 'Hide the plan') : t('عرض الخطة بجانب النقاش', 'Plan beside it'), onClick: () => { setBeside(beside ? null : planId); setBesideVersion(null); } }] : []),
     { key: 'full', label: t('عرض كامل', 'Full view'), onClick: () => setFull('talk') },
     ...(!talk.goalId ? [{ key: 'goal', label: t('تحويله إلى هدف', 'Turn into a goal'), onClick: () => setWindow('goal'), disabledReason: may(PLAN) ? undefined : t('تحتاج صلاحية التخطيط', 'You need permission to plan') }] : []),
-    { key: 'move', label: t('نقله إلى منتج أو هدف', 'Move to a product or goal'), onClick: () => setWindow('move'), disabledReason: closer ? undefined : notCloser },
+    { key: 'move', label: t('تغيير المنتج أو الهدف أو الخطة', 'Change its product, goal or plan'), onClick: () => setWindow('move'), disabledReason: closer ? undefined : notCloser },
     { key: 'rename', label: t('تغيير العنوان', 'Change the title'), onClick: () => setWindow('rename'), disabledReason: closer ? undefined : notCloser },
     talk.closedAt
       ? { key: 'open', label: t('فتحه من جديد', 'Open again'), onClick: () => { void run('open', async () => { await pr(source, 'discussion.save', { id: talk.id, closed: false }); refresh(); }); }, disabledReason: closer ? undefined : notCloser }
@@ -110,6 +110,7 @@ export default function TalkPage({ route }: { route: Extract<HqRoute, { name: 'd
           breadcrumb={[{ label: talk.goalTitle ?? (talk.product ? fullName(talk.product, language) : t('المطلوب مني', 'My turn')), onClick: back, href: routeHref(talk.goalId ? { name: 'goal', id: talk.goalId } : talk.productId ? { name: 'product', id: talk.productId } : { name: 'turn' }) }]}
           tags={[...(talk.closedAt ? [{ key: 'closed', label: t('مغلق', 'Closed'), tone: 'quiet' as const }] : []), ...(talk.waitingOn.length ? [{ key: 'wait', label: `${t('ننتظر', 'Waiting on')} ${talk.waitingOn.map((p) => (p.id === me.id ? t('ردك', 'you') : p.name)).join(t('، ', ', '))}`, tone: 'sand' as const }] : [])]}
           secondaryButton={can ? { label: t('حفظ قرار', 'Save a decision'), onClick: () => setWindow('decision') } : undefined} menu={menu} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-base leading-7"><TalkPlace talk={talk} links />{!talk.plan && closer && <Button tone="secondary" onClick={() => setWindow('move')}>{t('ربطه بخطة', 'Link it to a plan')}</Button>}</div>
         {banner}
         {talk.closedNote && <p className="m-0 text-base leading-7"><strong>{t('أُغلق:', 'Closed:')}</strong> <bdi>{talk.closedNote}</bdi></p>}
         <Decisions talk={talk} onChanged={() => { refresh(); reloadTurn(); }} report={report} />
@@ -372,10 +373,10 @@ type Shown = { docs: TalkDetail['docs']; id: string; onChoose: (id: string) => v
 
 /** Which plan or document, and which of its versions: the current one unless another is chosen. */
 function DocPick({ docs, id, all, version, onChoose, onVersion }: Omit<Shown, 'onPick'> & { all: Version[]; version?: Version }) {
-  const { t } = useWords();
+  const { t, language } = useWords();
   return (
     <div className="flex flex-col gap-3">
-      {docs.length > 1 && <SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.kind === 'plan' ? `${t(...docWords[d.type ?? 'plan'])}${d.ofProduct ? t(' للمنتج', ' of the product') : ''}` : d.title }))} onChange={onChoose} />}
+      {docs.length > 1 && <SelectField label={t('المستند المعروض', 'Shown')} value={id} options={docs.map((d) => ({ value: d.id, label: d.plan ? planName(d.plan, t, language) : d.kind === 'plan' ? t(...docWords[d.type ?? 'plan']) : d.title }))} onChange={onChoose} />}
       {all.length > 1 && version && <SelectField label={t('النسخ', 'Versions')} value={version.id} options={all.map((v) => ({ value: v.id, label: `${t('النسخة', 'Version')} ${v.no} · ${versionState(v, t)}` }))} onChange={onVersion} />}
     </div>
   );
@@ -392,7 +393,7 @@ function Beside({ docs, id, version, onChoose, onVersion, onPick, onFull, onClos
   return (
     <section aria-label={t('الخطة', 'The plan')} className="min-w-0 rounded-2xl border border-brand-earth/15 bg-white p-4">
       <div className="mb-3 flex items-start justify-between gap-2">
-        <h2 className="m-0 min-w-0 flex-1 text-xl font-bold leading-8">{!doc ? t('الخطة', 'The plan') : <bdi>{doc.kind === 'plan' ? `${t(...docWords[doc.type])}${docs.find((d) => d.id === id)?.ofProduct ? t(' للمنتج', ' of the product') : ''}` : doc.title}</bdi>}</h2>
+        <h2 className="m-0 min-w-0 flex-1 text-xl font-bold leading-8">{!doc ? t('الخطة', 'The plan') : <bdi>{docTitle(doc, language)}</bdi>}</h2>
         <Button tone="quiet" icon={<PanelRightOpen aria-hidden="true" size={18} />} onClick={onClose}>{t('إخفاء', 'Hide')}</Button>
       </div>
       <div className="mb-3 empty:hidden"><DocPick docs={docs} id={id} all={doc?.all ?? []} version={shown} onChoose={onChoose} onVersion={onVersion} /></div>

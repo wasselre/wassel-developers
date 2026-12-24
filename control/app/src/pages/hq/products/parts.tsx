@@ -6,12 +6,12 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import type { HqSource } from '../../../data/hq';
-import { pr, type Goal, type Health, type LiveState, type Me, type Step, type TeamPerson } from '../../../data/products';
+import { pr, type Goal, type Health, type LiveState, type Me, type Step, type Talk, type TeamPerson } from '../../../data/products';
 import { useHqText } from '../../../hqI18n';
 import { useLoad, type LoadState } from '../ui';
 import { HqLink, parseRoute, type HqRoute, type Navigate } from '../routes';
 import { inline, refsIn, type Inline, type RefKind } from './markdown';
-import { fullName, healthWords, lateWords, nameOf, refusalText, stepWords, type T } from './words';
+import { fullName, healthWords, lateWords, nameOf, planName, refusalText, stepWords, type T } from './words';
 import './products.css';
 
 export { Card, Pairs, whenWords } from '../sales/salesUi';
@@ -213,6 +213,25 @@ export function GoalRow({ goal, showProduct = false, line = false }: { goal: Goa
 }
 
 export const waitName = (w: { onTitle: string | null; onProduct: Goal['product']; outside: string }, language: 'ar' | 'en') => w.onTitle ?? (w.onProduct ? fullName(w.onProduct, language) : w.outside);
+
+/** Where a discussion belongs, each thing by its name: product, subproduct, goal, and the plan with whose plan it is. */
+export function TalkPlace({ talk, links = false }: { talk: Pick<Talk, 'goalId' | 'goalTitle' | 'product' | 'plan'>; links?: boolean }) {
+  const { navigate } = useArea();
+  const { t, language } = useWords();
+  const { product, plan } = talk;
+  const top = product?.parentId ? { id: product.parentId, name: (language === 'ar' ? product.parentAr : product.parentEn) ?? '' } : product ? { id: product.id, name: nameOf(product, language) } : null;
+  const list: { key: string; label: string; name: string; to?: HqRoute }[] = [
+    top ? { key: 'product', label: t('المنتج', 'Product'), name: top.name, to: { name: 'product', id: top.id } } : { key: 'product', label: t('المنتج', 'Product'), name: t('لم يُحدد', 'Not set') },
+    ...(product?.parentId ? [{ key: 'sub', label: t('المنتج الفرعي', 'Subproduct'), name: nameOf(product, language), to: { name: 'product', id: product.id } as HqRoute }] : []),
+    ...(talk.goalId ? [{ key: 'goal', label: t('الهدف', 'Goal'), name: talk.goalTitle ?? '', to: { name: 'goal', id: talk.goalId } as HqRoute }] : []),
+    plan ? { key: 'plan', label: t('الخطة', 'Plan'), name: planName(plan, t, language), to: { name: 'doc', id: plan.id } } : { key: 'plan', label: t('الخطة', 'Plan'), name: t('غير مرتبط بخطة', 'Not linked to a plan') },
+  ];
+  return (
+    <span className="pr-place">
+      {list.map((item) => <span key={item.key} className="pr-place__item">{item.label}: {links && item.to ? <HqLink to={item.to} navigate={navigate} className="pr-place__link"><bdi>{item.name}</bdi></HqLink> : <bdi className={item.to ? 'font-bold' : undefined}>{item.name}</bdi>}</span>)}
+    </span>
+  );
+}
 
 export function Rows({ label, children }: { label: string; children: ReactNode }) {
   return <ul aria-label={label} className="pr-rows -mx-3 flex flex-col">{children}</ul>;

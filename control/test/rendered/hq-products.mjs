@@ -89,6 +89,7 @@ async function walk() {
     await page.getByRole('option', { name: option }).first().click();
   };
   const closed = async (name) => { const it = button(name).first(); await it.waitFor(); if ((await it.getAttribute('aria-disabled')) !== 'true' && !(await it.isDisabled())) throw new Error(`"${name}" is open too early`); };
+  const closedIn = async (name) => { const it = inside(name); if ((await it.getAttribute('aria-disabled')) !== 'true' && !(await it.isDisabled())) throw new Error(`"${name}" is open before the plan is chosen`); };
   const menu = async (name) => { await page.getByRole('button', { name: /^(More|Actions|More actions)$/ }).first().click(); await page.getByRole('menuitem', { name }).click(); };
   const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `walk-${name}.png`) }); };
   const place = () => page.evaluate(() => window.location.hash);
@@ -120,7 +121,9 @@ async function walk() {
     await page.getByText('One short way through.').first().waitFor(); await shot('plan');
   });
   await step('a line of the plan is chosen by keyboard and commented on', page, async () => {
-    await plus(/discussion/i); await write('Title', 'Walk talk'); await dialog().getByRole('textbox').last().fill('About the plan'); await inside(/Start|Send|Post|Save/).click(); await heading('Walk talk');
+    await plus(/discussion/i); await write('Title', 'Walk talk'); await dialog().getByRole('textbox').last().fill('About the plan'); await closedIn('Send');
+    await dialog().getByText('Technical plan of the goal Sample walk goal').click(); await inside(/Start|Send|Post|Save/).click(); await heading('Walk talk');
+    await page.locator('.pr-place').getByRole('link', { name: 'Technical plan of the goal Sample walk goal' }).waitFor(); await page.locator('.pr-place').getByRole('link', { name: 'Walk product' }).waitFor(); await shot('talk-place');
     await page.getByRole('button', { name: 'More actions' }).first().click(); await page.getByRole('menuitem', { name: 'Plan beside it' }).click();
     await page.locator('.pr-choose').first().focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /Comment on this/ }).click(); await page.locator('blockquote, .pr-quote').getByText('Open the page').first().waitFor();

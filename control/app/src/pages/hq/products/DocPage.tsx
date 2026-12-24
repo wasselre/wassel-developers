@@ -100,7 +100,7 @@ export default function DocPage({ route }: { route: Extract<HqRoute, { name: 'do
             ...(!plan ? [{ key: 'away', label: doc.archivedAt ? t('إعادته للقائمة', 'Bring back') : t('أرشفته', 'Put away'), onClick: () => setOpen('archive'), disabledReason: writes ? undefined : t('تحتاج صلاحية', 'You need permission') }] : []),
           ]} />
         <RecordLayout main={<div ref={text} tabIndex={-1} role="group" aria-label={t('النص المعروض', 'The text shown')} className="outline-none">{main}</div>} side={side} />
-        {picked && <CommentWhere picked={picked} subject={subject} onClose={() => setPicked(null)} />}
+        {picked && <CommentWhere picked={picked} subject={subject} planId={plan ? doc.id : undefined} onClose={() => setPicked(null)} />}
         {open === 'edit' && <WithEdit doc={doc} subject={subject} onClose={() => setOpen(null)} onSaved={() => { setChosen(null); after(); }} />}
         {open === 'disagree' && version && <Disagree versionId={version.id} onClose={() => setOpen(null)} onSaved={after} />}
         <ConfirmAction open={open === 'archive'} onClose={() => setOpen(null)} title={doc.archivedAt ? t('إعادة المستند للقائمة؟', 'Bring the document back?') : t('أرشفة المستند؟', 'Put the document away?')}

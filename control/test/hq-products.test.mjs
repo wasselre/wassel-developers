@@ -338,6 +338,34 @@ describe('talking', () => {
     }
     await hq(LEAD, 'message.post', { discussionId: talk.id, body: 'The password: page needs a clearer label, and the token = one per person' });
   });
+  it('says which plan a discussion is about, and whose plan it is', async () => {
+    const of = async (place) => (await hq(READER, 'plans', place)).find((p) => p.type === 'business' && (place.goalId ? p.goalId === place.goalId : !p.goalId && p.product.id === place.productId))?.id
+      ?? (await hq(MANAGER, 'doc.save', { kind: 'plan', type: 'business', body: '# What\nWords', ...place })).id;
+    const plansOf = async (place) => (await hq(READER, 'plans', place)).map((p) => p.id);
+    // Quoting the technical plan already linked the first discussion to it.
+    const linked = await hq(READER, 'discussion', { id: talk.id });
+    expect(linked).toMatchObject({ planId: plan.id, plan: { id: plan.id, type: 'technical', goalId: g.id, goalTitle: 'Post maker', product: { id: posts, parentId: marketing } } });
+    const [ofGoal, ofPart, ofProduct, elsewhere] = [await of({ goalId: g.id }), await of({ productId: posts }), await of({ productId: marketing }), await of({ productId: platform })];
+    expect(await plansOf({ goalId: g.id })).toEqual([ofGoal, plan.id, ofPart, ofProduct]);
+    expect(await plansOf({ productId: posts })).toEqual([ofPart, ofProduct]);
+    expect(await plansOf({ productId: marketing })).toEqual([ofProduct]);
+    const t = await hq(BUILDER, 'discussion.start', { goalId: g.id, planId: ofProduct, title: 'The whole plan', body: 'Does it fit?' });
+    const row = (await hq(READER, 'discussions', { goalId: g.id })).find((x) => x.id === t.id);
+    // The product's page lists and counts what is under its subproducts and goals.
+    const under = (await hq(READER, 'discussions', { productId: marketing, inside: true })).filter((x) => !x.closedAt);
+    expect(under.some((x) => x.id === t.id)).toBe(true);
+    expect((await hq(READER, 'product', { id: marketing })).counts.discussions).toBe(under.length);
+    expect(row.plan).toMatchObject({ id: ofProduct, type: 'business', goalId: null, product: { id: marketing, parentId: null } });
+    const open = await hq(READER, 'discussion', { id: t.id });
+    expect(open.planId).toBe(ofProduct);
+    expect(open.docs.find((x) => x.id === ofProduct).plan.product.id).toBe(marketing);
+    // Another product's plan is refused, and a moved discussion does not keep a plan that is not over its new place.
+    await fails(hq(BUILDER, 'discussion.start', { goalId: g.id, planId: elsewhere, title: 'Wrong plan', body: 'x' }), /plan_not_here/);
+    await fails(hq(MANAGER, 'discussion.save', { id: t.id, planId: elsewhere }), /plan_not_here/);
+    expect((await hq(OWNER, 'discussion.save', { id: t.id, productId: platform })).plan).toBeNull();
+    expect((await hq(OWNER, 'discussion.save', { id: t.id, planId: elsewhere })).plan.id).toBe(elsewhere);
+    expect((await hq(OWNER, 'discussion.save', { id: t.id, planId: null })).plan).toBeNull();
+  });
   it('turns an idea into a goal that carries its discussion, or closes it with a no', async () => {
     const idea = await hq(BUILDER, 'discussion.start', { productId: marketing, kind: 'idea', title: 'Stories', body: 'We could make stories' });
     expect((await hq(MANAGER, 'turn')).reply.some((r) => r.discussionId === idea.id && r.needsReply)).toBe(true);
@@ -445,6 +473,7 @@ describe('through Claude', () => {
     expect((await claude(reader, 'products')).length).toBeGreaterThan(20);
     await fails(claude(reader, 'discussion.start', { title: 'Hi there', body: 'x', productId: posts }), /permission_required/);
     await fails(claude(token, 'product.save', { id: marketing, managerId: BUILDER }), /lead_required|permission_required/);
+    await fails(claude(token, 'discussion.start', { title: 'Loose', body: 'Hello' }), /place_required/);
     const t = await claude(token, 'discussion.start', { productId: posts, title: 'From Claude', body: 'Hello' });
     expect((await hq(OWNER, 'discussion', { id: t.id })).list[0]).toMatchObject({ via: 'connector', by: { id: BUILDER } });
     await fails(claude('hqd_' + '0'.repeat(64), 'products'), /invalid_token/);

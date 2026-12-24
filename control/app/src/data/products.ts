@@ -77,8 +77,10 @@ export type Decision = {
   id: string; body: string; state: 'suggested' | 'decided' | 'withdrawn'; goalId: string | null; productId: string | null; discussionId: string | null; suggestedBy: Person | null; via: Via; at: string; by: Person | null; decidedAt: string | null;
   discussionTitle?: string | null; goalTitle?: string | null;
 };
+/** A plan by its kind and whose it is: a goal's, a subproduct's or a product's. */
+export type PlanLabel = { id: string; type: PlanType; goalId: string | null; goalTitle: string | null; product: Label | null };
 export type Talk = {
-  id: string; kind: TalkKind; title: string; goalId: string | null; productId: string | null; goalTitle: string | null; product: Label | null; by: Person | null; at: string; lastAt: string; closedAt: string | null; closedNote: string;
+  id: string; kind: TalkKind; title: string; goalId: string | null; productId: string | null; goalTitle: string | null; product: Label | null; plan?: PlanLabel | null; by: Person | null; at: string; lastAt: string; closedAt: string | null; closedNote: string;
   messages: number; unread: number; waitingOn: Person[]; openComments: number; last: { by: Person | null; text: string } | null; decision: Decision | null;
 };
 export type Comment = {
@@ -89,7 +91,7 @@ export type Message = {
   id: string; by: Person | null; via: Via; at: string; editedAt: string | null; broughtAt?: string | null; body: string; mine: boolean; files: StoredFile[]; asks: (Person & { answered: boolean })[]; myTurn: string | null; comments: Comment[];
 };
 export type TalkDetail = Talk & {
-  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document'; type?: DocType; ofProduct?: boolean }[]; decisions: Decision[]; list: Message[];
+  canLead: boolean; mine: boolean; readAt: string | null; planId: string | null; docs: { id: string; title: string; kind: 'plan' | 'document'; type?: DocType; ofProduct?: boolean; plan?: PlanLabel | null }[]; decisions: Decision[]; list: Message[];
 };
 export type TurnItem = {
   type: 'mention' | 'named' | 'decide' | 'place' | 'placeGoal' | 'returned' | 'now' | 'goal' | 'lines' | 'plan' | 'live' | 'write' | 'again';

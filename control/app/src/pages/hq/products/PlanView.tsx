@@ -10,12 +10,12 @@ import { SearchBox } from '@/components/ui/standard/SearchBox';
 import { LoadingShapes } from '@/components/ui/standard/States';
 import { fileLink, plansOf, pr, type Doc, type DocDetail, type Mark, type PlanType, type StoredFile, type Version } from '../../../data/products';
 import { blocks, plain, type Section } from './markdown';
-import { DocForm, FormWindow, PlacePicker, StartForm, type Subject } from './forms';
+import { DocForm, FormWindow, PlacePicker, planArg, planMissing, PlanPicker, StartForm, type Subject } from './forms';
 import { Card, InlineText, LiveLinks, PageState, useArea, useBusy, useFail, useOne, useWords, whenWords } from './parts';
 import { Rich, SectionNames, sections, type Picked } from './Rich';
 import { EMPTY } from './Writer';
-import { count, docTitle, docWords, viaWords, type T } from './words';
-import type { Talk } from '../../../data/products';
+import { count, docTitle, fullName, docWords, viaWords, type T } from './words';
+import type { PlanLabel, Talk } from '../../../data/products';
 
 export const linesText = (body: string, lines: Picked) => body.split('\n').slice(lines.from - 1, lines.to).join('\n').trim();
 
@@ -34,13 +34,13 @@ function holdFor(personId: string, talkId: string, picked: PickedLines) {
 }
 
 /** Lines chosen on a plan's own page: which discussion do they go to? */
-export function CommentWhere({ picked, subject, onClose }: { picked: PickedLines; subject: Subject; onClose: () => void }) {
+export function CommentWhere({ picked, subject, planId, onClose }: { picked: PickedLines; subject: Subject; planId?: string; onClose: () => void }) {
   const { navigate, me } = useArea();
   const { t } = useWords();
   const [state, reload] = useOne<Talk[]>('discussions', subject.goalId ? { goalId: subject.goalId } : { productId: subject.productId });
   const [fresh, setFresh] = useState(false);
   const go = (id: string) => { holdFor(me.id, id, picked); onClose(); navigate({ name: 'discussion', id }); };
-  if (fresh) return <StartForm subject={subject} onClose={onClose} onSaved={(id) => go(id)} />;
+  if (fresh) return <StartForm subject={subject} planId={planId} onClose={onClose} onSaved={(id) => go(id)} />;
   return (
     <Overlay open onClose={onClose} title={t('في أي نقاش تعلّق؟', 'Which discussion is this for?')} primary={{ label: t('نقاش جديد', 'New discussion'), onClick: () => setFresh(true) }} secondary={{ label: t('إلغاء', 'Cancel'), onClick: onClose }}>
       <blockquote className="pr-quote m-0 mb-3 whitespace-pre-line text-base leading-7">{plain(picked.quote)}</blockquote>
@@ -280,20 +280,23 @@ function PlanBody({ id, subject, onChanged }: { id: string; subject: Subject; on
           <FullReader version={version} docTitle={title} onPick={(next) => { setFull(false); setPicked(next); }} />
         </Overlay>
       )}
-      {picked && <CommentWhere picked={picked} subject={subject} onClose={() => setPicked(null)} />}
+      {picked && <CommentWhere picked={picked} subject={subject} planId={id} onClose={() => setPicked(null)} />}
     </>
   );
 }
 
-/** Moves a discussion under a product or a goal. */
+/** Where a discussion belongs: its product or goal, and the plan it is about. */
 export function MoveTalk({ talk, onClose, onSaved }: { talk: Talk; onClose: () => void; onSaved: () => void }) {
   const { source } = useArea();
-  const { t } = useWords();
-  const [place, setPlace] = useState<Subject>({});
+  const { t, language } = useWords();
+  const [place, setPlace] = useState<Subject>(talk.goalId ? { goalId: talk.goalId, label: talk.goalTitle ?? '' } : talk.productId ? { productId: talk.productId, label: fullName(talk.product, language) } : {});
+  const [plan, setPlan] = useState(talk.plan?.id ?? '');
+  const [plans, setPlans] = useState<PlanLabel[] | null>(null);
   return (
-    <FormWindow title={t('نقل النقاش', 'Move the discussion')} blocked={!place.goalId && !place.productId ? t('اختر المكان', 'Choose the place') : undefined} onClose={onClose}
-      save={async () => { await pr(source, 'discussion.save', { id: talk.id, ...(place.goalId ? { goalId: place.goalId } : { productId: place.productId }) }); onSaved(); }}>
-      <PlacePicker label={t('المنتج أو الهدف', 'Product or goal')} required value={place} onChange={setPlace} />
+    <FormWindow title={t('ارتباط النقاش', 'What it is linked to')} blocked={!place.goalId && !place.productId ? t('اختر المنتج أو الهدف', 'Choose the product or goal') : planMissing(plans, plan, t)} onClose={onClose}
+      save={async () => { await pr(source, 'discussion.save', { id: talk.id, ...(place.goalId ? { goalId: place.goalId } : { productId: place.productId }), planId: planArg(plans, plan) }); onSaved(); }}>
+      <PlacePicker label={t('المنتج أو المنتج الفرعي أو الهدف', 'Product, subproduct or goal')} required value={place} onChange={(next) => { setPlace(next); setPlan(''); }} />
+      <PlanPicker place={place} value={plan} onChange={setPlan} onPlans={setPlans} />
     </FormWindow>
   );
 }

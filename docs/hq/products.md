@@ -39,6 +39,12 @@ All in `control/supabase/migrations/20261223200000_hq_products.sql` and `2026122
   agreed, the technical lead updates the technical plan or confirms that it still fits (`plan.fits`); building does not
   start before that. A goal already being built keeps going and shows the mark.
 - **"Now":** at most eight lines that replace the old text. Anyone but the responsible person, and Claude, saves a draft.
+- **Where a discussion belongs:** no discussion is loose. Every list row and the discussion itself name its product, its
+  subproduct, its goal and the plan it is about, with whose plan that is ("Business plan of the subproduct …"). The plan
+  is one of the plans over its place: the goal's, the subproduct's or the product's (`plans` lists them; any other is
+  refused, and a plan no longer over the place is not shown after a move). Starting one asks for the place and, where
+  plans exist, the plan or "Not about a plan"; Claude is refused without a place. Quoting a plan's lines links a
+  discussion that had none. A product's page lists and counts the discussions of its subproducts and their goals.
 - **Discussions:** a comment keeps the words and version it was written on. Whoever is asked stays "waited on" until
   they answer or press Seen.
 - **Waiting:** goals and products wait on each other or on an outside party, never in a circle.

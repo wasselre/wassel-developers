@@ -60,7 +60,7 @@ export function QuickAction({ route, onClose }: { route: HqRoute; onClose: () =>
           <Rows label={t('الإجراءات', 'Actions')}>{mine.map((a) => <li key={a.kind}><Row title={a.title} note={a.note} onClick={() => setOpen(a.kind)} /></li>)}</Rows>
         </Overlay>
       )}
-      {(open === 'discussion' || open === 'idea' || open === 'problem') && <StartForm kind={open} subject={here} pickPlace onClose={close} onSaved={(id) => { done(); navigate({ name: 'discussion', id }); }} />}
+      {(open === 'discussion' || open === 'idea' || open === 'problem') && <StartForm kind={open} subject={here} onClose={close} onSaved={(id) => { done(); navigate({ name: 'discussion', id }); }} />}
       {open === 'goal' && <GoalForm place={here.productId ? here : undefined} onClose={close} onSaved={(goal) => { done(); navigate({ name: 'goal', id: goal.id }); }} />}
       {open === 'document' && <DocForm subject={here} pickPlace onClose={close} onSaved={(doc) => { done(); navigate({ name: 'doc', id: doc.id }); }} />}
       {open === 'decision' && <DecisionForm subject={here} pickPlace onClose={close} onSaved={done} />}
@@ -82,7 +82,7 @@ function Where({ kind, here, onClose, onChosen }: { kind: 'now' | 'ready'; here:
     <FormWindow title={kind === 'now' ? t('تحديث «الآن»', 'Update “Now”') : t('إرسال للفحص', 'Send for checking')} saveLabel={t('التالي', 'Next')} blocked={place.goalId || (kind === 'now' && place.productId) ? undefined : t('اختر أولاً', 'Choose first')}
       onClose={() => (next.target ? onChosen(next.target) : onClose())}
       save={async () => { next.target = place.goalId ? { goal: await pr<GoalDetail>(source, 'goal', { id: place.goalId }) } : { product: await pr<Product>(source, 'product', { id: place.productId }) }; }}>
-      <PlacePicker label={kind === 'now' ? t('المنتج أو الهدف', 'Product or goal') : t('الهدف', 'Goal')} goalsOnly={kind === 'ready'} required value={place} onChange={setChosen} />
+      <PlacePicker label={kind === 'now' ? t('المنتج أو المنتج الفرعي أو الهدف', 'Product, subproduct or goal') : t('الهدف', 'Goal')} goalsOnly={kind === 'ready'} required value={place} onChange={setChosen} />
     </FormWindow>
   );
 }

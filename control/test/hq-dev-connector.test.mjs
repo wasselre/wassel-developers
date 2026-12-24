@@ -40,7 +40,7 @@ describe('product tools', () => {
   // What each group of operations in the database's one way in accepts.
   const run = productsMigration.slice(productsMigration.indexOf('CREATE FUNCTION control_private.hq_pr_run'), productsMigration.indexOf('CREATE FUNCTION public.hq_products('));
   const operations = [...run.matchAll(/WHEN p_op (?:IN \(([^)]*)\)|= ('[^']*'))/g)].flatMap((m) => [...(m[1] ?? m[2]).matchAll(/'([^']+)'/g)].map((x) => x[1]))
-    .concat('plan.fits'); // added to the same list by 20261224100000_hq_plan_types.sql
+    .concat('plan.fits', 'plans'); // added to the same list by 20261224100000_hq_plan_types.sql and 20261224200000_hq_discussion_plan.sql
 
   it('offer every operation of the product area, so a person never needs the app', () => {
     // Only what belongs to a page or a phone is left out: links' live state, counts, upload slots, devices, opening a notice.

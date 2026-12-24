@@ -10,7 +10,7 @@ import { Tabs } from '@/components/ui/standard/Tabs';
 import { pr, subjectArgs, DISCUSS, PLAN, BUILD, type Counts, type Decision, type Doc, type Now, type Relations, type Talk, type Wait } from '../../../data/products';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { DecisionForm, DocForm, NowForm, StartForm, WaitForm, type Subject } from './forms';
-import { Card, Fold, InlineText, PageState, Row, Rows, stepTone, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
+import { Card, Fold, InlineText, PageState, Row, Rows, stepTone, TalkPlace, useArea, useBusy, useFail, useMay, useOne, useWords, waitName, whenWords } from './parts';
 import { Rich } from './Rich';
 import { docName, docWords, fullName, messagesWords, sinceWords, stepWords, talkWords, viaWords } from './words';
 
@@ -87,7 +87,7 @@ export function TalkList({ subject }: { subject: Subject }) {
           <div><Button tone="secondary" onClick={start.onClick} disabledReason={start.disabledReason}>{start.label}</Button></div>
           <Rows label={t('النقاشات', 'Discussions')}>{list.map((talk) => (
             <li key={talk.id}><Row to={{ name: 'discussion', id: talk.id }} title={<bdi>{talk.title}</bdi>}
-              note={<><bdi>{talk.last?.by?.name ?? talk.by?.name ?? ''}</bdi>: <bdi>{talk.last?.text ?? ''}</bdi> · {messagesWords(talk.messages, language)} · {whenWords(talk.lastAt, language, new Date(), true)}{!subject.goalId && talk.goalTitle ? <> · <bdi>{talk.goalTitle}</bdi></> : null}</>}
+              note={<><TalkPlace talk={talk} /><span className="line-clamp-1"><bdi>{talk.last?.by?.name ?? talk.by?.name ?? ''}</bdi>: <bdi>{talk.last?.text ?? ''}</bdi></span><span className="block">{messagesWords(talk.messages, language)} · {whenWords(talk.lastAt, language, new Date(), true)}</span></>}
               end={<>{talk.unread > 0 && <StatusChip tone="sand">{t(`${talk.unread} جديدة`, `${talk.unread} new`)}</StatusChip>}{talk.kind !== 'discussion' && <StatusChip>{t(...talkWords[talk.kind])}</StatusChip>}{talk.waitingOn[0] && <StatusChip tone="sand">{`${t('ننتظر', 'Waiting on')} ${talk.waitingOn[0].name}`}</StatusChip>}{talk.closedAt && <StatusChip>{t('مغلق', 'Closed')}</StatusChip>}</>} /></li>
           ))}</Rows>
         </>

@@ -108,6 +108,8 @@ async function seed(db: Db, owner: string, lead: string, manager: string) {
   const idea = await run(manager, 'discussion.start', { productId: id('Competitors'), kind: 'idea', title: 'تنبيه حين يخفّض منافس أسعاره', body: 'لو عرف العميل في اليوم نفسه أن مشروعاً قريباً خفّض أسعاره لاستطاع أن يرد بسرعة. ما رأيكم؟', needsReply: [owner] });
   await run(lead, 'message.post', { discussionId: idea.id, body: `يمكن بعد أن ننتهي من [قراءة قوائم الأسعار](hq:goal/${prices.id}).` });
   await run(lead, 'decision.save', { goalId: whats.id, body: 'نبدأ برقم واحد لكل شركة، ونضيف الأرقام الأخرى لاحقاً.' }, 'connector');
+  const whole = (await run(owner, 'plans', { productId: engineer }))[0];
+  await run(manager, 'discussion.start', { productId: engineer, planId: whole.id, title: 'هل نبدأ بالمخططات قبل قوائم الأسعار؟', body: 'أغلب العملاء يرسلون المخططات أولاً. هل نغيّر الترتيب؟' });
   await run(lead, 'discussion.start', { kind: 'problem', title: 'زر الحفظ لا يظهر على الجوال', body: 'في صفحة الوحدة على شاشة صغيرة يختفي الزر خلف القائمة.' });
 
   // A little history, so the pages and the dashboard have something to say.

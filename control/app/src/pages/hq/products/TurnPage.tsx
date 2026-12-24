@@ -46,7 +46,7 @@ function Item({ item, onSeen, report }: { item: TurnItem; onSeen: () => void; re
   const { t, language } = useWords();
   const { run } = useUndoableAction();
   const by = item.by?.name ?? '';
-  const where = item.goalTitle ?? fullName(item.product, language);
+  const where = [fullName(item.product, language), item.goalTitle].filter(Boolean).join(' › ');
   const words: Record<TurnItem['type'], [title: string, note: string]> = {
     mention: [item.title, `${by}: ${item.text ?? ''}`],
     named: [docName(item.title, language), t(`${by} ذكرك في هذه الخطة أو المستند`, `${by} mentioned you in this plan or document`)],

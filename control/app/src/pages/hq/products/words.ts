@@ -1,6 +1,6 @@
 // The products area's words in both languages: steps, health, needs, kinds, events, notices and refusals.
 import { plansOf } from '../../../data/products';
-import type { Doc, DocType, GoalDetail, Health, Label, Need, NoticeRow, Person, Step, TalkKind, Via } from '../../../data/products';
+import type { Doc, DocType, GoalDetail, Health, Label, Need, NoticeRow, Person, PlanLabel, Step, TalkKind, Via } from '../../../data/products';
 import { HqAccessError, HqRefusal } from '../../../data/hq';
 import { refusalMessage } from '../ui';
 
@@ -32,6 +32,12 @@ export const fullName = (label: Label | null | undefined, language: 'ar' | 'en')
 export const docName = (title: string, language: 'ar' | 'en') => (language === 'ar' ? title : title.replace(/^خطة العمل: /, 'Business plan: ').replace(/^الخطة التقنية: /, 'Technical plan: '));
 /** The same for a whole document, where a product's own name in this language is known. */
 export const docTitle = (doc: Doc, language: 'ar' | 'en') => (doc.kind === 'plan' ? `${docWords[doc.type][language === 'ar' ? 0 : 1]}: ${doc.goalTitle ?? fullName(doc.product, language)}` : doc.title);
+/** «خطة العمل للمنتج الفرعي …»: which plan, and whose it is. */
+export const planName = (plan: PlanLabel, t: T, language: 'ar' | 'en') => {
+  const kind = t(...docWords[plan.type]);
+  if (plan.goalId) return `${kind} ${t('للهدف', 'of the goal')} ${plan.goalTitle ?? ''}`;
+  return `${kind} ${plan.product?.parentId ? t('للمنتج الفرعي', 'of the subproduct') : t('للمنتج', 'of the product')} ${plan.product ? nameOf(plan.product, language) : ''}`;
+};
 export const personName = (person: Person | null | undefined, t: T) => person?.name ?? t('غير محدد', 'Not set');
 export const viaWords = (via: Via | string | null | undefined, t: T) => (via === 'connector' ? t('عبر Claude', 'via Claude') : via === 'email' ? t('بالبريد', 'by email') : '');
 
@@ -123,6 +129,8 @@ const REFUSALS: Record<string, Words> = {
   looks_like_secret: ['في النص مفتاح أو كلمة مرور. احذفها ثم أرسل: ما يُكتب هنا يقرؤه الجميع.', 'The text holds a key or a password. Remove it, then send: everyone reads what is written here.'],
   version_conflict: ['تغيّر هذا بعد أن فتحته. انسخ نصك، ثم حدّث الصفحة واكتب على النسخة الجديدة.', 'This changed after you opened it. Copy your text, reload, and write on the new version.'],
   proposal_waiting: ['هناك تعديل آخر ينتظر الموافقة. يجب البت فيه أولاً.', 'Another change is waiting to be agreed. Answer it first.'],
+  plan_not_here: ['هذه الخطة ليست لهذا المنتج أو الهدف. اختر خطة أخرى.', 'This plan does not belong to this product or goal. Choose another.'],
+  place_required: ['اختر المنتج أو الهدف أولاً.', 'Choose the product or goal first.'],
   goal_needs_checks: ['لا يُطلق الهدف قبل أن تنجح جميع بنوده.', 'A goal goes live only when all its lines work.'],
   goal_needs_done_when: ['اكتب بنود «متى يُعد منجزاً» أولاً.', 'Write the “done when” lines first.'],
   goal_needs_owner: ['حدد المسؤول عن الهدف أولاً.', 'Choose the responsible person first.'],

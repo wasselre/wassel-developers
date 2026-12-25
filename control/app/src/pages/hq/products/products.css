@@ -78,7 +78,7 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 /* Products: one table. It measures its own width, not the screen's: beside the menu on a tablet it becomes cards. */
 .pr-glance { container-type: inline-size; }
 .pr-glance__table { overflow: clip; border-radius: 16px; background: white; box-shadow: 0 1px 2px rgb(48 40 32 / 0.08), 0 6px 18px rgb(48 40 32 / 0.07); }
-.pr-glance__row { position: relative; display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1.2fr) minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.05fr); align-items: center; column-gap: 12px; min-height: 60px; padding: 6px 16px; }
+.pr-glance__row { position: relative; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 0.7fr) minmax(0, 0.95fr); align-items: center; column-gap: 12px; min-height: 60px; padding: 6px 16px; }
 .pr-glance__head .pr-glance__row { min-height: 44px; background: var(--color-brand-earth); color: var(--color-brand-cream); font-size: 14px; font-weight: 700; }
 .pr-glance__row--product { background: rgb(232 217 192 / 0.5); }
 .pr-glance__row--part { border-top: 1px solid rgb(107 66 38 / 0.12); }
@@ -97,18 +97,20 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
 .pr-glance__cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--color-brand-shade); font-size: 15px; line-height: 1.5; }
 .pr-glance__label { display: none; }
 .pr-glance__none { color: var(--color-brand-earth); font-size: 14px; }
-.pr-glance__link { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; min-width: 40px; max-width: 100%; min-height: 40px; border-radius: 8px; color: inherit; text-decoration: none; }
+.pr-glance__link { position: relative; z-index: 1; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 40px; max-width: 100%; min-height: 40px; border-radius: 8px; color: inherit; text-decoration: none; }
 .pr-glance__link:hover { background: rgb(107 66 38 / 0.1); }
 .pr-glance__link:focus-visible { outline: 2px solid var(--color-brand-copper); }
 .pr-glance__when { display: flex; flex-direction: column; }
 .pr-glance__when small { color: var(--color-brand-earth); font-size: 14px; }
 .pr-glance__row--away .pr-glance__open { color: var(--color-brand-earth); font-weight: 500; }
 @container (max-width: 879px) {
-  .pr-glance__row { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 0.9fr); column-gap: 8px; padding-inline: 12px; }
+  .pr-glance__row { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 0.65fr) minmax(0, 0.95fr); column-gap: 8px; padding-inline: 12px; }
   .pr-glance__name { gap: 8px; }
   .pr-glance__row--part .pr-glance__name { padding-inline-start: 16px; }
   .pr-glance__icon { width: 30px; height: 30px; border-radius: 8px; }
   .pr-glance__open, .pr-glance__row--product .pr-glance__open { font-size: 15px; }
+  .pr-glance__link > * { min-width: 28px; padding-inline: 6px; justify-content: center; }
+  .pr-glance__link > strong { min-width: 0; padding-inline: 0; }
 }
 /* No room for columns with a header: the name and its status, then each fact in its own place under its label. */
 @container (max-width: 639px) {
@@ -121,7 +123,7 @@ a.pr-row:hover, button.pr-row:hover { background: rgb(232 217 192 / 0.3); }
   .pr-glance__cell.pr-glance__status { flex-direction: row; grid-column: span 4; align-self: center; justify-content: flex-end; gap: 4px; }
   .pr-glance__label { display: block; color: var(--color-brand-earth); font-size: 14px; }
 }
-@container (max-width: 499px) {
+@container (max-width: 599px) {
   .pr-glance__open { min-height: 44px; }
   .pr-glance__row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pr-glance__name, .pr-glance__cell, .pr-glance__cell.pr-glance__status { grid-column: span 1; }

@@ -395,6 +395,38 @@ describe('talking', () => {
     expect((await all(READER))[empty]).toMatchObject({ status: 'none', late: 0, plans: { business: null, technical: null }, talks: 0, unread: 0, mentions: 0, last: { what: 'details' } });
     const doc = await hq(OWNER, 'doc.save', { productId: empty, kind: 'plan', type: 'business', body: '# What' });
     expect((await all(READER))[empty].plans.business).toEqual({ id: doc.id, state: doc.current ? 'agreed' : 'waiting' });
+    // A product with no plan of its own says how its goals are planned; one with goals never reads as unplanned.
+    const all2 = async () => (await all(READER))[empty];
+    const under = (await hq(OWNER, 'product.save', { nameAr: 'منتج تحته', nameEn: 'Under it', parentId: empty })).id;
+    const goal = async (title, productId) => (await hq(OWNER, 'goal.save', { title, want: 'A finished result people can use', productId, ownerId: BUILDER })).id;
+    const [one, two] = [await goal('First of them', empty), await goal('Second of them', under)];
+    expect((await all2()).planned.technical).toEqual({ agreed: 0, waiting: 0, of: 2 });
+    let plan2 = await hq(OWNER, 'doc.save', { goalId: two, kind: 'plan', type: 'technical', body: '# How' });
+    if (plan2.proposed) plan2 = await hq(OWNER, 'plan.answer', { versionId: plan2.proposed.id, agree: true });
+    expect(await all2()).toMatchObject({ status: 'wanted', live: 0, planned: { technical: { agreed: 1, waiting: 0, of: 2 }, business: { agreed: 0, of: 2 } } });
+    // Stuck, late and postponed; then something live beside something postponed is live.
+    await hq(OWNER, 'goal.health', { id: one, health: 'stuck', note: 'Waiting for a file' });
+    await db.query("UPDATE hq_dev_goals SET start_on = '2026-01-01', target_on = '2026-01-02' WHERE id = $1", [one]);
+    expect(await all2()).toMatchObject({ stuck: 1, late: 1 });
+    for (const id of [one, two]) await hq(OWNER, 'goal.health', { id, health: 'paused', note: 'Later' });
+    expect(await all2()).toMatchObject({ status: 'paused', stuck: 0, late: 0, planned: null });
+    await db.query("UPDATE hq_dev_goals SET step = 'live', status = 'done' WHERE id = $1", [two]);
+    expect(await all2()).toMatchObject({ status: 'live', live: 1 });
+    // A change to an agreed plan, and a technical plan older than the business plan beside it.
+    if (doc.proposed) await hq(OWNER, 'plan.answer', { versionId: doc.proposed.id, agree: true });
+    await db.query(`INSERT INTO hq_product_doc_versions(doc_id, no, body, state, author, via) VALUES ($1, 90, 'x', 'proposed', $2, 'app')`, [doc.id, OWNER]);
+    expect((await all2()).plans.business.state).toBe('changing');
+    // A mention in a plan counts, opens its place and stays while its document is put away, as in My turn; settled, it goes.
+    const v = (await db.query('SELECT id FROM hq_product_doc_versions WHERE doc_id = $1 AND no = 90', [doc.id])).rows[0].id;
+    await db.query('INSERT INTO hq_product_mentions(user_id, version_id, by) VALUES ($1, $2, $3)', [READER, v, OWNER]);
+    await db.query('UPDATE hq_product_docs SET archived_at = now() WHERE id = $1', [doc.id]);
+    expect(await all2()).toMatchObject({ mentions: 1, mention: { docId: doc.id, discussionId: null }, plans: { business: null } });
+    await db.query('UPDATE hq_product_mentions SET closed_at = now() WHERE version_id = $1', [v]);
+    expect((await all2()).mentions).toBe(0);
+    // A subproduct put away leaves its product's row and page together.
+    await db.query('UPDATE hq_products SET archived_at = now() WHERE id = $1', [under]);
+    expect(await all2()).toMatchObject({ status: 'paused', live: 0 });
+    expect((await hq(READER, 'product', { id: empty })).goals.map((x) => x.id)).toEqual([one]);
     await db.query('UPDATE hq_products SET archived_at = now() WHERE id = $1', [empty]);
   });
   it('turns an idea into a goal that carries its discussion, or closes it with a no', async () => {

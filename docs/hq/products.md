@@ -105,8 +105,10 @@ Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page s
 ### The Products table (`20261225100000_hq_products_glance.sql`)
 
 After the discussion-plan migration (it uses `hq_pr_under`), then the screens. It only reads. `products` gains `glance` per product:
-the furthest step of a goal still being worked on, late goals, its own two plans, open discussions, unread messages and open
-mentions for the person reading, and the last change. A product's row covers its subproducts, as its page does; the plans are its own.
+the furthest step of a goal still being worked on, live, stuck and late goals, its own two plans (without one, how many
+of its goals have it agreed), open discussions, unread messages and open
+mentions for the person reading, and the last change. A product's row covers its subproducts, as its page does. To undo it, a new migration takes the `glance`
+key out of `hq_pr_read` and drops `hq_pr_glance`. Apply it in one transaction.
 
 ### The discussion-plan release (`20261224200000_hq_discussion_plan.sql`)
 

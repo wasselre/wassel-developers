@@ -59,7 +59,10 @@ export type Counts = { discussions: number; decisions: number; documents: number
 /** What the Products page says about one product; its subproducts are counted in it, the two plans are its own. */
 export type PlanState = 'waiting' | 'changing' | 'again' | 'agreed';
 export type Glance = {
-  status: Step | 'paused' | 'none'; late: number; plans: Record<PlanType, { id: string; state: PlanState } | null>; talks: number; unread: number; mentions: number;
+  status: Step | 'paused' | 'none'; live: number; late: number; stuck: number; plans: Record<PlanType, { id: string; state: PlanState } | null>;
+  /** The goals under it by their plans, null when it has no goals. */
+  planned: Record<PlanType, { agreed: number; waiting: number; of: number }> | null;
+  talks: number; unread: number; mentions: number; mention: { discussionId: string | null; messageId: string | null; docId: string | null } | null;
   last: { at: string; what: 'details' | 'goal' | 'now' | 'plan' | 'document' | 'discussion' | 'decision' } | null;
 };
 export type ProductRow = {

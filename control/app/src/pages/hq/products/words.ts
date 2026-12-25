@@ -25,7 +25,7 @@ export const planStateWords: Record<PlanState, Words> = {
   agreed: ['معتمدة', 'Agreed'], waiting: ['لم تُعتمد بعد', 'Not agreed'], changing: ['تعديل لم يُعتمد', 'Change waiting'], again: ['تحتاج مراجعة', 'Check again'],
 };
 export const changeWords: Record<NonNullable<Glance['last']>['what'], Words> = {
-  details: ['البيانات', 'Details'], goal: ['هدف', 'Goal'], now: ['الوضع الآن', 'Now'], plan: ['خطة', 'Plan'], document: ['مستند', 'Document'], discussion: ['نقاش', 'Discussion'], decision: ['قرار', 'Decision'],
+  details: ['تعديل', 'Edited'], goal: ['تحديث هدف', 'Goal updated'], now: ['تحديث الوضع', '“Now” updated'], plan: ['تعديل خطة', 'Plan edited'], document: ['تعديل مستند', 'Document edited'], discussion: ['رسالة', 'Message'], decision: ['قرار', 'Decision'],
 };
 
 export const nameOf = (label: Pick<Label, 'nameAr' | 'nameEn'>, language: 'ar' | 'en') => (language === 'ar' ? label.nameAr : label.nameEn);

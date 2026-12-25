@@ -372,6 +372,31 @@ describe('talking', () => {
     expect(await hq(READER, 'discussion', { id: t.id })).toMatchObject({ plan: { id: plan.id }, noPlan: false });
     expect((await hq(LEAD, 'turn')).reply.find((x) => x.discussionId === t.id).plan.id).toBe(plan.id);
   });
+  it('says at a glance where each product stands, for the person reading', async () => {
+    const all = async (user) => Object.fromEntries((await hq(user, 'products')).map((p) => [p.id, p.glance]));
+    const [mine, theirs] = [await all(LEAD), await all(READER)];
+    // The same numbers as the discussions a product's own page lists.
+    for (const [user, seen] of [[LEAD, mine], [READER, theirs]]) for (const id of [marketing, posts]) {
+      const talks = (await hq(user, 'discussions', { productId: id, inside: true })).filter((x) => !x.closedAt);
+      expect(seen[id]).toMatchObject({ talks: talks.length, unread: talks.reduce((n, x) => n + x.unread, 0) });
+    }
+    expect(mine[posts].mentions).toBeGreaterThan(0);
+    expect(mine[marketing].mentions).toBeGreaterThanOrEqual(mine[posts].mentions);
+    expect(theirs[posts].mentions).toBe(0);
+    // The plans are the product's own, never its goals' or its product's; the status is its furthest working goal's.
+    const own = (await hq(READER, 'product', { id: posts })).plans;
+    expect(mine[posts].plans.business?.id).toBe(own.business?.id);
+    expect(mine[posts].plans.technical).toBeNull();
+    const steps = ['on_test', 'building', 'planning', 'wanted'];
+    const working = (await hq(READER, 'goals', { productId: posts })).filter((x) => x.health !== 'paused').map((x) => x.step);
+    expect(mine[posts].status).toBe(steps.find((step) => working.includes(step)));
+    expect(Date.parse(mine[posts].last.at)).toBeLessThanOrEqual(Date.parse(mine[marketing].last.at));
+    const empty = (await hq(OWNER, 'product.save', { nameAr: 'منتج جديد', nameEn: 'Fresh product' })).id;
+    expect((await all(READER))[empty]).toMatchObject({ status: 'none', late: 0, plans: { business: null, technical: null }, talks: 0, unread: 0, mentions: 0, last: { what: 'details' } });
+    const doc = await hq(OWNER, 'doc.save', { productId: empty, kind: 'plan', type: 'business', body: '# What' });
+    expect((await all(READER))[empty].plans.business).toEqual({ id: doc.id, state: doc.current ? 'agreed' : 'waiting' });
+    await db.query('UPDATE hq_products SET archived_at = now() WHERE id = $1', [empty]);
+  });
   it('turns an idea into a goal that carries its discussion, or closes it with a no', async () => {
     const idea = await hq(BUILDER, 'discussion.start', { productId: marketing, kind: 'idea', title: 'Stories', body: 'We could make stories' });
     expect((await hq(MANAGER, 'turn')).reply.some((r) => r.discussionId === idea.id && r.needsReply)).toBe(true);

@@ -103,6 +103,18 @@ async function walk() {
     await shot('product-form');
     await inside('Save').click(); await gone();
   });
+  await step('the products table answers at a glance, and its cells open their own places', page, async () => {
+    await go(page, '#/products'); await heading('Products');
+    const row = (name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+    const fresh = row('Walk product'); await fresh.waitFor();
+    if ((await fresh.getByText('None', { exact: true }).count()) !== 2) throw new Error('a new product does not say that it has no plans');
+    await fresh.getByText('No goals yet').waitFor(); await shot('glance');
+    const part = row('Engineering agent');
+    await part.getByRole('link', { name: /^Business plan: Engineering agent, Agreed$/ }).click(); await page.waitForFunction(() => window.location.hash.startsWith('#/doc/'));
+    await go(page, '#/products'); await part.getByRole('link', { name: /^Discussions: Engineering agent, \d+, \d+ new message/ }).click();
+    await page.waitForFunction(() => /^#\/product\/.+tab=discussions/.test(window.location.hash));
+    await go(page, '#/products'); await part.click({ position: { x: 300, y: 4 } }); await heading('Engineering agent');
+  });
   await step('+ makes a goal under it', page, async () => {
     await plus(/New goal/);
     await write('Goal name', 'Sample walk goal'); await write('What do we want?', 'A person can finish the whole walk');

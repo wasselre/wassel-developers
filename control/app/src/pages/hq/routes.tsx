@@ -140,17 +140,20 @@ export function routeHref(route: HqRoute): string {
 export type Navigate = (route: HqRoute) => void;
 
 /** A link inside HQ that keeps the browser's own link behaviour (open in new tab) and routes in place otherwise. */
-export function HqLink({ to, navigate, className, children, linkRef, current }: {
+export function HqLink({ to, navigate, className, children, linkRef, current, label }: {
   to: HqRoute; navigate: Navigate; className?: string; children: ReactNode;
   linkRef?: (node: HTMLAnchorElement | null) => void;
   /** Marks the link as the page shown (a tab). */
   current?: boolean;
+  /** Its full name for a screen reader, where the words shown are short. */
+  label?: string;
 }) {
   return (
     <a
       ref={linkRef}
       href={routeHref(to)}
       aria-current={current ? 'page' : undefined}
+      aria-label={label}
       className={className}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

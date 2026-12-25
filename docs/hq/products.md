@@ -20,7 +20,7 @@ Products have parts, two levels only. A part's product manager and technical lea
 
 ## Rules the database keeps
 
-All in `control/supabase/migrations/20261223200000_hq_products.sql` and `20261224100000_hq_plan_types.sql`, `control_private.hq_pr_run(actor, via, op, args)`.
+All in `control/supabase/migrations/20261223200000_hq_products.sql`, `20261224100000_hq_plan_types.sql`, `20261224200000_hq_discussion_plan.sql` and `20261225100000_hq_products_glance.sql`, `control_private.hq_pr_run(actor, via, op, args)`.
 
 - **Steps:** Wanted, Planning, Building, On TEST, Live. Building needs a product, a responsible person, an agreed
   technical plan that fits the business plan, and at least one "Done when" line. Live needs every line to work, and a lead marks it. Late, stuck and postponed are
@@ -101,6 +101,12 @@ Built to the published web push and mail provider documents. Not yet seen workin
 
 Way back: the previous HQ and `hq-dev` can be put back, but the old Goals page stays read-only until
 `control_private.hq_goals_entry` is restored by a new migration. No goal, ask or ticket is deleted by this one.
+
+### The Products table (`20261225100000_hq_products_glance.sql`)
+
+After the discussion-plan migration (it uses `hq_pr_under`), then the screens. It only reads. `products` gains `glance` per product:
+the furthest step of a goal still being worked on, late goals, its own two plans, open discussions, unread messages and open
+mentions for the person reading, and the last change. A product's row covers its subproducts, as its page does; the plans are its own.
 
 ### The discussion-plan release (`20261224200000_hq_discussion_plan.sql`)
 

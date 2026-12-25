@@ -56,9 +56,15 @@ export const plansOf = (item: { plans?: Plans; plan?: Doc | null }): Partial<Pla
 export type Mark = { commentId: string; discussionId: string; messageId: string; versionId: string; from: number; to: number; quote: string; text: string };
 export type DocDetail = Doc & { canLead: boolean; myAnswer: boolean; all: Version[]; marks: Mark[]; canFit?: boolean; business?: { id: string; docId: string; no: number } | null };
 export type Counts = { discussions: number; decisions: number; documents: number; relations: number };
+/** What the Products page says about one product; its subproducts are counted in it, the two plans are its own. */
+export type PlanState = 'waiting' | 'changing' | 'again' | 'agreed';
+export type Glance = {
+  status: Step | 'paused' | 'none'; late: number; plans: Record<PlanType, { id: string; state: PlanState } | null>; talks: number; unread: number; mentions: number;
+  last: { at: string; what: 'details' | 'goal' | 'now' | 'plan' | 'document' | 'discussion' | 'decision' } | null;
+};
 export type ProductRow = {
   id: string; parentId: string | null; nameAr: string; nameEn: string; sort: number; archivedAt: string | null; manager: Person | null; lead: Person | null; ownManager: string | null; ownLead: string | null;
-  now: string; steps: Partial<Record<Step, number>>; late: number; waiting: number; talks: number;
+  now: string; steps: Partial<Record<Step, number>>; late: number; waiting: number; talks: number; glance?: Glance;
 };
 export type Product = Label & {
   workspace: string | null; want: string; clientCan: string; archivedAt: string | null; version: number; manager: Person | null; lead: Person | null; ownManager: string | null; ownLead: string | null;

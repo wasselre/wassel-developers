@@ -1,6 +1,6 @@
 // The products area's words in both languages: steps, health, needs, kinds, events, notices and refusals.
 import { plansOf } from '../../../data/products';
-import type { Doc, DocType, GoalDetail, Health, Label, Need, NoticeRow, Person, PlanLabel, Step, TalkKind, Via } from '../../../data/products';
+import type { Doc, DocType, Glance, GoalDetail, Health, Label, Need, NoticeRow, Person, PlanLabel, PlanState, Step, TalkKind, Via } from '../../../data/products';
 import { HqAccessError, HqRefusal } from '../../../data/hq';
 import { refusalMessage } from '../ui';
 
@@ -19,6 +19,13 @@ export const needWords: Record<Need, Words> = {
 export const talkWords: Record<TalkKind, Words> = { discussion: ['نقاش', 'Discussion'], idea: ['فكرة', 'Idea'], problem: ['مشكلة', 'Problem'] };
 export const docWords: Record<DocType, Words> = {
   plan: ['الخطة', 'Plan'], business: ['خطة العمل', 'Business plan'], technical: ['الخطة التقنية', 'Technical plan'], spec: ['مواصفات', 'Specification'], research: ['بحث', 'Research'], notes: ['ملاحظات', 'Notes'], guide: ['دليل', 'Guide'], design: ['تصميم', 'Design'], other: ['مستند', 'Document'],
+};
+
+export const planStateWords: Record<PlanState, Words> = {
+  agreed: ['معتمدة', 'Agreed'], waiting: ['لم تُعتمد بعد', 'Not agreed'], changing: ['تعديل لم يُعتمد', 'Change waiting'], again: ['تحتاج مراجعة', 'Check again'],
+};
+export const changeWords: Record<NonNullable<Glance['last']>['what'], Words> = {
+  details: ['البيانات', 'Details'], goal: ['هدف', 'Goal'], now: ['الوضع الآن', 'Now'], plan: ['خطة', 'Plan'], document: ['مستند', 'Document'], discussion: ['نقاش', 'Discussion'], decision: ['قرار', 'Decision'],
 };
 
 export const nameOf = (label: Pick<Label, 'nameAr' | 'nameEn'>, language: 'ar' | 'en') => (language === 'ar' ? label.nameAr : label.nameEn);
@@ -59,6 +66,7 @@ export const lateGoalsWords = (n: number, language: 'ar' | 'en') => (language ==
 export const linesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['بند واحد', 'بندان', 'بنود', 'بنداً'], ['line', 'lines']);
 export const commentsWords = (n: number, language: 'ar' | 'en') => count(n, language, ['تعليق واحد', 'تعليقان', 'تعليقات', 'تعليقاً'], ['comment', 'comments']);
 export const messagesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['رسالة واحدة', 'رسالتان', 'رسائل', 'رسالة'], ['message', 'messages']);
+export const newMessagesWords = (n: number, language: 'ar' | 'en') => count(n, language, ['رسالة جديدة', 'رسالتان جديدتان', 'رسائل جديدة', 'رسالة جديدة'], ['new message', 'new messages']);
 
 /** Why a goal cannot start building yet, or '' when it can. The database checks the same. */
 export function buildBlock(goal: GoalDetail, t: T): string {

@@ -90,7 +90,7 @@ function GlanceRow({ product }: { product: ProductRow }) {
       <span role="cell" className="pr-glance__cell pr-glance__status">
         {!glance ? none : glance.status === 'none' ? <span className="pr-glance__none">{t('بلا أهداف', 'No goals yet')}</span>
           : <StatusChip tone={glance.status === 'paused' ? 'quiet' : stepTone(glance.status)}>{t(...(glance.status === 'paused' ? healthWords.paused : stepWords[glance.status]))}</StatusChip>}
-        {!!glance?.live && glance.status !== 'live' && <span className="pr-glance__none">{t(`أُطلق ${glance.live}`, `${glance.live} live`)}</span>}
+        {!!glance?.live && glance.status !== 'live' && <span className="pr-glance__none">{t(liveAr(glance.live), `${goalsWords(glance.live, 'en')} live`)}</span>}
         {!!glance?.stuck && <StatusChip tone="danger">{t('متوقف', 'Stuck')}</StatusChip>}
         {!!glance?.late && <StatusChip tone="danger">{lateGoalsWords(glance.late, language)}</StatusChip>}
       </span>
@@ -112,6 +112,8 @@ function GlanceRow({ product }: { product: ProductRow }) {
 
 /** «من 3 أهداف»: the counted word after a preposition. */
 const goalsOf = (n: number) => (n === 1 ? 'هدف واحد' : n === 2 ? 'هدفين' : goalsWords(n, 'ar'));
+/** The goals already out, beside a status that is about the rest. */
+const liveAr = (n: number) => (n === 1 ? 'أُطلق هدف' : n === 2 ? 'أُطلق هدفان' : `${n <= 10 ? 'أُطلقت' : 'أُطلق'} ${goalsWords(n, 'ar')}`);
 const awayLast = (rows: ProductRow[]) => [...rows].sort((a, b) => Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)));
 const ICONS: [RegExp, LucideIcon][] = [[/market/i, Megaphone], [/sales/i, Handshake], [/property/i, KeyRound], [/project|inventory/i, Building2], [/platform/i, Layers], [/account|financ/i, Calculator]];
 const iconOf = (name: string): LucideIcon => ICONS.find(([word]) => word.test(name))?.[1] ?? Package;

@@ -18,7 +18,7 @@ import { money, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
   BROKERS_MANAGE, CHECKED, LEAD_SOURCES, OPEN_STAGES, SALES_MANAGE, SIZES, STAGES, daysFrom, deleteContact, deleteReferral, isLate,
-  loadProspect, loadSales, saveContact, saveProspect, saveReferral, transcribeVoice, unpayReferral,
+  loadProspect, loadSales, saveContact, saveProspect, saveReferral, transcribeVoice, unpayReferral, websiteUrl,
   type Checked, type CompanySize, type LeadSource, type ProspectFields, type SalesContact, type SalesDetail, type SalesOwner, type SalesReferral, type SalesStage,
 } from '../../../data/sales';
 import { useCan } from '../access';
@@ -290,7 +290,7 @@ function DetailsCard({ source, detail, owners, canManage, onSaved, onFailure }: 
   };
   const set = <K extends keyof DetailsDraft>(key: K, value: DetailsDraft[K]) => setDraft((current) => (current ? { ...current, [key]: value } : current));
   const website = prospect.website ? (
-    <a className={linkClass} dir="ltr" href={/^https?:\/\//.test(prospect.website) ? prospect.website : `https://${prospect.website}`}
+    <a className={linkClass} dir="ltr" href={websiteUrl(prospect.website)}
       target="_blank" rel="noreferrer">{prospect.website}</a>
   ) : null;
   return (

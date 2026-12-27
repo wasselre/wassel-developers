@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { addActivityWithVoice, loadBrokers, loadFollowups, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, loadBrokers, loadFollowups, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, websiteUrl, type SalesList } from '../app/src/data/sales';
 import { salesWords } from '../app/src/pages/hq/sales/salesText';
 const englishStage = salesWords('en').stage;
 import { DataList } from '@/components/ui/standard/DataList';
@@ -622,6 +622,14 @@ describe('visit plan', () => {
     // Directions for those with a place; the whole route in one Google Maps link.
     expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node).startsWith('Directions')).length).toBeGreaterThan(0);
     expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Open the route')).toHaveLength(1);
+    // Each card says who the company is: where it stands, how big it is, its website and whom to call.
+    expect(shown(renderer)).toContain('Status');
+    expect(renderer.root.findAll((node) => node.type === 'ul' && node.props['aria-label'] === 'Contacts')).toHaveLength(4);
+    expect(shown(renderer)).toContain('Projects');
+    const site = plan.items.find((item) => item.website)!;
+    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Website').map((node) => node.props.href)).toContain(websiteUrl(site.website!));
+    const reachable = plan.items.flatMap((item) => [item.companyPhone, ...item.contacts!.slice(0, 3).map((one) => one.phone)]).filter(Boolean);
+    expect(renderer.root.findAll((node) => node.type === 'a' && String(node.props.href).startsWith('tel:'))).toHaveLength(reachable.length);
     // Not reached yesterday: moved to today.
     expect(shown(renderer)).toContain('Not visited');
     await click(renderer, 'Move to today');

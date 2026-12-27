@@ -4,7 +4,7 @@
 // a person and read theirs; those who plan for others change them too. Companies are added here to the day shown, or
 // from the map's card and the list (visitPlan.tsx).
 import { useMemo, useRef, useState } from 'react';
-import { CalendarCheck, ChevronLeft, ChevronRight, Navigation, Phone, Route } from 'lucide-react';
+import { CalendarCheck, ChevronLeft, ChevronRight, Globe, Navigation, Phone, Route } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ButtonLink } from '@/components/ui/standard/ButtonLink';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -16,17 +16,17 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useUndo } from '@/components/ui/standard/UndoProvider';
 import { formatDate } from '@/components/ui/standard/dates';
 import { icons } from '@/components/ui/standard/icons';
-import { phone as phoneText } from '@/components/ui/standard/format';
+import { moneyShort, phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
-  SALES_MANAGE, addVisits, directionsUrl, addDays, PLAN_DAYS, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, riyadhToday, routePoint, routeUrls, visitPoint, weekStart,
+  SALES_MANAGE, addVisits, directionsUrl, addDays, PLAN_DAYS, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, riyadhToday, routePoint, routeUrls, visitPoint, websiteUrl, weekStart,
   type SalesDetail, type SalesRow, type SalesVisit, type SalesVisitPlan,
 } from '../../../data/sales';
 import { useCan } from '../access';
 import { card, useLoad } from '../ui';
 import type { Navigate } from '../routes';
-import { LogContactWindow } from './CompanyWindows';
-import { SalesState, personLabel, planWords, resultTone, stageTone, stepWords, useSaveFailure, useSalesWords } from './salesUi';
+import { LogContactWindow, PersonWindow } from './CompanyWindows';
+import { SalesState, linkClass, personLabel, planWords, resultTone, sizeWords, stageTone, stepWords, useSaveFailure, useSalesWords, whenWords } from './salesUi';
 import { AddCompaniesWindow, MoveVisitWindow, useVisitMover } from './visitPlan';
 
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
@@ -58,6 +58,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
   const failure = useSaveFailure();
   const { show, announce } = useUndo();
   const [adding, setAdding] = useState(false);
+  const [knowing, setKnowing] = useState<SalesVisit | null>(null);
   const [moving, setMoving] = useState<SalesVisit | null>(null);
   const { run } = useUndoableAction();
   const changed = () => { refresh(); onPlanChanged?.(); };
@@ -200,8 +201,8 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
               <ol className="m-0 grid list-none gap-3 p-0 lg:grid-cols-2">
                 {[...ordered, ...done].map((visit, index) => {
                   const point = visitPoint(visit);
-                  const links = [directionsUrl(visit) ? 'directions' : '', visit.phone ? 'call' : ''].filter(Boolean).length;
                   const directions = directionsUrl(visit);
+                  const links = [directions, visit.website].filter(Boolean).length;
                   const where = place(visit);
                   const menu: ActionsMenuItem[] = canPlan && visit.status === 'planned' ? [
                     day === today
@@ -221,20 +222,22 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
                           </h3>
                           {menu.length > 0 && <ActionsMenu items={menu} compact ariaLabel={w.visitMore(visit.name)} />}
                         </div>
-                        <div className="flex flex-col gap-3">
+                        <div className="flex flex-1 flex-col gap-3">
                           <div className="flex flex-wrap items-center gap-2">
                             {visit.status === 'visited'
                               ? <><StatusChip tone="success"><CalendarCheck aria-hidden="true" size={14} className="me-1 inline" />{w.visitDone}</StatusChip>
                                 {visit.result && <StatusChip tone={resultTone(visit.result)}>{w.visitResult[visit.result]}</StatusChip>}</>
-                              : <StatusChip tone={stageTone(visit.stage)}>{w.stage[visit.stage]}</StatusChip>}
+                              : null}
                             <span className="text-base text-brand-earth"><bdi>{where || w.noPlace}</bdi>{point?.approx ? ` · ${visit.approxOf === 'district' ? w.mapApproxDistrict : w.mapApproxCity}` : ''}</span>
                           </div>
+                          <VisitFacts visit={visit} onOpen={() => navigate({ name: 'salesCompany', id: visit.prospectId })}
+                            onAddPerson={canLog ? () => setKnowing(visit) : undefined} />
                           {visit.status === 'visited'
                             ? (visit.outcome && <p className="m-0 whitespace-pre-line text-base text-brand-shade"><bdi>{visit.outcome}</bdi></p>)
                             : visit.nextStep && <p className="m-0 text-base text-brand-shade"><span className="font-bold">{w.colNext}: </span><bdi>{stepWords(visit.nextStep, w)}</bdi></p>}
                           {visit.status === 'planned' && (
-                            // «سجّل الزيارة» across the card; directions and the call side by side under it.
-                            <div className="mt-auto grid grid-cols-2 gap-2">
+                            // «سجّل الزيارة» across the card; directions and their website side by side under it.
+                            <div className="mt-auto grid grid-cols-[2fr_3fr] gap-2 lg:grid-cols-2">
                               {own && canPlan && (
                                 <div className="col-span-2">
                                   <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={!canLog ? w.recordNeedsManage : day > today ? w.recordOnTheDay : undefined}
@@ -244,9 +247,8 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
                               {directions && (
                                 <ButtonLink href={directions} outside fullWidth className={links === 1 ? 'col-span-2' : undefined} icon={<Navigation />}>{w.directions}</ButtonLink>
                               )}
-                              {visit.phone && (
-                                <ButtonLink href={`tel:${visit.phone.replace(/\s/g, '')}`} fullWidth className={links === 1 ? 'col-span-2' : undefined}
-                                  aria-label={`${w.callCompany} ${phoneText(visit.phone)}`} icon={<Phone />}>{w.callCompany}</ButtonLink>
+                              {visit.website && (
+                                <ButtonLink href={websiteUrl(visit.website)} outside fullWidth className={links === 1 ? 'col-span-2' : undefined} icon={<Globe />}>{w.website}</ButtonLink>
                               )}
                             </div>
                           )}
@@ -297,7 +299,62 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
         <AddCompaniesWindow companies={companies} planned={new Set(items.map((item) => item.prospectId))} planName={planName}
           onClose={() => setAdding(false)} onAdd={addCompanies} />
       )}
+      {knowing && (
+        <PersonWindow source={source} prospectId={knowing.prospectId} person={null} open onClose={() => setKnowing(null)}
+          onSaved={(message) => { setKnowing(null); announce(message); changed(); }} />
+      )}
       {moving && <MoveVisitWindow visit={moving} today={today} onClose={() => setMoving(null)} onMove={(to) => move(moving, to)} />}
+    </div>
+  );
+}
+
+/** People shown on a card; the rest are on the company's page. */
+const CARD_PEOPLE = 3;
+
+/** Who the company is, before the door: where it stands with us, how big it is, and whom to call or ask for. */
+function VisitFacts({ visit, onOpen, onAddPerson }: { visit: SalesVisit; onOpen: () => void; onAddPerson?: () => void }) {
+  const { language, w } = useSalesWords();
+  const narrow = useNarrowScreen();
+  const last = visit.lastAt ? [visit.lastResult ? w.visitResult[visit.lastResult] : visit.lastKind ? w.kind[visit.lastKind] : '',
+    whenWords(visit.lastAt, language, new Date(), true)].filter(Boolean).join(' · ') : w.neverContacted;
+  const value = visit.projectsValueSar == null ? '' : w.riyals(moneyShort(Number(visit.projectsValueSar), language));
+  const size = visit.size || !value ? sizeWords(visit.size ?? null, visit.sizeFrom ?? null, w) : '';
+  const people = visit.contacts ?? [];
+  // A database without the company's own number gives the one there is.
+  const number = visit.companyPhone === undefined ? visit.phone : visit.companyPhone;
+  // On a phone the number gives way to a round call button, so a person stays on one line.
+  const call = (phone: string, name: string) => (
+    <a href={`tel:${phone.replace(/\s/g, '')}`} dir="ltr" aria-label={w.callPerson(name, phoneText(phone))}
+      className={narrow ? 'grid size-11 shrink-0 place-items-center rounded-full bg-brand-sand/60 text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-copper'
+        : `${linkClass} inline-flex min-h-10 shrink-0 items-center gap-2`}>
+      <Phone aria-hidden="true" size={narrow ? 18 : 16} />{!narrow && phoneText(phone)}
+    </a>
+  );
+  const row = 'flex min-h-11 items-center justify-between gap-3 lg:min-h-10';
+  return (
+    <div className="flex flex-col gap-2 text-base text-brand-shade">
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 [&_dd]:m-0 [&_dt]:text-brand-earth">
+        <dt>{w.cardStatus}</dt>
+        <dd><StatusChip tone={stageTone(visit.stage)}>{w.stage[visit.stage]}</StatusChip></dd>
+        {visit.lastAt !== undefined && visit.status === 'planned' && <><dt>{w.colLast}</dt><dd>{last}</dd></>}
+        {visit.size !== undefined && <><dt>{w.cardSize}</dt><dd>{value && <bdi className="font-bold">{value}</bdi>}{value && size ? ' · ' : ''}{size}</dd></>}
+      </dl>
+      <ul aria-label={w.cardContacts} className="m-0 flex list-none flex-col gap-1 border-t border-brand-earth/10 p-0 pt-2">
+        {people.slice(0, CARD_PEOPLE).map((person) => (
+          <li key={person.id} className={row}>
+            <span className="min-w-0"><bdi className="font-bold">{person.name}</bdi>{person.role && <> · <bdi>{person.role}</bdi></>}</span>
+            {person.phone && call(person.phone, person.name)}
+          </li>
+        ))}
+        {people.length > CARD_PEOPLE && (
+          <li className={row}><button type="button" className={nameButton} onClick={onOpen}>{w.morePeople(people.length - CARD_PEOPLE)}</button></li>
+        )}
+        {visit.contacts && people.length === 0 && (
+          <li className={row}><span>{w.noOneYet}</span>
+            {onAddPerson && <Button tone="quiet" aria-label={w.addPersonTo(visit.name)} onClick={onAddPerson}>{w.addPerson}</Button>}</li>
+        )}
+        {number && <li className={row}><span>{w.companyNumber}</span>{call(number, visit.name)}</li>}
+      </ul>
     </div>
   );
 }

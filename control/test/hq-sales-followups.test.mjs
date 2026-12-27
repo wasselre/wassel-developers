@@ -213,6 +213,23 @@ describe('what comes next', () => {
     expect(await listed(SELLER)).toEqual([]);
   });
 
+  it('brings who the company is with each visit: size, value, website, numbers, people and the last contact', async () => {
+    const id = await company();
+    const day = await today();
+    await db.query(`UPDATE public.hq_sales_prospects SET size = 'large', size_from = 'person', projects_value_sar = 399000000, website = 'example.com', phone = '011 000 0000' WHERE id = $1`, [id]);
+    await addVisits(SELLER, day, [id]);
+    const read = async () => (await call(SELLER, 'hq_sales_visits', day, null)).items.find((item) => item.prospectId === id);
+    expect(await read()).toMatchObject({ size: 'large', sizeFrom: 'person', projectsValueSar: 399000000, website: 'example.com', companyPhone: '011 000 0000', contacts: [], lastAt: null });
+    await call(SELLER, 'hq_sales_contact_save', id, null, { name: 'Second person', phone: '050 000 0002' });
+    await call(SELLER, 'hq_sales_contact_save', id, null, { name: 'Main person', role: 'CEO', main: true });
+    await call(SELLER, 'hq_sales_activity_add', id, { kind: 'call', outcome: 'Asked for the office' });
+    const visit = await read();
+    expect(visit.contacts.map((one) => [one.name, one.role, one.phone])).toEqual([['Main person', 'CEO', null], ['Second person', null, '050 000 0002']]);
+    expect(visit).toMatchObject({ lastKind: 'call', lastResult: null });
+    // Nobody runs the helper directly.
+    expect((await db.query(`SELECT has_function_privilege('authenticated', 'control_private.hq_sales_visit_json(public.hq_sales_visits)', 'EXECUTE') AS can`)).rows[0].can).toBe(false);
+  });
+
   it('keeps a follow-up listed even when a visit is planned too', async () => {
     const id = await company();
     await addVisits(SELLER, await plusDays(2), [id]);

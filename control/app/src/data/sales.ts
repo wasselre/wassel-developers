@@ -366,6 +366,10 @@ export type SalesVisit = {
   /** With no office point: the district's or city's centre, drawn as approximate. */
   approxLat: number | null; approxLng: number | null; approxOf: 'district' | 'city' | null;
   districtAr: string | null; districtEn: string | null; cityAr: string | null; cityEn: string | null; city: string | null;
+  /** Who the company is, for the card; missing from an older database. */
+  size?: CompanySize | null; sizeFrom?: SizeFrom | null; projectsValueSar?: number | null; website?: string | null;
+  companyPhone?: string | null; contacts?: SalesContact[];
+  lastAt?: string | null; lastKind?: ActivityKind | null; lastResult?: VisitResult | null;
 };
 export type SalesVisitPlan = {
   today: string; day: string; userId: string; own: boolean; canPlan: boolean;
@@ -377,6 +381,9 @@ export type SalesVisitPlan = {
   /** The week the day falls in, Sunday first. */
   week?: { day: string; planned: number; visited: number }[];
 };
+
+/** A company's website as a link: typed with or without its https. */
+export const websiteUrl = (website: string) => (/^https?:\/\//i.test(website.trim()) ? website.trim() : `https://${website.trim()}`);
 
 export const loadVisits = (source: HqSource, day: string, user: string | null = null) =>
   call<SalesVisitPlan>(source, 'hq_sales_visits', { p_day: day, p_user: user });

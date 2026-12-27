@@ -287,6 +287,10 @@ sizes and «لم يُقدَّر», each with its count («لم يُقدَّر (6
 - **Planning for others**: with `hq.sales.visits.plan_all`, pick the person and add, move or remove their visits, or
   select companies in the list and choose «يوم آخر أو زميل». Only the person records their own visits. Each
   change to someone else's plan is in HQ's record (`sales_visit_changed`, `sales_visits_planned`) with whose plan it is.
+- **The visit card** says who the company is before the door (`20261227200000_hq_sales_visit_card.sql`): its stage, the last
+  contact, the value and size of its projects, up to three of its people and its own number to call, directions and its
+  website. With nobody known yet, «إضافة شخص» adds one there. It shows only what `hq.sales.view` already opens on the
+  company's page; adding needs `hq.sales.manage`.
 - **On a phone** the tabs are الشركات، الزيارات، المتابعات, with the map and brokers under the ⋯ button.
 
 Release order: the migration first, then the HQ build (the build before it keeps working on the new database).

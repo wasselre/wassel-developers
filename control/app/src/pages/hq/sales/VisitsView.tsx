@@ -1,64 +1,73 @@
-// «زيارات اليوم» (owner, 15 Dec 2026): the companies a person means to visit today or tomorrow, nearest first from
-// where they are when they allow it, each with its directions, a call and «سجّل الزيارة» (a contact of kind visit that
-// marks it done); the whole route in Google Maps; and what was planned in the past week and not reached. Those who see
-// everyone's plans pick a person and read theirs. Companies are added from the map's card or the list (visitPlan.tsx).
+// «الزيارات» (owner, 15 and 27 Dec 2026): a week of visits, a day at a time, nearest first from where the person is when
+// they allow it, each with its directions, a call and «سجّل الزيارة» (a contact of kind visit that marks it done); the
+// whole route in Google Maps; and what was planned in the past week and not reached. Those who see everyone's plans pick
+// a person and read theirs; those who plan for others change them too. Companies are added here to the day shown, or
+// from the map's card and the list (visitPlan.tsx).
 import { useMemo, useRef, useState } from 'react';
-import { CalendarCheck, Navigation, Phone, Route } from 'lucide-react';
+import { CalendarCheck, ChevronLeft, ChevronRight, Navigation, Phone, Route } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { ButtonLink } from '@/components/ui/standard/ButtonLink';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
-import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/ui/standard/ActionsMenu';
 import { EmptyState } from '@/components/ui/standard/States';
 import { SelectField } from '@/components/ui/standard/SelectField';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
+import { useUndo } from '@/components/ui/standard/UndoProvider';
 import { formatDate } from '@/components/ui/standard/dates';
 import { icons } from '@/components/ui/standard/icons';
 import { phone as phoneText } from '@/components/ui/standard/format';
 import type { HqSource } from '../../../data/hq';
 import {
-  SALES_MANAGE, addVisits, directionsUrl, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, routePoint, routeUrls, visitPoint,
-  type SalesDetail, type SalesVisit, type SalesVisitPlan,
+  SALES_MANAGE, addVisits, directionsUrl, addDays, PLAN_DAYS, dropVisit, loadProspect, loadVisits, nearestFirst, nextDay, removeVisit, riyadhToday, routePoint, routeUrls, visitPoint, weekStart,
+  type SalesDetail, type SalesRow, type SalesVisit, type SalesVisitPlan,
 } from '../../../data/sales';
 import { useCan } from '../access';
 import { card, useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { LogContactWindow } from './CompanyWindows';
-import { SalesState, ownerName, resultTone, stageTone, useSaveFailure, useSalesWords } from './salesUi';
-import { useVisitMover } from './visitPlan';
-
-/** Today in Riyadh, as the database counts days. */
-export function riyadhToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+import { SalesState, personLabel, planWords, resultTone, stageTone, useSaveFailure, useSalesWords } from './salesUi';
+import { AddCompaniesWindow, MoveVisitWindow, useVisitMover } from './visitPlan';
 
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
 const nameButton = 'min-h-11 rounded px-0.5 text-start font-bold text-brand-shade hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper lg:min-h-10';
 
-export default function VisitsView({ source, navigate, onPlanChanged, today: givenToday }: {
+export default function VisitsView({ source, navigate, onPlanChanged, companies, today: givenToday }: {
   source: HqSource; navigate: Navigate;
   /** The list's marks follow the plan. */
   onPlanChanged?: () => void;
+  /** The companies to add from; without them the day offers no adding. */
+  companies?: SalesRow[];
   today?: string;
 }) {
   const { language, w } = useSalesWords();
   const canLog = useCan(SALES_MANAGE);
   const narrow = useNarrowScreen();
   const today = givenToday ?? riyadhToday();
-  const [which, setWhich] = useState<'today' | 'tomorrow'>('today');
+  const [day, setDay] = useState(today);
   const [person, setPerson] = useState<string | null>(null);
-  const day = which === 'today' ? today : nextDay(today);
   const [state, reload, , refresh] = useLoad<SalesVisitPlan>(() => loadVisits(source, day, person), [source, day, person]);
   const plan = state.kind === 'ready' ? state.data : null;
   // The day switch and the person picker stay while another day or person loads, but not before the first plan or
   // without access.
   const lastPlan = useRef<SalesVisitPlan | null>(null);
   if (plan) lastPlan.current = plan;
+  // Whose plan it is, for the messages and for what is added: null for the caller's own.
+  const colleague = person ? lastPlan.current?.people?.find((one) => one.id === person) ?? null : null;
+  const planName = planWords(day, today, w, language, colleague ? personLabel(colleague, w.noName) : undefined);
   const failure = useSaveFailure();
+  const { show, announce } = useUndo();
+  const [adding, setAdding] = useState(false);
+  const [moving, setMoving] = useState<SalesVisit | null>(null);
   const { run } = useUndoableAction();
   const changed = () => { refresh(); onPlanChanged?.(); };
-  const move = useVisitMover(source, changed, failure.report);
+  const move = useVisitMover(source, today, colleague, changed, failure.report);
+  const addCompanies = async (ids: string[]) => {
+    const answer = await addVisits(source, day, ids, person);
+    changed();
+    if (answer.ids.length === 0) { announce(w.alreadyPlanned(ids.length, planName)); return; }
+    show({ message: w.addedTo(answer.added, planName), undo: async () => { await Promise.all(answer.ids.map((id) => removeVisit(source, id))); changed(); } });
+  };
 
   // «رتّب حسب موقعي»: where the person is, asked once; the order follows them until they go back to the plan's order.
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
@@ -107,7 +116,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
 
   const removeItem = (visit: SalesVisit) => run({
     action: async () => { await removeVisit(source, visit.id); changed(); },
-    undo: async () => { await addVisits(source, visit.day, [visit.prospectId]); changed(); },
+    undo: async () => { await addVisits(source, visit.day, [visit.prospectId], person); changed(); },
     message: w.removedFromPlan(visit.name),
   }).catch(failure.report);
 
@@ -116,12 +125,12 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
     let added: string[] = [];
     return run({
       action: async () => {
-        added = (await addVisits(source, today, [visit.prospectId])).ids ?? [];
+        added = (await addVisits(source, today, [visit.prospectId], person)).ids ?? [];
         await dropVisit(source, visit.id);
         changed();
       },
       undo: async () => { await Promise.all(added.map((id) => removeVisit(source, id))); await dropVisit(source, visit.id, true); changed(); },
-      message: w.movedToday(visit.name),
+      message: w.movedToPlan(visit.name, planWords(today, today, w, language, colleague ? personLabel(colleague, w.noName) : undefined)),
     }).catch(failure.report);
   };
   const dropLeftover = (visit: SalesVisit) => run({
@@ -130,20 +139,22 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
     message: w.dropped(visit.name),
   }).catch(failure.report);
 
+  // Past days are read; a visit missed on one is recorded or moved, never added.
+  const canAdd = canPlan && Boolean(companies) && day >= today && day <= addDays(today, PLAN_DAYS);
+  // On a phone it follows the day's list, so the first visit is not pushed down.
+  const addButton = canAdd && items.length > 0 ? <Button tone="secondary" fullWidth={narrow} icon={<icons.plus />} onClick={() => setAdding(true)}>{w.addCompanies}</Button> : null;
   const people = lastPlan.current?.people ?? null;
   const showTop = lastPlan.current !== null && state.kind !== 'denied';
   const top = showTop && (
-    <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="shrink-0">
-          <ChoiceButtons label={w.dayLabel} value={which} onChange={(value) => setWhich(value === 'tomorrow' ? 'tomorrow' : 'today')}
-            options={[{ value: 'today', label: w.today }, { value: 'tomorrow', label: w.tomorrow }]} />
-        </div>
+    <div className="flex flex-col gap-3">
+    <WeekStrip day={day} today={today} week={(plan ?? lastPlan.current)?.week} onDay={setDay} />
+    <div className="flex flex-col gap-3 empty:hidden lg:flex-row lg:flex-wrap lg:items-end">
+      <div className="flex flex-wrap items-end gap-3 empty:hidden">
         {people && people.length > 1 && (
-          <div className="min-w-56 shrink-0">
+          <div className="min-w-56 shrink-0 max-lg:w-full">
             {/* The caller comes first in the list the database gives. */}
             <SelectField label={w.wholePlan} value={person ?? people[0]!.id} onChange={(value) => setPerson(value === people[0]!.id ? null : value)}
-              options={people.map((one, index) => ({ value: one.id, label: index === 0 ? w.me : ownerName(people, one.id, w.noName) ?? '—' }))} />
+              options={people.map((one, index) => ({ value: one.id, label: index === 0 ? w.me : personLabel(one, w.noName) }))} />
           </div>
         )}
       </div>
@@ -158,6 +169,8 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
           ))}
         </div>
       )}
+      {!narrow && addButton && <div className={open.length > 1 || routes.length > 0 ? '' : 'lg:ms-auto'}>{addButton}</div>}
+    </div>
     </div>
   );
 
@@ -168,19 +181,16 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
       <SalesState state={state} onRetry={reload} loading={w.loadingVisits} failed={w.visitsFailed} denied={w.noVisitsAccess} deniedHint={w.visitsGrantedBy} />
       {plan && (
         <>
-          {!own && <p className="m-0 text-base text-brand-earth" role="note">{w.readOnlyPlan}</p>}
+          {!own && <p className="m-0 text-base text-brand-earth" role="note">{canPlan ? w.colleaguePlan : w.readOnlyPlan}</p>}
           {locating === 'refused' && <p role="alert" className="m-0 text-base text-[#8E2F22]">{w.locateRefused}</p>}
           {locating === 'failed' && <p role="alert" className="m-0 text-base text-[#8E2F22]">{w.locateFailed}</p>}
           {items.length === 0 ? (
-            <div className="flex flex-col gap-2">
-              <EmptyState message={which === 'today' ? (own ? w.emptyToday : w.emptyOther) : (own ? w.emptyTomorrow : w.emptyOther)}
-                action={own && canPlan ? { label: w.openMap, icon: <icons.plus />, onClick: () => navigate({ name: 'sales', view: 'map' }) } : undefined} />
-              {own && canPlan && <p className="m-0 text-center text-base text-brand-earth">{w.emptyHint}</p>}
-            </div>
+            <EmptyState message={!own ? w.emptyOther : day === today ? w.emptyToday : w.emptyDay}
+              action={canAdd ? { label: w.addCompanies, icon: <icons.plus />, onClick: () => setAdding(true) } : undefined} />
           ) : (
             <section aria-labelledby="sales-visits-title" className="flex flex-col gap-3">
               {/* The tab already says it; the heading is for screen readers' outline only. */}
-              <h2 id="sales-visits-title" className="sr-only">{w.visitsTitle(which === 'tomorrow')}</h2>
+              <h2 id="sales-visits-title" className="sr-only">{planName}</h2>
               <p className="m-0 text-base font-bold text-brand-shade" role="status">
                 {own ? w.progress(done.length, items.length) : w.progressOther(done.length, items.length)}{here && open.length > 1 ? ` · ${w.sortedByMe}` : ''}
               </p>
@@ -193,10 +203,11 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                   const links = [directionsUrl(visit) ? 'directions' : '', visit.phone ? 'call' : ''].filter(Boolean).length;
                   const directions = directionsUrl(visit);
                   const where = place(visit);
-                  const menu: ActionsMenuItem[] = own && canPlan && visit.status === 'planned' ? [
-                    which === 'today'
-                      ? { key: 'tomorrow', label: w.moveTomorrow, onClick: () => void move(visit, nextDay(today), true) }
-                      : { key: 'today', label: w.moveToday, onClick: () => void move(visit, today, false) },
+                  const menu: ActionsMenuItem[] = canPlan && visit.status === 'planned' ? [
+                    day === today
+                      ? { key: 'tomorrow', label: w.moveTomorrow, onClick: () => void move(visit, nextDay(today)) }
+                      : { key: 'today', label: w.moveToday, onClick: () => void move(visit, today) },
+                    { key: 'other', label: w.moveOther, onClick: () => setMoving(visit) },
                     { key: 'remove', label: w.removeFromPlan, onClick: () => void removeItem(visit) },
                   ] : [];
                   return (
@@ -226,7 +237,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                             <div className="mt-auto grid grid-cols-2 gap-2">
                               {own && canPlan && (
                                 <div className="col-span-2">
-                                  <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={!canLog ? w.recordNeedsManage : which === 'tomorrow' ? w.recordOnTheDay : undefined}
+                                  <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={!canLog ? w.recordNeedsManage : day > today ? w.recordOnTheDay : undefined}
                                     onClick={() => void record(visit)}>{w.recordVisit}</Button>
                                 </div>
                               )}
@@ -245,6 +256,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                   );
                 })}
               </ol>
+              {narrow && addButton}
             </section>
           )}
           {plan.leftover.length > 0 && (
@@ -261,11 +273,11 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
                         onClick={() => navigate({ name: 'salesCompany', id: visit.prospectId })}><bdi>{visit.name}</bdi></button>
                       <p className="m-0 text-sm text-brand-earth">{w.plannedFor(formatDate(visit.day, new Date(), language))}</p>
                     </div>
-                    {own && canPlan && (
+                    {canPlan && (
                       <div className="flex flex-wrap gap-2">
                         {/* Visited after all, only not recorded: record it on its own day. */}
-                        <Button tone="main" busy={opening === visit.id} disabledReason={canLog ? undefined : w.recordNeedsManage}
-                          onClick={() => void record(visit)}>{w.recordVisit}</Button>
+                        {own && <Button tone="main" busy={opening === visit.id} disabledReason={canLog ? undefined : w.recordNeedsManage}
+                          onClick={() => void record(visit)}>{w.recordVisit}</Button>}
                         <Button tone="secondary" onClick={() => void leftoverToToday(visit)}>{w.moveToday}</Button>
                         <Button tone="quiet" onClick={() => void dropLeftover(visit)}>{w.dropIt}</Button>
                       </div>
@@ -278,9 +290,57 @@ export default function VisitsView({ source, navigate, onPlanChanged, today: giv
         </>
       )}
       {recording && (
-        <LogContactWindow source={source} prospect={recording.detail.prospect} contacts={recording.detail.contacts} open visitId={recording.visit.id}
-          onClose={() => setRecording(null)} onSaved={() => { setRecording(null); changed(); }} />
+        <LogContactWindow source={source} prospect={recording.detail.prospect} contacts={recording.detail.contacts} team={recording.detail.team} open visitId={recording.visit.id}
+          onClose={() => setRecording(null)} onSaved={(message) => { setRecording(null); announce(message); changed(); }} />
       )}
+      {adding && companies && (
+        <AddCompaniesWindow companies={companies} planned={new Set(items.map((item) => item.prospectId))} planName={planName}
+          onClose={() => setAdding(false)} onAdd={addCompanies} />
+      )}
+      {moving && <MoveVisitWindow visit={moving} today={today} onClose={() => setMoving(null)} onMove={(to) => move(moving, to)} />}
     </div>
+  );
+}
+
+/** The seven days of a week, Sunday first, each with how many visits it has; the arrows step a week at a time. */
+function WeekStrip({ day, today, week, onDay }: { day: string; today: string; week?: SalesVisitPlan['week']; onDay: (day: string) => void }) {
+  const { language, w } = useSalesWords();
+  const narrow = useNarrowScreen();
+  const start = weekStart(day);
+  const counts = new Map((week ?? []).map((one) => [one.day, one.planned + one.visited]));
+  const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
+  const last = addDays(today, PLAN_DAYS);
+  const to = (weeks: number) => { const next = addDays(start, weeks * 7); onDay(next === weekStart(today) ? today : next); };
+  const weekday = new Intl.DateTimeFormat(language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { weekday: language === 'ar' ? 'long' : 'short', timeZone: 'UTC' });
+  // «أحد» for «الأحد» on a phone, where a day has a seventh of the screen.
+  const dayName = (one: string) => weekday.format(new Date(`${one}T12:00:00Z`));
+  return (
+    <section aria-label={w.dayLabel} className="flex flex-col gap-2">
+      <div className="flex min-h-11 items-center gap-2">
+        <p className="m-0 text-lg font-bold text-brand-shade">{start === weekStart(today) ? w.thisWeek : w.weekOf(formatDate(start, new Date(), language))}</p>
+        <div className="ms-auto flex items-center gap-2">
+          {day !== today && <Button tone="quiet" onClick={() => onDay(today)}>{w.backToToday}</Button>}
+          <Button tone="secondary" aria-label={w.previousWeek} icon={<ChevronLeft aria-hidden="true" className="rtl:rotate-180" />} onClick={() => to(-1)} />
+          <Button tone="secondary" aria-label={w.nextWeek} icon={<ChevronRight aria-hidden="true" className="rtl:rotate-180" />}
+            disabled={addDays(start, 7) > last} onClick={() => to(1)} />
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1 lg:gap-2">
+        {days.map((one) => {
+          const count = counts.get(one) ?? 0;
+          const chosen = one === day;
+          return (
+            <button key={one} type="button" aria-pressed={chosen} aria-current={one === today ? 'date' : undefined}
+              aria-label={w.dayVisits(formatDate(one, new Date(), language), count)} onClick={() => onDay(one)}
+              className={`flex min-h-16 min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl border px-0.5 py-1.5 focus-visible:outline-2 focus-visible:outline-brand-copper ${
+                chosen ? 'border-brand-shade bg-brand-shade text-white' : `bg-white text-brand-shade hover:bg-brand-sand/60 ${one === today ? 'border-brand-copper' : 'border-brand-sand'}`}`}>
+              <span className={`max-w-full truncate text-xs lg:text-sm ${chosen ? '' : 'text-brand-earth'}`}>{narrow ? dayName(one).replace(/^ال/, '') : dayName(one)}</span>
+              <span className="text-lg font-bold leading-6">{Number(one.slice(8))}</span>
+              <span className={`text-xs font-bold leading-4 ${chosen ? '' : 'text-brand-copper'}`}>{count === 0 ? '\u00a0' : narrow ? `(${count})` : w.visitsCount(count)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

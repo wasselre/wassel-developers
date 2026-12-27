@@ -10,14 +10,19 @@ import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { toDateValue } from '@/components/ui/standard/dates';
 import type { HqSource } from '../../../data/hq';
 import { refusalMessage } from '../ui';
+import { useCan } from '../access';
 import {
-  ACTIVITY_KINDS, LOST_REASONS, VISIT_RESULTS, visitStageMove, addActivityWithVoice, loadBrokers, transcribeVoice, saveContact, saveProspect, saveReferral,
+  ACTIVITY_KINDS, LOST_REASONS, VISITS, VISITS_PLAN_ALL, nextDay, riyadhToday, saveNext, VISIT_RESULTS, visitStageMove, addActivityWithVoice, loadBrokers, transcribeVoice, saveContact, saveProspect, saveReferral,
   type ActivityKind, type CommissionKind, type LostReason, type SalesBroker, type SalesContact,
-  type SalesProspect, type SalesReferral, type SalesStage, type VisitResult,
+  type SalesProspect, type SalesReferral, type SalesTeammate, type SalesStage, type VisitResult,
 } from '../../../data/sales';
 import { VoiceRecorder, type Recording } from '../VoiceRecorder';
 import { BrokerPicker, clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
+import { NextFields, currentNext, goToField, nextInput, nextProblem, type NextDraft } from './nextStep';
 import { Choices, Terms, useSalesWords } from './salesUi';
+
+const NO_NEXT: NextDraft = { kind: '', step: '', on: '', by: '' };
+const NOBODY: SalesTeammate[] = [];
 
 type When = 'now' | 'hour' | 'yesterday' | 'other';
 const OTHER = '__other';
@@ -31,14 +36,17 @@ function momentOf(when: When, day: string, time: string): string {
   return new Date(`${day}T${time || '12:00'}:00+03:00`).toISOString();
 }
 
-export function LogContactWindow({ source, prospect, contacts, open, onClose, onSaved, visitId = null }: {
-  source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; open: boolean; onClose: () => void;
+export function LogContactWindow({ source, prospect, contacts, team = NOBODY, open, onClose, onSaved, visitId = null }: {
+  source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; team?: SalesTeammate[]; open: boolean; onClose: () => void;
   /** The message to show; with the stage the company is in after the save. */
   onSaved: (message: string, stage?: SalesStage) => void;
   /** Recording a visit from «زيارات اليوم»: the contact is a visit, and the plan marks it done in the same save. */
   visitId?: string | null;
 }) {
   const { w } = useSalesWords();
+  const planOwn = useCan(VISITS);
+  const planOthers = useCan(VISITS_PLAN_ALL);
+  const canVisit = planOwn || planOthers;
   const [kind, setKind] = useState<ActivityKind>('call');
   const [when, setWhen] = useState<When>('now');
   const [day, setDay] = useState('');
@@ -49,17 +57,19 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   const [result, setResult] = useState<VisitResult | ''>('');
   const [reason, setReason] = useState<LostReason | ''>('');
   const [voice, setVoice] = useState<Recording | null>(null);
-  const [nextStep, setNextStep] = useState('');
-  const [nextOn, setNextOn] = useState('');
+  const [next, setNext] = useState<NextDraft>(NO_NEXT);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const failure = useWindowFailure();
+  const today = riyadhToday();
+  const hasNext = Boolean(prospect.nextStep || prospect.nextStepOn);
 
   useEffect(() => {
     if (!open) return;
     setKind(visitId ? 'visit' : 'call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setResult(''); setReason(''); setVoice(null); setTried(false); failure.clear();
     setWho(contacts.find((contact) => contact.main)?.name ?? contacts[0]?.name ?? '');
-    setNextStep(prospect.nextStep ?? ''); setNextOn(prospect.nextStepOn ?? '');
+    // A call with nothing planned needs no answer; a step there was needs one: it is done, or it stays with a new day.
+    setNext({ ...NO_NEXT, kind: visitId || hasNext ? '' : 'none' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -77,30 +87,29 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
   const pickResult = (value: string) => {
     const picked = value as VisitResult;
     setResult(picked);
-    // «تحتاج زيارة أخرى» with no next step yet: the next step is that visit; another result takes it back out.
-    if (picked === 'revisit' && !nextStep.trim()) setNextStep(w.revisitStep);
-    if (picked !== 'revisit' && nextStep === w.revisitStep) setNextStep(prospect.nextStep ?? '');
+    // The likely answer to «ماذا بعد ذلك؟», for the person to complete or change.
+    if (picked === 'revisit' || picked === 'interested') setNext((current) => ({ ...current, kind: picked === 'revisit' && canVisit ? 'visit' : 'follow' }));
     // The likely reason first; the person can change it.
     setReason(picked === 'not_interested' ? 'no_need' : '');
   };
+  // A visit to an open company always has something next, so no company is forgotten; another contact may have nothing.
+  const allowNone = !isVisit || prospect.stage === 'won';
+  const draft: NextDraft = next.kind === 'none' && !allowNone ? { ...next, kind: '' } : next;
+  // Today's visit is being recorded, so the next one is tomorrow at the soonest.
+  const earliest = { visit: isVisit ? nextDay(today) : today, follow: today };
+  const nextMissing = ends ? null : nextProblem(draft, earliest);
   const save = async () => {
     setTried(true);
     // A refused save brings the person to the first problem (a phone window may be scrolled past it).
-    const first = resultMissing ? 'log-result' : reasonMissing ? 'log-reason' : outcomeProblem ? 'log-outcome' : dayMissing ? 'log-when' : null;
-    if (first) {
-      const box = typeof document === 'undefined' ? null : document.getElementById(first);
-      box?.scrollIntoView?.({ block: 'center' });
-      (box?.querySelector('button, textarea, input') as HTMLElement | null)?.focus();
-      return;
-    }
+    const first = resultMissing ? 'log-result' : reasonMissing ? 'log-reason' : outcomeProblem ? 'log-outcome' : dayMissing ? 'log-when' : nextMissing?.field ?? null;
+    if (first) { goToField(first); return; }
     setBusy(true);
     failure.clear();
-    const stepChanged = (clean(nextStep) ?? null) !== (prospect.nextStep ?? null) || (nextOn || null) !== (prospect.nextStepOn ?? null);
     try {
       const saved = await addActivityWithVoice(source, prospect.id, {
         kind, outcome: clean(outcome), at: momentOf(when, day, time),
         withWhom: who === OTHER ? clean(otherName) : (who || null),
-        ...(stepChanged && !ends ? { nextStep: clean(nextStep), nextStepOn: nextOn || null } : {}),
+        ...(!ends && (draft.kind !== 'none' || hasNext) ? { next: nextInput(draft) } : {}),
         ...(visitId ? { visitId } : {}),
         ...(isVisit && result ? { visitResult: result } : {}),
         ...(ends && reason ? { lostReason: reason } : {}),
@@ -164,30 +173,36 @@ export function LogContactWindow({ source, prospect, contacts, open, onClose, on
           : <SelectField label={w.withWho} value={who} onChange={setWho} options={people} />}
         {who === OTHER && <TextField label={w.otherName} value={otherName} onChange={setOtherName} optional />}
         {/* A company the visit ends has no next step: the save clears it. */}
-        {!ends && <TextField label={w.nextField} value={nextStep} onChange={setNextStep} optional placeholder={w.stepExample} />}
-        {!ends && <DatePicker label={w.nextOnField} value={nextOn} onChange={setNextOn} optional clearable />}
+        {!ends && hasNext && prospect.nextStep && <p className="m-0 text-base text-brand-earth"><bdi>{w.nextNow(prospect.nextStep)}</bdi></p>}
+        {!ends && <NextFields draft={draft} onChange={setNext} team={team} tried={tried} allowNone={allowNone} earliest={earliest} today={today} />}
       </div>
     </Overlay>
   );
 }
 
-export function NextStepWindow({ source, prospect, open, onClose, onSaved }: {
-  source: HqSource; prospect: SalesProspect; open: boolean; onClose: () => void; onSaved: (message: string) => void;
+/** Changes what comes next without a contact: from the company page and «المتابعات». */
+export function NextStepWindow({ source, prospect, team = NOBODY, open, onClose, onSaved }: {
+  source: HqSource; prospect: SalesProspect; team?: SalesTeammate[]; open: boolean; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const { w } = useSalesWords();
-  const [step, setStep] = useState('');
-  const [on, setOn] = useState('');
+  const [draft, setDraft] = useState<NextDraft>(NO_NEXT);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const failure = useWindowFailure();
+  const today = riyadhToday();
+  const earliest = { visit: today, follow: today };
   useEffect(() => {
-    if (open) { setStep(prospect.nextStep ?? ''); setOn(prospect.nextStepOn ?? ''); failure.clear(); }
+    if (open) { setDraft(currentNext(prospect)); setTried(false); failure.clear(); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const save = async () => {
+    setTried(true);
+    const problem = nextProblem(draft, earliest);
+    if (problem) { goToField(problem.field); return; }
     setBusy(true);
     failure.clear();
     try {
-      await saveProspect(source, prospect.id, { nextStep: clean(step), nextStepOn: on || null });
+      await saveNext(source, prospect.id, nextInput(draft));
       onSaved(w.saved);
     } catch (error) {
       failure.report(error);
@@ -196,13 +211,10 @@ export function NextStepWindow({ source, prospect, open, onClose, onSaved }: {
     }
   };
   return (
-    <Overlay open={open} onClose={onClose} title={w.stepTitle} closeBlocked={busy}
+    <Overlay open={open} onClose={onClose} title={prospect.nextStep ? w.stepTitle : w.setNext} closeBlocked={busy}
       primary={{ label: w.saveStep, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
-      <div className="flex flex-col gap-4">
-        <TextField label={w.stepField} value={step} onChange={setStep} optional placeholder={w.stepExample} autoFocus />
-        <DatePicker label={w.stepOn} value={on} onChange={setOn} optional clearable />
-      </div>
+      <NextFields draft={draft} onChange={setDraft} team={team} tried={tried} allowNone={Boolean(prospect.nextStep || prospect.nextStepOn)} earliest={earliest} today={today} />
     </Overlay>
   );
 }

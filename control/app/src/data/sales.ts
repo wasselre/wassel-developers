@@ -11,6 +11,9 @@ export const BROKERS_MANAGE = 'hq.sales.brokers.manage';
 export const VISITS = 'hq.sales.visits';
 /** See everyone's visit plans, to read. */
 export const VISITS_ALL = 'hq.sales.visits.all';
+/** Change other people's plans. */
+export const VISITS_PLAN_ALL = 'hq.sales.visits.plan_all';
+export const FOLLOWUPS = 'hq.sales.followups';
 
 export type SalesStage = 'lead' | 'contacted' | 'meeting' | 'demo' | 'trial' | 'won' | 'lost';
 /** The pipeline in order; won and lost close it. */
@@ -84,6 +87,8 @@ export type SalesProspect = {
   projects: number | null; units: string | null; projectTypes: string | null; sizeClass: string | null;
   website: string | null; phone: string | null; email: string | null; social: string | null; about: string | null;
   ownerId: string | null; stage: SalesStage; source: LeadSource | null; nextStep: string | null; nextStepOn: string | null;
+  /** What the next step is, and who does it. */
+  nextStepKind?: 'follow' | 'visit' | null; nextStepBy?: string | null;
   lostReason: LostReason | null; notes: string | null; clientSlug: string | null; websiteRequestId: string | null;
   stageChangedAt: string; createdAt: string; updatedAt: string;
   officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
@@ -139,7 +144,14 @@ export type SalesReferral = {
 export type SalesDetail = {
   prospect: SalesProspect; location: SalesLocation; files: SalesFile[]; contacts: SalesContact[]; activities: SalesActivity[]; history: SalesStageMove[];
   brokersVisible: boolean; referrals: SalesReferral[] | null;
+  /** Who may be given what comes next, the caller first. */
+  team?: SalesTeammate[];
 };
+
+export type SalesTeammate = SalesOwner & { follows: boolean; visits: boolean };
+
+/** What comes next for a company: another visit (into that person's plan), a follow-up, or nothing. */
+export type NextInput = { kind: 'visit'; on: string; by?: string | null } | { kind: 'follow'; step: string; on: string; by?: string | null } | { kind: 'none' };
 
 export type SalesBroker = {
   id: string; number: number; name: string; kind: 'person' | 'company'; phone: string | null; email: string | null;
@@ -174,6 +186,8 @@ export type ActivityInput = {
   visitResult?: VisitResult | null;
   /** Why a visit that ends the company ended it; the database picks a default without it. */
   lostReason?: LostReason | null;
+  /** What comes next, saved with the contact. */
+  next?: NextInput | null;
 };
 export type ContactInput = { name: string; role?: string | null; phone?: string | null; email?: string | null; main?: boolean };
 export type BrokerInput = {
@@ -357,12 +371,14 @@ export type SalesVisitPlan = {
   leftover: SalesVisit[];
   /** With hq.sales.visits.all: the people with plans around these days (the caller first). */
   people: SalesOwner[] | null;
+  /** The week the day falls in, Sunday first. */
+  week?: { day: string; planned: number; visited: number }[];
 };
 
 export const loadVisits = (source: HqSource, day: string, user: string | null = null) =>
   call<SalesVisitPlan>(source, 'hq_sales_visits', { p_day: day, p_user: user });
-export const addVisits = (source: HqSource, day: string, prospects: string[]) =>
-  call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects });
+export const addVisits = (source: HqSource, day: string, prospects: string[], user: string | null = null) =>
+  call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects, p_user: user });
 export const removeVisit = (source: HqSource, id: string) => call<Saved>(source, 'hq_sales_visit_remove', { p_id: id });
 /** Keeps the row's id; `merged` when that day already had the company, whose row (`id`) stays. */
 export const moveVisit = (source: HqSource, id: string, day: string) =>
@@ -370,9 +386,32 @@ export const moveVisit = (source: HqSource, id: string, day: string) =>
 /** Lets a company not reached leave «لم تتم زيارتها»; undo brings it back. */
 export const dropVisit = (source: HqSource, id: string, undo = false) => call<Saved>(source, 'hq_sales_visit_drop', { p_id: id, p_undo: undo });
 
+export type SalesFollowup = {
+  prospectId: string; name: string; stage: SalesStage; nextStep: string | null; nextStepOn: string | null;
+  kind: 'follow' | 'visit' | null; byId: string | null;
+  lastAt: string | null; lastKind: ActivityKind | null; lastResult: VisitResult | null; lastWith: string | null; lastText: string | null;
+  districtAr: string | null; districtEn: string | null; cityAr: string | null; cityEn: string | null; city: string | null;
+};
+export type SalesFollowups = { today: string; userId: string; people: SalesOwner[]; items: SalesFollowup[] };
+
+export const loadFollowups = (source: HqSource) => call<SalesFollowups>(source, 'hq_sales_followups');
+export const saveNext = (source: HqSource, prospectId: string, next: NextInput) =>
+  call<Saved>(source, 'hq_sales_next_save', { p_prospect: prospectId, p_next: next });
+
+/** How far ahead a visit can be planned, as the database allows. */
+export const PLAN_DAYS = 30;
+
+export function addDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
 /** The day after a YYYY-MM-DD day. */
-export function nextDay(day: string): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+export const nextDay = (day: string): string => addDays(day, 1);
+/** The Sunday the day's week starts on. */
+export const weekStart = (day: string): string => addDays(day, -new Date(`${day}T00:00:00Z`).getUTCDay());
+
+/** Today in Riyadh, as the database counts days. */
+export function riyadhToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
 /** Where a visit is: the office's point, else its district's or city's centre (approximate), else nowhere. */

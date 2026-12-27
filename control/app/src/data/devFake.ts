@@ -107,7 +107,8 @@ const SALES_CALLS: Record<string, [string, 'uuid' | 'jsonb' | 'text' | 'bigint' 
   hq_sales_geo: [['p_level', 'text'], ['p_parent', 'uuid']],
   hq_sales_file_reserve: [['p_prospect', 'uuid'], ['p_name', 'text']], hq_sales_file_register: [['p_prospect', 'uuid'], ['p_file', 'jsonb']],
   hq_sales_file_get: [['p_id', 'uuid']], hq_sales_activity_outcome: [['p_id', 'bigint'], ['p_outcome', 'text']],
-  hq_sales_visits: [['p_day', 'date'], ['p_user', 'uuid']], hq_sales_visit_add: [['p_day', 'date'], ['p_prospects', 'uuid[]']],
+  hq_sales_visits: [['p_day', 'date'], ['p_user', 'uuid']], hq_sales_visit_add: [['p_day', 'date'], ['p_prospects', 'uuid[]'], ['p_user', 'uuid']],
+  hq_sales_followups: [], hq_sales_next_save: [['p_prospect', 'uuid'], ['p_next', 'jsonb']],
   hq_sales_visit_remove: [['p_id', 'uuid']], hq_sales_visit_move: [['p_id', 'uuid'], ['p_day', 'date']], hq_sales_visit_drop: [['p_id', 'uuid'], ['p_undo', 'boolean']],
 };
 

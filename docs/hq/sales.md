@@ -44,13 +44,18 @@ middle of the pipeline with no contact for more than 14 days, or never).
 | `hq.sales.manage` | add and edit companies, log contacts (with a voice note), change stages, add and edit people, set the location and value, add and delete files, start a transcription |
 | `hq.sales.brokers.view` | also see the brokers, the referral card and each commission |
 | `hq.sales.brokers.manage` | add and edit brokers and referrals, and record a commission paid |
-| `hq.sales.visits` («تخطيط زياراتك للشركات») | plan their own visits (today up to 30 days ahead) and see «زيارات اليوم»; recording a visit also needs `hq.sales.manage` (without it «سجّل الزيارة» is greyed with the reason) |
+| `hq.sales.visits` («تخطيط زياراتك للشركات») | plan their own visits (today up to 30 days ahead) and see «الزيارات»; recording a visit also needs `hq.sales.manage` (without it «سجّل الزيارة» is greyed with the reason) |
 | `hq.sales.visits.all` («عرض خطط زيارات الجميع») | read anyone's plan (no changes to it) |
+| `hq.sales.visits.plan_all` («تخطيط زيارات الآخرين») | read and change anyone's plan: add, move and remove their visits (never record them) |
+| `hq.sales.followups` («عرض متابعات المبيعات») | open «المتابعات»; recording there and changing a step need `hq.sales.manage` |
 
 Every visit call also needs `hq.sales.view`.
 
 `20261216100000` seeds `hq.sales.visits` to every role that holds `hq.sales.manage` and `hq.sales.visits.all` to
 every role that holds `hq.users.manage`, so the release keeps today's sellers able to plan.
+
+`20261227100000` seeds `hq.sales.followups` to everyone who holds `hq.sales.view` (they already see each company's next
+step) and `hq.sales.visits.plan_all` to everyone who holds `hq.users.manage`.
 
 The database decides every call (`control_private.hq_guard`, second factor required); the screens only hide what it
 would refuse. Without `hq.sales.brokers.view` the list returns no broker names and a company returns no referrals.
@@ -247,7 +252,39 @@ Live Control on 15 Dec 2026 (read only): from the file 171 (very small 38, small
 count, so the estimate cannot reach them. The list's size filter (in «فلاتر أخرى», shared with the map) has the five
 sizes and «لم يُقدَّر», each with its count («لم يُقدَّر (695)»).
 
-## زيارات اليوم (the daily visit plan, owner, 15 Dec 2026)
+## الزيارات والمتابعات: two places (owner, 27 Dec 2026)
+
+«الزيارات» answers "where am I going"; «المتابعات» answers "whom have we met, and what did we promise them". Migration
+`20261227100000_hq_sales_followups.sql`.
+
+- **What comes next** («ماذا بعد ذلك؟») is asked when a contact is recorded, and saved with it (`next` in
+  `hq_sales_activity_add`), or changed on its own (`hq_sales_next_save`):
+  - **زيارة أخرى**: a day and who visits. It goes straight into that person's plan for the day; a visit of theirs to the
+    company already planned for another coming day moves to it.
+  - **متابعة**: what is to be done, a day, and who does it (anyone who works on the companies). It shows in «المتابعات»,
+    under that person.
+  - **لا شيء**: the step there was is done. Not offered for a visit to an open company: such a company always has
+    something next. A visit that ends the company asks nothing.
+  - A visit's result chooses the likely answer (مهتمة → متابعة, تحتاج زيارة أخرى → زيارة أخرى). A contact with a company
+    that has a step must answer, so no step stays late because nobody looked.
+- **The step's kind and person** are `hq_sales_prospects.next_step_kind` (`follow | visit`) and `next_step_by`; a trigger
+  fills them for any older way of writing a step. The migration filled today's steps: a visit when the text is «زُرها مرة
+  أخرى», and the person who last contacted the company, else its owner.
+- **«المتابعات»** (`/sales?view=followups`, `hq_sales_followups`): the company, its day, what is to be done and the last
+  contact with what happened. Oldest day first, then those without a day, then companies visited with no step at all.
+  The boxes (متأخرة, اليوم, بقية الأسبوع, لاحقًا أو بلا موعد) count and filter; it opens on the caller's own, with a choice
+  of a colleague's or everyone's. One held by nobody shows to all. «سجّل ما حدث» opens the contact window; the pencil
+  changes the step.
+- **A planned visit is not in «المتابعات»**. It comes back there when it is taken out of the plan, or when its day passed
+  more than a week ago (until then «لم تتم زيارتها» shows it). Moving the visit moves the step's day with it.
+- **The week**: «الزيارات» shows Sunday to Saturday with each day's visits, and steps a week at a time. «أضف شركات»
+  adds to the day shown (not visited first, the largest first, or by search).
+- **Planning for others**: with `hq.sales.visits.plan_all`, pick the person and add, move or remove their visits, or
+  select companies in the list and choose «يوم آخر أو زميل». Only the person records their own visits.
+
+Release order: the migration first, then the HQ build (the build before it keeps working on the new database).
+
+## The visit plan (owner, 15 Dec 2026)
 
 A seller's own list of companies to visit on a day (`hq_sales_visits`: one row per person, day and company, with its
 order and `planned | visited | dropped`).
@@ -256,7 +293,7 @@ order and `planned | visited | dropped`).
   visited today it still offers «للغد»), or select several rows in the list and use the bar's two actions. Planned
   companies carry a calendar mark beside their name and a copper check on their pin (read aloud as «…، في الخطة»);
   adding is undone from the notice; adding ones already there says so, with nothing to undo.
-- **The view** (`/sales?view=visits`, shown with either key): اليوم / غدًا; each company with its place, stage and next
+- **The view** (`/sales?view=visits`, shown with any of the three visit keys): the week, a day at a time; each company with its place, stage and next
   step, «سجّل الزيارة» across the card and under it «الاتجاهات» (Google directions to the office, else to the
   district or city centre; the place line says when it is approximate) and «اتصال» (the company's phone, else a
   contact's). Recording opens the company's contact window as a visit; saving it (`hq_sales_activity_add` with
@@ -265,14 +302,14 @@ order and `planned | visited | dropped`).
   otherwise the plan's order. «افتح المسار كاملًا» opens the remaining stops in Google Maps, split into links of ten
   stops (each later link starts at the previous one's last stop). Companies with no place, or known only by their
   city's centre, are left out of the route and put last when sorting, and the view says how many.
-- **Moving** between today and tomorrow (the card's menu) keeps the visit's row, so «تراجع» moves the same row back;
+- **Moving** to today, tomorrow or another day (the card's menu) keeps the visit's row, so «تراجع» moves the same row back;
   when the other day already has the company, the moved row goes and «تراجع» plans it again.
 - **لم تتم زيارتها**: on today, what was planned in the past seven days and neither visited nor planned again today;
   «سجّل الزيارة» (it was visited after all), «انقلها لليوم» or «أزلها من القائمة», the last two undoable.
 - **Others' plans**: with `hq.sales.visits.all` a picker lists the people with a plan within a week either side; their
-  plan is read only and its wording does not speak for them («تمت 0 من 4 زيارات»).
+  plan is read only (unless they may plan for others) and its wording does not speak for them («تمت 0 من 4 زيارات»).
 
-Calls: `hq_sales_visits(p_day, p_user)`, `hq_sales_visit_add(p_day, p_prospects)`, `hq_sales_visit_remove(p_id)`,
+Calls: `hq_sales_visits(p_day, p_user)`, `hq_sales_visit_add(p_day, p_prospects, p_user)`, `hq_sales_visit_remove(p_id)`,
 `hq_sales_visit_move(p_id, p_day)`, `hq_sales_visit_drop(p_id, p_undo)`; `hq_sales_list` returns the caller's
 `myVisits` for today and tomorrow. Release order: first the migration `20261216100000_hq_sales_visits_size.sql`
 through the control chain, then the HQ build through the push to `main` (the new screens call the new functions and
@@ -291,8 +328,7 @@ the map out, and the voice notes stayed without text.
   interested → «تواصل أولي» from «عميل محتمل» or «لم تتم» (never back from a later stage); not interested or not a
   fit → «لم تتم», with the reason the person picks in the same window (not interested starts on «لا يحتاجون إلى
   النظام»; not a fit has no likely reason, so it must be chosen; the database's default without one is no need /
-  other), and the company's next step is cleared (the window hides it); another visit → no change, and the window
-  fills the next step with «زُرها مرة أخرى» when it is empty (another result takes it back out). A signed company
+  other), and the company's next step is cleared (the window hides it); another visit → no change (what comes next: above). A signed company
   never moves. Only the newest visit moves the stage: one dated before the company's last recorded visit keeps its
   result and moves nothing. The window says where the company goes, or that it stays, from its own stage, by the same
   rule (`visitStageMove`, `control/app/src/data/sales.ts`), and the saved message names the new stage.

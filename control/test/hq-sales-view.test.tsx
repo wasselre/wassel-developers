@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { addActivityWithVoice, loadBrokers, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, loadBrokers, loadFollowups, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, type SalesList } from '../app/src/data/sales';
 import { salesWords } from '../app/src/pages/hq/sales/salesText';
 const englishStage = salesWords('en').stage;
 import { DataList } from '@/components/ui/standard/DataList';
@@ -124,6 +124,13 @@ const typeInto = async (renderer: ReactTestRenderer, placeholder: string, value:
   const box = renderer.root.find((node) => (node.type === 'input' || node.type === 'textarea') && node.props.placeholder === placeholder);
   await act(async () => { box.props.onChange({ target: { value } }); });
 };
+/** Answers «What comes next?» after a visit: a follow-up with its words, or another visit; and its day. */
+const pickDay = async (renderer: ReactTestRenderer, day: string) => {
+  const picker = renderer.root.findAll((node) => typeof node.type === 'function' && node.props.label === 'When?' && typeof node.props.min === 'string')[0]!;
+  await act(async () => { picker.props.onChange(day); });
+};
+const STEP = 'For example: call the sales manager to set a meeting';
+const inDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The open buttons of the list's rows, in the order shown. */
 const rowNames = (renderer: ReactTestRenderer) => renderer.root
   .findAll((node) => node.type === 'button' && typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith('Open '))
@@ -132,7 +139,7 @@ const rowNames = (renderer: ReactTestRenderer) => renderer.root
 describe('sales routes', () => {
   it('round-trips every sales address', () => {
     const routes: HqRoute[] = [{ name: 'sales' }, { name: 'sales', view: 'brokers' }, { name: 'sales', view: 'map' },
-      { name: 'sales', view: 'map', focus: 'd15a0003-0000-4000-8000-000000000001' }, { name: 'sales', view: 'visits' },
+      { name: 'sales', view: 'map', focus: 'd15a0003-0000-4000-8000-000000000001' }, { name: 'sales', view: 'visits' }, { name: 'sales', view: 'followups' },
       { name: 'salesCompany', id: 'a1' }, { name: 'salesBroker', id: 'b1' }];
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });
@@ -193,14 +200,21 @@ describe('sales screens', () => {
     await click(renderer, 'Visit');
     await settle(renderer, 'How did the visit go?');
     await click(renderer, 'Needs another visit');
-    // Another visit becomes the next step when there is none.
     await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Office closed');
     await click(renderer, 'Interested');
+    // An interested company needs something next, with its day.
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'Write what is to be done.');
+    await typeInto(renderer, STEP, 'Send the offer');
+    await click(renderer, 'Save the visit');
+    await settle(renderer, 'Choose the day.');
+    await pickDay(renderer, inDays(data.today, 2));
     await click(renderer, 'Save the visit');
     await settle(renderer, 'Office closed');
     const detail = await loadProspect(source, company.id);
     expect(detail.prospect.stage).toBe('contacted');
     expect(detail.activities[0]).toMatchObject({ kind: 'visit', visitResult: 'interested' });
+    expect(detail.prospect).toMatchObject({ nextStep: 'Send the offer', nextStepOn: inDays(data.today, 2), nextStepKind: 'follow' });
     expect(shown(renderer)).toContain('Interested');
   }, 60000);
 
@@ -586,7 +600,7 @@ describe('visit plan', () => {
     const renderer = await render({ name: 'sales' }, source, PLANNING);
     await settle(renderer, 'Need follow-up');
     const list = renderer.root.findByType(DataList);
-    expect(list.props.selectionActions.map((action: { label: string }) => action.label)).toEqual(["Add to today's visits", "Add to tomorrow's visits"]);
+    expect(list.props.selectionActions.map((action: { label: string }) => action.label)).toEqual(["Add to today's visits", "Add to tomorrow's visits", 'Another day or colleague']);
     await act(async () => { list.props.selectionActions[1].onClick(chosen.map((row) => ({ id: row.id, name: row.name }))); });
     await settle(renderer, "Added 3 companies to tomorrow's visits");
     // The same ones again: a plain notice that they are there already.
@@ -624,6 +638,8 @@ describe('visit plan', () => {
     // The window says where the company goes, from its own stage (the rule the database applies).
     const goes = visitStageMove(first.stage, 'interested');
     await settle(renderer, goes ? `The company moves to “${englishStage[goes]}”` : `The company stays in “${englishStage[first.stage]}”`);
+    await typeInto(renderer, STEP, 'Send the offer');
+    await pickDay(renderer, data.today);
     await click(renderer, 'Save the visit');
     await settle(renderer, 'Visited 1 of 5');
     expect(shown(renderer)).toContain('Met the sales manager at the office');
@@ -635,7 +651,8 @@ describe('visit plan', () => {
 
   it('shows «Record the visit» greyed with the reason without the companies key, and records a company not reached', async () => {
     const source = createFakeHqSource();
-    await loadSales(source);
+    const { today } = await loadSales(source);
+    const missed = (await loadVisits(source, today)).leftover[0]!.prospectId;
     let renderer = await render({ name: 'sales', view: 'visits' }, source, ['hq.sales.view', 'hq.sales.visits']);
     await settle(renderer, 'Visited 0 of 4');
     expect(shown(renderer)).toContain('Recording needs the permission to work on sales companies');
@@ -647,8 +664,12 @@ describe('visit plan', () => {
     await settle(renderer, 'Record the visit to');
     await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'Went yesterday after all');
     await click(renderer, 'Needs another visit');
+    // Another visit is chosen already; its day puts it straight into that day's plan.
+    await settle(renderer, "It joins that day's visits.");
+    await pickDay(renderer, inDays(today, 3));
     await click(renderer, 'Save the visit');
     await settle(renderer, (text) => !text.includes('Not visited'));
+    expect((await loadVisits(source, inDays(today, 3))).items.map((item) => item.prospectId)).toEqual([missed]);
   }, 60000);
 
   it('names who grants the plan when the key is missing', async () => {
@@ -669,9 +690,10 @@ describe('visit plan', () => {
   }, 60000);
 
   it('lets those who see everyone\'s plans read a colleague\'s, without its buttons', async () => {
-    const source = createFakeHqSource();
+    const keys = [...ALL, 'hq.sales.visits.all'];
+    const source = createFakeHqSource({ keys });
     await loadSales(source);
-    const renderer = await render({ name: 'sales', view: 'visits' }, source, [...ALL, 'hq.sales.visits.all']);
+    const renderer = await render({ name: 'sales', view: 'visits' }, source, keys);
     await settle(renderer, 'Whose plan');
     const picker = renderer.root.findAll((node) => typeof node.props.onChange === 'function' && node.props.label === 'Whose plan')[0]!;
     const colleague = picker.props.options[1].value as string;
@@ -679,6 +701,35 @@ describe('visit plan', () => {
     await settle(renderer, "This is a colleague's plan, to read only.");
     expect(shown(renderer)).toContain('0 of 2 visits done');
     expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')).toHaveLength(0);
+  }, 60000);
+
+  it('plans a colleague\'s day: adds companies to it, and moves one to another day', async () => {
+    const source = createFakeHqSource();
+    const data = await loadSales(source) as SalesList;
+    const renderer = await render({ name: 'sales', view: 'visits' }, source, [...PLANNING, 'hq.sales.visits.plan_all']);
+    await settle(renderer, 'Whose plan');
+    const people = (await loadVisits(source, data.today)).people!;
+    const colleague = people[1]!.id;
+    const picker = renderer.root.findAll((node) => typeof node.props.onChange === 'function' && node.props.label === 'Whose plan')[0]!;
+    await act(async () => { picker.props.onChange(colleague); });
+    await settle(renderer, "You are changing a colleague's plan.");
+    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node) === 'Record the visit')).toHaveLength(0);
+    const before = (await loadVisits(source, data.today, colleague)).items;
+    const company = data.items.find((row) => row.stage !== 'lost' && !before.some((item) => item.prospectId === row.id))!;
+    await click(renderer, 'Add companies');
+    await settle(renderer, 'Not visited yet');
+    await click(renderer, /^Add$/);
+    await settle(renderer, 'Choose at least one company.');
+    const search = renderer.root.findAll((node) => node.type === 'input' && node.props.type !== 'checkbox').at(-1)!;
+    await act(async () => { search.props.onChange({ target: { value: company.name } }); });
+    const tick = renderer.root.findAll((node) => typeof node.type === 'function' && node.type.name === 'Tick' && textOf(node).includes(company.name))[0]!;
+    await act(async () => { tick.props.onChange(true); });
+    await click(renderer, 'Add 1 company');
+    await settle(renderer, '0 of 3 visits done');
+    const after = (await loadVisits(source, data.today, colleague)).items;
+    expect(after.map((item) => item.prospectId)).toEqual([...before.map((item) => item.prospectId), company.id]);
+    // The caller's own plan is untouched.
+    expect((await loadVisits(source, data.today)).items.map((item) => item.prospectId)).not.toContain(company.id);
   }, 60000);
 
   it('orders stops nearest first and splits a long route into links of ten stops', () => {
@@ -693,6 +744,59 @@ describe('visit plan', () => {
     expect(urls[0]).toContain(`destination=${points[9]!.lat},46`);
     expect(urls[1]).toContain(`origin=${points[9]!.lat},46`);
   });
+});
+
+describe('follow-ups', () => {
+  const KEYS = [...PLANNING, 'hq.sales.visits.plan_all', 'hq.sales.followups'];
+
+  it('offers the page only with its key', async () => {
+    const source = createFakeHqSource();
+    await loadSales(source);
+    const renderer = await render({ name: 'sales', view: 'followups' }, source, PLANNING);
+    await settle(renderer, 'Need follow-up');
+    expect(shown(renderer)).not.toContain('Whose follow-ups?');
+  }, 60000);
+
+  it('lists the caller\'s own, late first, then a colleague\'s and everyone\'s', async () => {
+    const source = createFakeHqSource();
+    const data = await loadFollowups(source);
+    const own = data.items.filter((item) => !item.byId || item.byId === data.userId);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.length).toBeLessThan(data.items.length);
+    const renderer = await render({ name: 'sales', view: 'followups' }, source, KEYS);
+    await settle(renderer, 'Whose follow-ups?');
+    expect(rowNames(renderer)).toEqual(own.map((item) => item.name));
+    const days = own.map((item) => item.nextStepOn).filter(Boolean);
+    expect(days).toEqual([...days].sort());
+    const picker = () => renderer.root.findAll((node) => typeof node.props.onChange === 'function' && node.props.label === 'Whose follow-ups?')[0]!;
+    await act(async () => { picker().props.onChange('all'); });
+    await settle(renderer, () => rowNames(renderer).length === data.items.length);
+  }, 60000);
+
+  it('finishes one by recording what happened and what comes next, and hands it to a colleague', async () => {
+    const source = createFakeHqSource();
+    const data = await loadFollowups(source);
+    const first = data.items.find((item) => item.byId === data.userId && item.nextStep && item.stage !== 'won')!;
+    const colleague = data.people.find((person) => person.id !== data.userId)!;
+    const renderer = await render({ name: 'sales', view: 'followups' }, source, KEYS);
+    await settle(renderer, first.name);
+    await click(renderer, 'Record what happened');
+    await settle(renderer, 'What comes next?');
+    await typeInto(renderer, 'For example: we showed them client follow-up and they asked for a quote', 'They asked about the price');
+    // The step there was is answered: it cannot be left as it is by not looking.
+    await click(renderer, /^Save/);
+    await settle(renderer, 'Choose what comes next.');
+    await click(renderer, /^Follow-up$/);
+    await typeInto(renderer, STEP, 'Discuss the price');
+    await pickDay(renderer, inDays(data.today, 1));
+    // The page's filter names the colleague too; the window's choice is the last.
+    const theirs = renderer.root.findAll((node) => node.type === 'button' && textOf(node) === colleague.name).at(-1)!;
+    await act(async () => { theirs.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: {}, target: {} }); });
+    await click(renderer, /^Save/);
+    await settle(renderer, () => !rowNames(renderer).includes(first.name));
+    const after = (await loadFollowups(source)).items.find((item) => item.prospectId === first.prospectId)!;
+    expect(after).toMatchObject({ nextStep: 'Discuss the price', byId: colleague.id, lastText: 'They asked about the price' });
+  }, 60000);
 });
 
 describe('Google Maps links', () => {

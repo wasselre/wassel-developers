@@ -41,6 +41,16 @@ export function ownerName(owners: readonly SalesOwner[], id: string | null, noNa
   return owner ? owner.name?.trim() || noName : noName;
 }
 
+/** A person to pick or name in a plan or a follow-up: their name, else their whole email, so two without names differ. */
+export const personLabel = (person: Pick<SalesOwner, 'name' | 'email'> | undefined, noName: string): string =>
+  person?.name?.trim() || person?.email?.trim() || noName;
+
+/** «زيارات اليوم», «زيارات الغد» or a day's, and whose when it is someone else's. */
+export function planWords(day: string, today: string, w: SalesWords, language: Language, person?: string): string {
+  const days = daysFrom(today, day);
+  return w.planOf(days === 0 ? 'today' : days === 1 ? 'tomorrow' : formatDate(day, new Date(), language), person);
+}
+
 /** A link inside the section: coloured and bold at rest, a soft background on hover, never underlined (U3). */
 export const linkClass = 'rounded px-0.5 font-bold text-brand-earth no-underline hover:bg-brand-sand/60 focus-visible:outline-2 focus-visible:outline-brand-copper';
 

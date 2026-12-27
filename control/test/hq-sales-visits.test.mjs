@@ -144,7 +144,7 @@ describe('visits', () => {
     const keys = (await db.query(`SELECT key FROM public.fleet_operator_permissions WHERE user_id = $1 ORDER BY key`, [ADMIN])).rows.map((r) => r.key);
     expect(keys).toEqual(expect.arrayContaining(['hq.sales.visits', 'hq.sales.visits.all']));
     const catalog = (await db.query(`SELECT key, label_ar FROM public.fleet_permission_catalog WHERE key LIKE 'hq.sales.visits%' ORDER BY key`)).rows;
-    expect(catalog.map((r) => r.key)).toEqual(['hq.sales.visits', 'hq.sales.visits.all']);
+    expect(catalog.map((r) => r.key)).toEqual(['hq.sales.visits', 'hq.sales.visits.all', 'hq.sales.visits.plan_all']);
   });
 
   it('plans today or later, without repeats, in the order given', async () => {
@@ -169,6 +169,8 @@ describe('visits', () => {
     const a = await idOf('A-0001');
     const day = await today();
     await call(SELLER, 'hq_sales_visit_add', day, [a]);
+    // Planning for others (20261227100000) is its own key, tested in hq-sales-followups.test.mjs.
+    await db.query(`DELETE FROM public.fleet_operator_permissions WHERE user_id = $1 AND key = 'hq.sales.visits.plan_all'`, [ADMIN]);
     await refusal(call(OTHER, 'hq_sales_visits', day, SELLER), '42501', 'permission_required', 'hq.sales.visits.all');
     const seen = await call(ADMIN, 'hq_sales_visits', day, SELLER);
     expect(seen).toMatchObject({ own: false, canPlan: false });

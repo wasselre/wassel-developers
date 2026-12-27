@@ -88,9 +88,9 @@ afterAll(async () => { await db.close(); });
 describe('permissions', () => {
   it('seeds the four keys to HQ user managers and checks each one at the database', async () => {
     const keys = (await db.query('SELECT key FROM public.fleet_operator_permissions WHERE user_id = $1 ORDER BY key', [ADMIN])).rows;
-    // The two visit keys come from 20261216100000 (hq-sales-visits.test.mjs).
-    expect(keys.map((row) => row.key)).toEqual(['hq.sales.brokers.manage', 'hq.sales.brokers.view', 'hq.sales.manage',
-      'hq.sales.view', 'hq.sales.visits', 'hq.sales.visits.all', 'hq.users.manage']);
+    // The follow-ups key and planning for others come from 20261227100000; the two visit keys from 20261216100000 (hq-sales-visits.test.mjs).
+    expect(keys.map((row) => row.key)).toEqual(['hq.sales.brokers.manage', 'hq.sales.brokers.view', 'hq.sales.followups', 'hq.sales.manage',
+      'hq.sales.view', 'hq.sales.visits', 'hq.sales.visits.all', 'hq.sales.visits.plan_all', 'hq.users.manage']);
     await refusal(call(OUTSIDER, 'hq_sales_list'), '42501', 'permission_required', 'hq.sales.view');
     await refusal(call(VIEWER, 'hq_sales_prospect_save', null, { name: 'Viewer Company' }), '42501', 'permission_required', 'hq.sales.manage');
     await refusal(call(SELLER, 'hq_sales_brokers'), '42501', 'permission_required', 'hq.sales.brokers.view');

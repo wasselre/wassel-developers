@@ -29,7 +29,7 @@ import { lastOpenedFromMap } from './salesMapPins';
 import { FilesCard, LocationCard, OutcomeInLog, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
-  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, linkClass, ownerName, resultTone, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, personLabel, linkClass, ownerName, resultTone, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
 } from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
@@ -111,7 +111,7 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
 
   const main = (
     <>
-      <NextStepCard prospect={prospect} today={today} canManage={canManage} onChange={() => setOpen({ kind: 'step' })} />
+      <NextStepCard prospect={prospect} team={detail.team} today={today} canManage={canManage} onChange={() => setOpen({ kind: 'step' })} />
       <LogCard source={source} detail={detail} canManage={canManage} onChanged={refresh} onFailure={failure.report} />
     </>
   );
@@ -147,8 +147,8 @@ export default function CompanyPage({ source, id, navigate }: { source: HqSource
         main={main}
         side={side}
       />
-      <LogContactWindow source={source} prospect={prospect} contacts={contacts} open={open?.kind === 'log'} onClose={() => setOpen(null)} onSaved={saved} />
-      <NextStepWindow source={source} prospect={prospect} open={open?.kind === 'step'} onClose={() => setOpen(null)} onSaved={saved} />
+      <LogContactWindow source={source} prospect={prospect} contacts={contacts} team={detail.team} open={open?.kind === 'log'} onClose={() => setOpen(null)} onSaved={saved} />
+      <NextStepWindow source={source} prospect={prospect} team={detail.team} open={open?.kind === 'step'} onClose={() => setOpen(null)} onSaved={saved} />
       <LostWindow source={source} prospect={prospect} open={open?.kind === 'lost'} onClose={() => setOpen(null)} onSaved={saved} />
       <PersonWindow source={source} prospectId={prospect.id} person={open?.kind === 'person' ? open.person : null} open={open?.kind === 'person'}
         onClose={() => setOpen(null)} onSaved={saved} />
@@ -182,9 +182,10 @@ function StageCard({ detail, canManage, items }: { detail: SalesDetail; canManag
   );
 }
 
-function NextStepCard({ prospect, today, canManage, onChange }: { prospect: SalesDetail['prospect']; today: string; canManage: boolean; onChange: () => void }) {
+function NextStepCard({ prospect, team = [], today, canManage, onChange }: { prospect: SalesDetail['prospect']; team?: SalesDetail['team']; today: string; canManage: boolean; onChange: () => void }) {
   const { language, w } = useSalesWords();
   const late = isLate(prospect, today);
+  const by = team.find((person) => person.id === prospect.nextStepBy);
   return (
     <Card title={w.nextStep} id="sales-next"
       actions={canManage && prospect.nextStep ? <Button tone="secondary" onClick={onChange}>{w.changeNext}</Button> : undefined}>
@@ -197,6 +198,7 @@ function NextStepCard({ prospect, today, canManage, onChange }: { prospect: Sale
               {late && <StatusChip tone="danger">{lateBy(prospect.nextStepOn, today, language)}</StatusChip>}
             </p>
           )}
+          {by && <p className="m-0 text-base text-brand-earth"><bdi>{w.followedBy(personLabel(by, w.noName))}</bdi></p>}
         </div>
       ) : (
         <EmptyLine message={w.noNext} action={canManage && OPEN_STAGES.includes(prospect.stage) ? { label: w.setNext, onClick: onChange } : undefined} />

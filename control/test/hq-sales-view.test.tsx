@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { createFakeHqSource } from '../app/src/data/fakeHq';
-import { addActivityWithVoice, loadBrokers, loadFollowups, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, websiteUrl, type SalesList } from '../app/src/data/sales';
+import { addActivityWithVoice, directionsUrl, loadBrokers, loadFollowups, loadProspect, loadSales, loadVisits, nearestFirst, routeUrls, uploadSalesFile, visitStageMove, websiteUrl, type SalesList } from '../app/src/data/sales';
 import { salesWords } from '../app/src/pages/hq/sales/salesText';
 const englishStage = salesWords('en').stage;
 import { DataList } from '@/components/ui/standard/DataList';
@@ -625,7 +625,7 @@ describe('visit plan', () => {
     // Each card says who the company is: where it stands, how big it is, its website and whom to call.
     expect(shown(renderer)).toContain('Status');
     expect(renderer.root.findAll((node) => node.type === 'ul' && node.props['aria-label'] === 'Contacts')).toHaveLength(4);
-    expect(shown(renderer)).toContain('Projects');
+    expect(shown(renderer)).toContain('Project size');
     const site = plan.items.find((item) => item.website)!;
     expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Website').map((node) => node.props.href)).toContain(websiteUrl(site.website!));
     const reachable = plan.items.flatMap((item) => [item.companyPhone, ...item.contacts!.slice(0, 3).map((one) => one.phone)]).filter(Boolean);
@@ -656,6 +656,36 @@ describe('visit plan', () => {
     expect(['contacted', 'meeting', 'demo', 'trial', 'won']).toContain(detail.prospect.stage);
     expect(first).toBeTruthy();
   }, 60000);
+
+  it('keeps the card useful on a database without the new facts, and once visited', async () => {
+    const real = createFakeHqSource();
+    const data = await loadSales(real) as SalesList;
+    const plan = await loadVisits(real, data.today);
+    const called = plan.items.filter((item) => item.phone).length;
+    expect(called).toBeGreaterThan(0);
+    // As the release before this one answers: none of the new keys.
+    const NEW = ['size', 'sizeFrom', 'projectsValueSar', 'website', 'companyPhone', 'contacts', 'lastAt', 'lastKind', 'lastResult'];
+    const old = { ...plan, leftover: [], items: plan.items.map((item, index) => Object.fromEntries(Object.entries({ ...item, ...(index === 0 ? { status: 'visited' } : {}) }).filter(([key]) => !NEW.includes(key)))) };
+    const source = new Proxy(real, { get: (target, key) => {
+      const value = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => (args[0] === 'hq_sales_visits' ? Promise.resolve({ data: structuredClone(old), error: null }) : value.apply(target, args));
+    } });
+    const renderer = await render({ name: 'sales', view: 'visits' }, source, PLANNING);
+    await settle(renderer, 'Visited 1 of 4');
+    expect(shown(renderer)).toContain('Status');
+    expect(shown(renderer)).not.toContain('Project size');
+    expect(shown(renderer)).not.toContain('Add person');
+    expect(renderer.root.findAll((node) => node.type === 'a' && String(node.props.href).startsWith('tel:'))).toHaveLength(called);
+    // Directions stay on a card already visited.
+    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node).startsWith('Directions'))).toHaveLength(plan.items.filter((item) => directionsUrl(item)).length);
+  }, 60000);
+
+  it('opens a website typed with or without https, and nothing else', () => {
+    expect(websiteUrl('example.com')).toBe('https://example.com');
+    expect(websiteUrl(' HTTP://example.com ')).toBe('HTTP://example.com');
+    expect(websiteUrl('javascript:alert(1)')).toBe('https://javascript:alert(1)');
+  });
 
   it('shows «Record the visit» greyed with the reason without the companies key, and records a company not reached', async () => {
     const source = createFakeHqSource();

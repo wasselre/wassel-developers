@@ -1062,7 +1062,7 @@ const en: Words = {
   recordOnTheDay: 'A visit is recorded on its day',
   visitDone: 'Visited',
   cardStatus: 'Status',
-  cardSize: 'Projects',
+  cardSize: 'Project size',
   cardContacts: 'Contacts',
   neverContacted: 'None yet',
   riyals: (amount) => `SAR ${amount}`,

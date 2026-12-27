@@ -235,10 +235,10 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
                           {visit.status === 'visited'
                             ? (visit.outcome && <p className="m-0 whitespace-pre-line text-base text-brand-shade"><bdi>{visit.outcome}</bdi></p>)
                             : visit.nextStep && <p className="m-0 text-base text-brand-shade"><span className="font-bold">{w.colNext}: </span><bdi>{stepWords(visit.nextStep, w)}</bdi></p>}
-                          {visit.status === 'planned' && (
+                          {(visit.status === 'planned' || links > 0) && (
                             // «سجّل الزيارة» across the card; directions and their website side by side under it.
                             <div className="mt-auto grid grid-cols-[2fr_3fr] gap-2 lg:grid-cols-2">
-                              {own && canPlan && (
+                              {visit.status === 'planned' && own && canPlan && (
                                 <div className="col-span-2">
                                   <Button tone="main" fullWidth busy={opening === visit.id} disabledReason={!canLog ? w.recordNeedsManage : day > today ? w.recordOnTheDay : undefined}
                                     onClick={() => void record(visit)}>{w.recordVisit}</Button>
@@ -300,7 +300,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
           onClose={() => setAdding(false)} onAdd={addCompanies} />
       )}
       {knowing && (
-        <PersonWindow source={source} prospectId={knowing.prospectId} person={null} open onClose={() => setKnowing(null)}
+        <PersonWindow source={source} prospectId={knowing.prospectId} person={null} company={knowing.name} open onClose={() => setKnowing(null)}
           onSaved={(message) => { setKnowing(null); announce(message); changed(); }} />
       )}
       {moving && <MoveVisitWindow visit={moving} today={today} onClose={() => setMoving(null)} onMove={(to) => move(moving, to)} />}
@@ -319,10 +319,12 @@ function VisitFacts({ visit, onOpen, onAddPerson }: { visit: SalesVisit; onOpen:
     whenWords(visit.lastAt, language, new Date(), true)].filter(Boolean).join(' · ') : w.neverContacted;
   const value = visit.projectsValueSar == null ? '' : w.riyals(moneyShort(Number(visit.projectsValueSar), language));
   const size = visit.size || !value ? sizeWords(visit.size ?? null, visit.sizeFrom ?? null, w) : '';
-  const people = visit.contacts ?? [];
+  // The main person first, then those with a number, so a number never hides behind «وشخص آخر».
+  const people = [...(visit.contacts ?? [])].sort((a, b) => Number(b.main) - Number(a.main) || Number(Boolean(b.phone)) - Number(Boolean(a.phone)));
   // A database without the company's own number gives the one there is.
   const number = visit.companyPhone === undefined ? visit.phone : visit.companyPhone;
-  // On a phone the number gives way to a round call button, so a person stays on one line.
+  // On a phone the call is a round button and the number stands under the name, to read out or copy.
+  const under = (phone: string | null) => narrow && phone && <bdi dir="ltr" className="block w-fit text-sm text-brand-earth">{phoneText(phone)}</bdi>;
   const call = (phone: string, name: string) => (
     <a href={`tel:${phone.replace(/\s/g, '')}`} dir="ltr" aria-label={w.callPerson(name, phoneText(phone))}
       className={narrow ? 'grid size-11 shrink-0 place-items-center rounded-full bg-brand-sand/60 text-brand-earth focus-visible:outline-2 focus-visible:outline-brand-copper'
@@ -342,7 +344,7 @@ function VisitFacts({ visit, onOpen, onAddPerson }: { visit: SalesVisit; onOpen:
       <ul aria-label={w.cardContacts} className="m-0 flex list-none flex-col gap-1 border-t border-brand-earth/10 p-0 pt-2">
         {people.slice(0, CARD_PEOPLE).map((person) => (
           <li key={person.id} className={row}>
-            <span className="min-w-0"><bdi className="font-bold">{person.name}</bdi>{person.role && <> · <bdi>{person.role}</bdi></>}</span>
+            <span className="min-w-0"><bdi className="font-bold">{person.name}</bdi>{person.role && <> · <bdi>{person.role}</bdi></>}{under(person.phone)}</span>
             {person.phone && call(person.phone, person.name)}
           </li>
         ))}
@@ -353,7 +355,7 @@ function VisitFacts({ visit, onOpen, onAddPerson }: { visit: SalesVisit; onOpen:
           <li className={row}><span>{w.noOneYet}</span>
             {onAddPerson && <Button tone="quiet" aria-label={w.addPersonTo(visit.name)} onClick={onAddPerson}>{w.addPerson}</Button>}</li>
         )}
-        {number && <li className={row}><span>{w.companyNumber}</span>{call(number, visit.name)}</li>}
+        {number && <li className={row}><span>{w.companyNumber}{under(number)}</span>{call(number, visit.name)}</li>}
       </ul>
     </div>
   );

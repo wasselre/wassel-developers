@@ -260,8 +260,10 @@ export function LostWindow({ source, prospect, open, onClose, onSaved }: {
   );
 }
 
-export function PersonWindow({ source, prospectId, person, open, onClose, onSaved }: {
+export function PersonWindow({ source, prospectId, person, company, open, onClose, onSaved }: {
   source: HqSource; prospectId: string; person: SalesContact | null; open: boolean; onClose: () => void; onSaved: (message: string) => void;
+  /** Named in the title where the window opens outside the company's own page. */
+  company?: string;
 }) {
   const { w } = useSalesWords();
   const [name, setName] = useState('');
@@ -294,7 +296,7 @@ export function PersonWindow({ source, prospectId, person, open, onClose, onSave
     }
   };
   return (
-    <Overlay open={open} onClose={onClose} title={person ? w.editPerson(person.name) : w.addPerson} closeBlocked={busy}
+    <Overlay open={open} onClose={onClose} title={person ? w.editPerson(person.name) : company ? w.addPersonTo(company) : w.addPerson} closeBlocked={busy}
       primary={{ label: w.savePerson, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
       <div className="flex flex-col gap-4">

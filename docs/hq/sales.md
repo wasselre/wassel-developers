@@ -259,13 +259,13 @@ sizes and «لم يُقدَّر», each with its count («لم يُقدَّر (6
 
 - **What comes next** («ماذا بعد ذلك؟») is asked when a contact is recorded, and saved with it (`next` in
   `hq_sales_activity_add`), or changed on its own (`hq_sales_next_save`):
-  - **زيارة أخرى**: a day and who visits. It goes straight into that person's plan for the day; a visit of theirs to the
+  - **زيارة**: a day and who visits. It goes straight into that person's plan for the day; a visit of theirs to the
     company already planned for another coming day moves to it.
   - **متابعة**: what is to be done, a day, and who does it (anyone who works on the companies). It shows in «المتابعات»,
     under that person.
   - **لا شيء**: the step there was is done. Not offered for a visit to an open company: such a company always has
     something next. A visit that ends the company asks nothing.
-  - A visit's result chooses the likely answer (مهتمة → متابعة, تحتاج زيارة أخرى → زيارة أخرى). A contact with a company
+  - A visit's result chooses the likely answer (مهتمة → متابعة, تحتاج زيارة أخرى → زيارة). A contact with a company
     that has a step must answer, so no step stays late because nobody looked.
 - **The step's kind and person** are `hq_sales_prospects.next_step_kind` (`follow | visit`) and `next_step_by`; a trigger
   fills them for any older way of writing a step. The migration filled today's steps: a visit when the text is «زُرها مرة

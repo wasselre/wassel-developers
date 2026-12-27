@@ -126,7 +126,7 @@ const typeInto = async (renderer: ReactTestRenderer, placeholder: string, value:
 };
 /** Answers «What comes next?» after a visit: a follow-up with its words, or another visit; and its day. */
 const pickDay = async (renderer: ReactTestRenderer, day: string) => {
-  const picker = renderer.root.findAll((node) => typeof node.type === 'function' && node.props.label === 'When?' && typeof node.props.min === 'string')[0]!;
+  const picker = renderer.root.findAll((node) => typeof node.type === 'function' && node.props.label === 'Which day?' && typeof node.props.min === 'string')[0]!;
   await act(async () => { picker.props.onChange(day); });
 };
 const STEP = 'For example: call the sales manager to set a meeting';

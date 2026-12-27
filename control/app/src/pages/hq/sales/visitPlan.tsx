@@ -74,15 +74,15 @@ export function useVisitPlanner(source: HqSource, data: SalesList | null, refres
   };
 
   const window = choosing && today ? (
-    <ChoosePlanWindow source={source} today={today} onClose={() => setChoosing(null)}
+    <ChoosePlanWindow source={source} today={today} count={choosing.length} onClose={() => setChoosing(null)}
       onAdd={async (day, person) => { await addTo(choosing, day, person); setChoosing(null); }} />
   ) : null;
   return { can, canAny, choose: setChoosing, window, today, tomorrow, of: (id) => byProspect.get(id) ?? null, onTomorrow: (id) => tomorrowSet.has(id), add, remove };
 }
 
 /** Which day, and whose plan: the caller's own, or a colleague's for those who plan for others. */
-function ChoosePlanWindow({ source, today, onClose, onAdd }: {
-  source: HqSource; today: string; onClose: () => void; onAdd: (day: string, person: SalesOwner | null) => Promise<void>;
+function ChoosePlanWindow({ source, today, count, onClose, onAdd }: {
+  source: HqSource; today: string; count: number; onClose: () => void; onAdd: (day: string, person: SalesOwner | null) => Promise<void>;
 }) {
   const { w } = useSalesWords();
   const own = useCan(VISITS);
@@ -118,13 +118,16 @@ function ChoosePlanWindow({ source, today, onClose, onAdd }: {
     }
   };
   return (
-    <Overlay open onClose={onClose} title={w.addToPlan} closeBlocked={busy}
+    <Overlay open onClose={onClose} title={w.addCountToPlan(count)} closeBlocked={busy}
       primary={{ label: w.addToPlan, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
       <div className="flex flex-col gap-4">
         {people.length > 1 && (
           <Choices label={w.whoVisits} value={who} onChange={setWho} options={people.map((person) => ({ value: person.id, label: person.id === me ? w.me : personLabel(person, w.noName) }))} />
         )}
+        {/* One colleague only, and not the caller: say whose plan it is. */}
+        {people.length === 1 && people[0]!.id !== me && <p className="m-0 text-base text-brand-earth"><bdi>{w.visitsBy(personLabel(people[0]!, w.noName))}</bdi></p>}
+        {tried && !own && !who && <p className="m-0 text-sm font-bold text-[#8E2F22]" role="alert">{w.chooseWho}</p>}
         <DayField label={w.whichDay} value={day} onChange={setDay} today={today} missing={tried && !day} />
       </div>
     </Overlay>

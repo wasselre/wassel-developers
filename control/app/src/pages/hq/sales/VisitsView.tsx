@@ -26,7 +26,7 @@ import { useCan } from '../access';
 import { card, useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { LogContactWindow } from './CompanyWindows';
-import { SalesState, personLabel, planWords, resultTone, stageTone, useSaveFailure, useSalesWords } from './salesUi';
+import { SalesState, personLabel, planWords, resultTone, stageTone, stepWords, useSaveFailure, useSalesWords } from './salesUi';
 import { AddCompaniesWindow, MoveVisitWindow, useVisitMover } from './visitPlan';
 
 const named = (ar: string | null, en: string | null, language: string) => (language === 'en' ? en || ar : ar || en) ?? '';
@@ -141,7 +141,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
 
   // Past days are read; a visit missed on one is recorded or moved, never added.
   const canAdd = canPlan && Boolean(companies) && day >= today && day <= addDays(today, PLAN_DAYS);
-  // On a phone it follows the day's list, so the first visit is not pushed down.
+  // On a phone it follows the caller's own list, so their first visit is not pushed down; planning for a colleague starts with it.
   const addButton = canAdd && items.length > 0 ? <Button tone="secondary" fullWidth={narrow} icon={<icons.plus />} onClick={() => setAdding(true)}>{w.addCompanies}</Button> : null;
   const people = lastPlan.current?.people ?? null;
   const showTop = lastPlan.current !== null && state.kind !== 'denied';
@@ -169,7 +169,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
           ))}
         </div>
       )}
-      {!narrow && addButton && <div className={open.length > 1 || routes.length > 0 ? '' : 'lg:ms-auto'}>{addButton}</div>}
+      {(!narrow || !own) && addButton && <div className={open.length > 1 || routes.length > 0 ? '' : 'lg:ms-auto'}>{addButton}</div>}
     </div>
     </div>
   );
@@ -231,7 +231,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
                           </div>
                           {visit.status === 'visited'
                             ? (visit.outcome && <p className="m-0 whitespace-pre-line text-base text-brand-shade"><bdi>{visit.outcome}</bdi></p>)
-                            : visit.nextStep && <p className="m-0 text-base text-brand-shade"><span className="font-bold">{w.colNext}: </span><bdi>{visit.nextStep}</bdi></p>}
+                            : visit.nextStep && <p className="m-0 text-base text-brand-shade"><span className="font-bold">{w.colNext}: </span><bdi>{stepWords(visit.nextStep, w)}</bdi></p>}
                           {visit.status === 'planned' && (
                             // «سجّل الزيارة» across the card; directions and the call side by side under it.
                             <div className="mt-auto grid grid-cols-2 gap-2">
@@ -256,7 +256,7 @@ export default function VisitsView({ source, navigate, onPlanChanged, companies,
                   );
                 })}
               </ol>
-              {narrow && addButton}
+              {narrow && own && addButton}
             </section>
           )}
           {plan.leftover.length > 0 && (
@@ -322,7 +322,7 @@ function WeekStrip({ day, today, week, onDay }: { day: string; today: string; we
           {day !== today && <Button tone="quiet" onClick={() => onDay(today)}>{w.backToToday}</Button>}
           <Button tone="secondary" aria-label={w.previousWeek} icon={<ChevronLeft aria-hidden="true" className="rtl:rotate-180" />} onClick={() => to(-1)} />
           <Button tone="secondary" aria-label={w.nextWeek} icon={<ChevronRight aria-hidden="true" className="rtl:rotate-180" />}
-            disabled={addDays(start, 7) > last} onClick={() => to(1)} />
+            disabledReason={addDays(start, 7) > last ? w.weekLimit(PLAN_DAYS) : undefined} onClick={() => to(1)} />
         </div>
       </div>
       <div className="grid grid-cols-7 gap-1 lg:gap-2">

@@ -263,24 +263,31 @@ sizes and «لم يُقدَّر», each with its count («لم يُقدَّر (6
     company already planned for another coming day moves to it.
   - **متابعة**: what is to be done, a day, and who does it (anyone who works on the companies). It shows in «المتابعات»,
     under that person.
-  - **لا شيء**: the step there was is done. Not offered for a visit to an open company: such a company always has
-    something next. A visit that ends the company asks nothing.
-  - A visit's result chooses the likely answer (مهتمة → متابعة, تحتاج زيارة أخرى → زيارة). A contact with a company
-    that has a step must answer, so no step stays late because nobody looked.
+  - **لا شيء**: finished. The company leaves both places and stays, open, in the companies list, until a new visit asks
+    again. It leaves the caller's plan, and everyone's when the caller may plan for others. A visit that ends the company
+    asks nothing.
+  - A visit's result chooses the likely answer (مهتمة → متابعة, تحتاج زيارة أخرى → زيارة). Recording from «المتابعات» always asks;
+    elsewhere a follow-up already set stays as it is unless it is late or the person changes it.
 - **The step's kind and person** are `hq_sales_prospects.next_step_kind` (`follow | visit`) and `next_step_by`; a trigger
   fills them for any older way of writing a step. The migration filled today's steps: a visit when the text is «زُرها مرة
   أخرى», and the person who last contacted the company, else its owner.
 - **«المتابعات»** (`/sales?view=followups`, `hq_sales_followups`): the company, its day, what is to be done and the last
-  contact with what happened. Oldest day first, then those without a day, then companies visited with no step at all.
+  contact with what happened. Oldest day first, then those without a day, then companies visited where nobody said what
+  comes next.
   The boxes (متأخرة, اليوم, بقية الأسبوع, لاحقًا أو بلا موعد) count and filter; it opens on the caller's own, with a choice
   of a colleague's or everyone's. One held by nobody shows to all. «سجّل ما حدث» opens the contact window; the pencil
   changes the step.
 - **A planned visit is not in «المتابعات»**. It comes back there when it is taken out of the plan, or when its day passed
-  more than a week ago (until then «لم تتم زيارتها» shows it). Moving the visit moves the step's day with it.
+  more than a week ago (until then «لم تتم زيارتها» shows it). Moving the visit moves the step's day with it; changing
+  the step to something else takes that visit off the plan (one planned separately stays).
+- **A company that ends** («لم تتم») leaves everyone's plan at once, and none is planned until it is open again; a visit
+  that found it interested or worth another visit opens it («تواصل أولي»).
 - **The week**: «الزيارات» shows Sunday to Saturday with each day's visits, and steps a week at a time. «أضف شركات»
   adds to the day shown (not visited first, the largest first, or by search).
 - **Planning for others**: with `hq.sales.visits.plan_all`, pick the person and add, move or remove their visits, or
-  select companies in the list and choose «يوم آخر أو زميل». Only the person records their own visits.
+  select companies in the list and choose «يوم آخر أو زميل». Only the person records their own visits. Each
+  change to someone else's plan is in HQ's record (`sales_visit_changed`, `sales_visits_planned`) with whose plan it is.
+- **On a phone** the tabs are الشركات، الزيارات، المتابعات, with the map and brokers under the ⋯ button.
 
 Release order: the migration first, then the HQ build (the build before it keeps working on the new database).
 

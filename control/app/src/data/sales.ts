@@ -38,9 +38,12 @@ export const VISIT_RESULTS: VisitResult[] = ['interested', 'revisit', 'not_inter
  */
 export function visitStageMove(stage: SalesStage, result: VisitResult): SalesStage | null {
   if (result === 'interested') return stage === 'lead' || stage === 'lost' ? 'contacted' : null;
+  if (result === 'revisit') return stage === 'lost' ? 'contacted' : null;
   if (result === 'not_interested' || result === 'not_fit') return stage === 'won' || stage === 'lost' ? null : 'lost';
   return null;
 }
+/** A visit step's words as the database keeps them; the screens say it in the person's language. */
+export const VISIT_STEP = 'زُرها مرة أخرى';
 /** A company's size, largest first; null is «لم يُقدَّر». */
 export type CompanySize = 'very_large' | 'large' | 'medium' | 'small' | 'very_small';
 export const SIZES: CompanySize[] = ['very_large', 'large', 'medium', 'small', 'very_small'];
@@ -88,7 +91,7 @@ export type SalesProspect = {
   website: string | null; phone: string | null; email: string | null; social: string | null; about: string | null;
   ownerId: string | null; stage: SalesStage; source: LeadSource | null; nextStep: string | null; nextStepOn: string | null;
   /** What the next step is, and who does it. */
-  nextStepKind?: 'follow' | 'visit' | null; nextStepBy?: string | null;
+  nextStepKind?: 'follow' | 'visit' | 'none' | null; nextStepBy?: string | null;
   lostReason: LostReason | null; notes: string | null; clientSlug: string | null; websiteRequestId: string | null;
   stageChangedAt: string; createdAt: string; updatedAt: string;
   officeLat: number | null; officeLng: number | null; officeMapsUrl: string | null;
@@ -378,7 +381,7 @@ export type SalesVisitPlan = {
 export const loadVisits = (source: HqSource, day: string, user: string | null = null) =>
   call<SalesVisitPlan>(source, 'hq_sales_visits', { p_day: day, p_user: user });
 export const addVisits = (source: HqSource, day: string, prospects: string[], user: string | null = null) =>
-  call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects, p_user: user });
+  call<{ ok: true; added: number; ids: string[] }>(source, 'hq_sales_visit_add', { p_day: day, p_prospects: prospects, ...(user ? { p_user: user } : {}) });
 export const removeVisit = (source: HqSource, id: string) => call<Saved>(source, 'hq_sales_visit_remove', { p_id: id });
 /** Keeps the row's id; `merged` when that day already had the company, whose row (`id`) stays. */
 export const moveVisit = (source: HqSource, id: string, day: string) =>

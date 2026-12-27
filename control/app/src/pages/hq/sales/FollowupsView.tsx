@@ -18,7 +18,7 @@ import { useCan } from '../access';
 import { useLoad } from '../ui';
 import type { Navigate } from '../routes';
 import { LogContactWindow, NextStepWindow } from './CompanyWindows';
-import { SalesState, dayWords, lateBy, personLabel, useSaveFailure, useSalesWords, whenWords } from './salesUi';
+import { SalesState, dayWords, lateBy, personLabel, stepWords, useSaveFailure, useSalesWords, whenWords } from './salesUi';
 
 const BOXES = ['late', 'today', 'week', 'later'] as const;
 type Box = typeof BOXES[number];
@@ -69,7 +69,7 @@ function Followups({ source, data, navigate, onChanged }: { source: HqSource; da
   }, [theirs, today]);
   const box = (BOXES as readonly string[]).includes(list.view) ? list.view as Box : '';
   const matching = theirs.filter((item) => (!box || followupBox(item, today) === box)
-    && (!list.search.trim() || searchMatches(list.search, item.name, item.nextStep ?? undefined, item.lastWith ?? undefined)));
+    && (!list.search.trim() || searchMatches(list.search, item.name, stepWords(item.nextStep, w) || undefined, item.lastWith ?? undefined)));
 
   const [open, setOpen] = useState<{ kind: 'log' | 'step'; detail: SalesDetail } | null>(null);
   // One company is read at a time: a second press while it opens does nothing.
@@ -97,7 +97,7 @@ function Followups({ source, data, navigate, onChanged }: { source: HqSource; da
     name: item.name,
     last: item.lastAt ? [item.lastResult ? w.visitResult[item.lastResult] : item.lastKind ? w.kind[item.lastKind] : '', whenWords(item.lastAt, language, new Date(), true)].filter(Boolean).join(' · ') : '',
     lastText: item.lastText ?? '',
-    todo: item.nextStep ?? w.nothingSet,
+    todo: stepWords(item.nextStep, w) || w.nothingSet,
     set: Boolean(item.nextStep),
     when: !item.nextStepOn ? { label: w.noDay, tone: 'quiet' }
       : item.nextStepOn < today ? { label: lateBy(item.nextStepOn, today, language), tone: 'danger' }
@@ -147,7 +147,7 @@ function Followups({ source, data, navigate, onChanged }: { source: HqSource; da
         phoneFactColumns={1} totalShownElsewhere total={rows.length} filtered={Boolean(box || list.search.trim())} resetKey={list.resetKey}
         limit={list.limit} onLimitChange={list.setLimit} empty={{ text: who ? w.followupsViewEmpty : w.followupsEmptyMine }} />
       {open?.kind === 'log' && (
-        <LogContactWindow source={source} prospect={open.detail.prospect} contacts={open.detail.contacts} team={open.detail.team} open
+        <LogContactWindow source={source} prospect={open.detail.prospect} contacts={open.detail.contacts} team={open.detail.team} open ask
           onClose={() => setOpen(null)} onSaved={saved} />
       )}
       {open?.kind === 'step' && (

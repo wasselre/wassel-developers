@@ -621,7 +621,7 @@ describe('visit plan', () => {
     for (const item of plan.items) expect(shown(renderer)).toContain(item.name);
     // Directions for those with a place; the whole route in one Google Maps link.
     expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node).startsWith('Directions')).length).toBeGreaterThan(0);
-    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Open the whole route')).toHaveLength(1);
+    expect(renderer.root.findAll((node) => node.type === 'a' && textOf(node) === 'Open the route')).toHaveLength(1);
     // Not reached yesterday: moved to today.
     expect(shown(renderer)).toContain('Not visited');
     await click(renderer, 'Move to today');

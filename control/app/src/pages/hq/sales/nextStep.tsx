@@ -1,5 +1,6 @@
 // What comes after a contact (owner, 27 Dec 2026): another visit, which joins that day's «الزيارات»; a follow-up with its
-// day and who does it, which shows in «المتابعات»; or nothing. One set of fields for the contact window and for changing
+// day and who does it, which shows in «المتابعات»; or nothing, which
+// takes the company out of both. One set of fields for the contact window and for changing
 // the step on its own; the database applies the same rules (control migration 20261227100000).
 import { useEffect } from 'react';
 import { TextField } from '@/components/ui/standard/Field';
@@ -14,7 +15,7 @@ export type NextDraft = { kind: NextKind | ''; step: string; on: string; by: str
 
 /** The company's step as it stands, to change it. */
 export const currentNext = (prospect: SalesProspect): NextDraft => ({
-  kind: prospect.nextStep || prospect.nextStepOn ? prospect.nextStepKind ?? 'follow' : '',
+  kind: prospect.nextStep || prospect.nextStepOn ? (prospect.nextStepKind === 'visit' ? 'visit' : 'follow') : '',
   step: prospect.nextStepKind === 'visit' ? '' : prospect.nextStep ?? '', on: prospect.nextStepOn ?? '', by: prospect.nextStepBy ?? '',
 });
 
@@ -41,14 +42,14 @@ export function goToField(id: string) {
   (box?.querySelector('button, textarea, input') as HTMLElement | null)?.focus();
 }
 
-export function NextFields({ draft, onChange, team, tried, allowNone, earliest, today }: {
-  draft: NextDraft; onChange: (draft: NextDraft) => void; team: SalesTeammate[]; tried: boolean; allowNone: boolean;
+export function NextFields({ draft, onChange, team, tried, earliest, today }: {
+  draft: NextDraft; onChange: (draft: NextDraft) => void; team: SalesTeammate[]; tried: boolean;
   earliest: { visit: string; follow: string }; today: string;
 }) {
   const { w } = useSalesWords();
   const own = useCan(VISITS);
   const others = useCan(VISITS_PLAN_ALL);
-  const kinds: NextKind[] = [...(own || others ? ['visit' as const] : []), 'follow', ...(allowNone ? ['none' as const] : [])];
+  const kinds: NextKind[] = [...(own || others ? ['visit' as const] : []), 'follow', 'none'];
   const me = team[0]?.id;
   const people = (kind: NextKind | '') => team.filter((person) => (kind === 'visit' ? person.visits && (person.id === me ? own : others) : person.follows));
   const eligible = people(draft.kind);
@@ -89,6 +90,10 @@ export function NextFields({ draft, onChange, team, tried, allowNone, earliest, 
       {(draft.kind === 'follow' || draft.kind === 'visit') && options.length > 1 && (options.length <= 4
         ? <Choices label={who} value={by} onChange={pick} options={options} />
         : <SelectField label={who} value={by} onChange={pick} options={options} />)}
+      {/* Nobody to choose from, but it is not the caller: say whose it will be. */}
+      {(draft.kind === 'follow' || draft.kind === 'visit') && options.length === 1 && options[0]!.value !== me && (
+        <p className="m-0 text-base text-brand-earth"><bdi>{draft.kind === 'visit' ? w.visitsBy(options[0]!.label) : w.followedBy(options[0]!.label)}</bdi></p>
+      )}
     </div>
   );
 }

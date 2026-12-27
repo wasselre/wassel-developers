@@ -10,6 +10,7 @@ import { ListControls, type ActiveFilter, type QuickFilter } from '@/components/
 import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
 import { EmptyState } from '@/components/ui/standard/States';
 import { SelectField } from '@/components/ui/standard/SelectField';
+import { ActionsMenu } from '@/components/ui/standard/ActionsMenu';
 import { ViewSwitch, viewSwitchTabId } from '@/components/ui/standard/ViewSwitch';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
@@ -28,7 +29,7 @@ import type { Navigate } from '../routes';
 import { AddBroker, AddCompany } from './AddRecords';
 import SalesMap from './SalesMap';
 import { rememberOpenedFromMap } from './salesMapPins';
-import { SalesState, dayWords, lateBy, ownerName, stageTone, termsText, useSaveFailure, useSalesWords, whenWords } from './salesUi';
+import { SalesState, dayWords, lateBy, ownerName, stageTone, stepWords, termsText, useSaveFailure, useSalesWords, whenWords } from './salesUi';
 import FollowupsView from './FollowupsView';
 import VisitsView from './VisitsView';
 import { useVisitPlanner, type VisitPlanner } from './visitPlan';
@@ -84,13 +85,22 @@ export default function SalesListPage({ source, view, focus, navigate }: {
   const ready = state.kind === 'ready' ? state.data : null;
   const failure = useSaveFailure();
   const planner = useVisitPlanner(source, ready, refresh, failure.report);
-  // P13.S1.6: the page's views sit in the header row; brokers only for those who may see them.
+  const goTo = (key: string) => navigate(key === 'companies' ? { name: 'sales' } : { name: 'sales', view: key as Exclude<SalesView, 'companies'> });
+  // P13.S1.6: the page's views sit in the header row; each only for those who may see it. P6.1: a phone shows three (the
+  // day's work first) and the rest under «المزيد»; one opened from there takes the third place.
+  const allViews = [{ key: 'companies', label: w.companies }, { key: 'map', label: w.map }, ...(seeVisits ? [{ key: 'visits', label: w.visits }] : []),
+    ...(seeFollowups ? [{ key: 'followups', label: w.followups }] : []), ...(seeBrokers ? [{ key: 'brokers', label: w.brokers }] : [])];
+  const crowded = phone && allViews.length > 3;
+  const first = [...allViews.filter((one) => one.key !== 'map' && one.key !== 'brokers'), ...allViews.filter((one) => one.key === 'map' || one.key === 'brokers')].slice(0, 3);
+  const shownViews = !crowded ? allViews : first.some((one) => one.key === shown) ? first : [...first.slice(0, 2), ...allViews.filter((one) => one.key === shown)];
   const views = (
-    <ViewSwitch id="sales-views" panelId="sales-panel" label={w.viewsLabel}
-      items={[{ key: 'companies', label: w.companies }, { key: 'map', label: w.map }, ...(seeVisits ? [{ key: 'visits', label: w.visits }] : []),
-        ...(seeFollowups ? [{ key: 'followups', label: w.followups }] : []),
-        ...(seeBrokers ? [{ key: 'brokers', label: w.brokers }] : [])]}
-      value={shown} onChange={(key) => navigate(key === 'brokers' || key === 'map' || key === 'visits' || key === 'followups' ? { name: 'sales', view: key } : { name: 'sales' })} />
+    <div className="flex min-w-0 items-center gap-2">
+      <ViewSwitch id="sales-views" panelId="sales-panel" label={w.viewsLabel} items={shownViews} value={shown} onChange={goTo} />
+      {crowded && (
+        <ActionsMenu compact label={w.moreViews}
+          items={allViews.filter((one) => !shownViews.includes(one)).map((one) => ({ key: one.key, label: one.label, onClick: () => goTo(one.key) }))} />
+      )}
+    </div>
   );
   // A phone's map is the whole screen with its card at the bottom: no bar over it.
   const primary = ownPage ? undefined : shown !== 'brokers'
@@ -206,7 +216,7 @@ function Companies({ data, navigate, phone, map, focus, planner }: {
   function toRow(row: SalesRow): CompanyRow {
     const lateness = flags.get(row.id)!.late ? lateBy(row.nextStepOn!, today, language) : '';
     const late = lateness ? `${w.colNext} ${lateness}` : '';
-    const next = row.nextStep ?? (OPEN_STAGES.includes(row.stage) ? w.notSet : '');
+    const next = stepWords(row.nextStep, w) || (OPEN_STAGES.includes(row.stage) ? w.notSet : '');
     return {
       id: row.id,
       name: row.name,

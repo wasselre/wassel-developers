@@ -10,7 +10,7 @@ import type { StatusTone } from '@/components/ui/standard/Chips';
 import { formatDate, formatFull, formatTime, lateWords, toDateValue, toTimeValue } from '@/components/ui/standard/dates';
 import { money } from '@/components/ui/standard/format';
 import { ChoiceButtons, type ChoiceButtonsProps } from '@/components/ui/standard/ChoiceButtons';
-import { daysFrom, type CommissionKind, type CommissionStatus, type CompanySize, type SalesOwner, type SalesStage, type SizeFrom, type VisitResult } from '../../../data/sales';
+import { VISIT_STEP, daysFrom, type CommissionKind, type CommissionStatus, type CompanySize, type SalesOwner, type SalesStage, type SizeFrom, type VisitResult } from '../../../data/sales';
 import { useHqText } from '../../../hqI18n';
 import type { Language } from '../../../i18n';
 import { Empty, card, refusalMessage, type LoadState } from '../ui';
@@ -46,6 +46,9 @@ export const personLabel = (person: Pick<SalesOwner, 'name' | 'email'> | undefin
   person?.name?.trim() || person?.email?.trim() || noName;
 
 /** «زيارات اليوم», «زيارات الغد» or a day's, and whose when it is someone else's. */
+/** What is to be done, a visit step in the person's own language. */
+export const stepWords = (step: string | null | undefined, w: SalesWords) => (step === VISIT_STEP ? w.visitStep : step ?? '');
+
 export function planWords(day: string, today: string, w: SalesWords, language: Language, person?: string): string {
   const days = daysFrom(today, day);
   return w.planOf(days === 0 ? 'today' : days === 1 ? 'tomorrow' : formatDate(day, new Date(), language), person);

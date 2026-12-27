@@ -19,7 +19,7 @@ import {
 import { VoiceRecorder, type Recording } from '../VoiceRecorder';
 import { BrokerPicker, clean, emailProblem, phoneProblem, useWindowFailure } from './AddRecords';
 import { NextFields, currentNext, goToField, nextInput, nextProblem, type NextDraft } from './nextStep';
-import { Choices, Terms, useSalesWords } from './salesUi';
+import { Choices, Terms, stepWords, useSalesWords } from './salesUi';
 
 const NO_NEXT: NextDraft = { kind: '', step: '', on: '', by: '' };
 const NOBODY: SalesTeammate[] = [];
@@ -36,12 +36,14 @@ function momentOf(when: When, day: string, time: string): string {
   return new Date(`${day}T${time || '12:00'}:00+03:00`).toISOString();
 }
 
-export function LogContactWindow({ source, prospect, contacts, team = NOBODY, open, onClose, onSaved, visitId = null }: {
+export function LogContactWindow({ source, prospect, contacts, team = NOBODY, open, onClose, onSaved, visitId = null, ask = false }: {
   source: HqSource; prospect: SalesProspect; contacts: SalesContact[]; team?: SalesTeammate[]; open: boolean; onClose: () => void;
   /** The message to show; with the stage the company is in after the save. */
   onSaved: (message: string, stage?: SalesStage) => void;
   /** Recording a visit from «زيارات اليوم»: the contact is a visit, and the plan marks it done in the same save. */
   visitId?: string | null;
+  /** From «المتابعات»: what comes next must be answered, even with nothing set before. */
+  ask?: boolean;
 }) {
   const { w } = useSalesWords();
   const planOwn = useCan(VISITS);
@@ -63,13 +65,15 @@ export function LogContactWindow({ source, prospect, contacts, team = NOBODY, op
   const failure = useWindowFailure();
   const today = riyadhToday();
   const hasNext = Boolean(prospect.nextStep || prospect.nextStepOn);
+  const keeps = hasNext && prospect.nextStepKind !== 'visit' && !visitId && !ask;
 
   useEffect(() => {
     if (!open) return;
     setKind(visitId ? 'visit' : 'call'); setWhen('now'); setDay(''); setTime(''); setOtherName(''); setOutcome(''); setResult(''); setReason(''); setVoice(null); setTried(false); failure.clear();
     setWho(contacts.find((contact) => contact.main)?.name ?? contacts[0]?.name ?? '');
-    // A call with nothing planned needs no answer; a step there was needs one: it is done, or it stays with a new day.
-    setNext({ ...NO_NEXT, kind: visitId || hasNext ? '' : 'none' });
+    // A call with nothing planned needs no answer. From «المتابعات» the step is what was just done, so it is asked again;
+    // elsewhere a follow-up stays as it is unless the person changes it.
+    setNext(visitId || ask || (hasNext && !keeps) ? NO_NEXT : keeps ? currentNext(prospect) : { ...NO_NEXT, kind: 'none' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -88,13 +92,13 @@ export function LogContactWindow({ source, prospect, contacts, team = NOBODY, op
     const picked = value as VisitResult;
     setResult(picked);
     // The likely answer to «ماذا بعد ذلك؟», for the person to complete or change.
-    if (picked === 'revisit' || picked === 'interested') setNext((current) => ({ ...current, kind: picked === 'revisit' && canVisit ? 'visit' : 'follow' }));
+    if (picked === 'revisit' || picked === 'interested') setNext((current) => ({ ...(current.step && current.step === prospect.nextStep ? NO_NEXT : current), kind: picked === 'revisit' && canVisit ? 'visit' : 'follow' }));
     // The likely reason first; the person can change it.
     setReason(picked === 'not_interested' ? 'no_need' : '');
   };
-  // A visit to an open company always has something next, so no company is forgotten; another contact may have nothing.
-  const allowNone = !isVisit || prospect.stage === 'won';
-  const draft: NextDraft = next.kind === 'none' && !allowNone ? { ...next, kind: '' } : next;
+  // A visit always says what comes next, even when that is nothing (its result suggests the likely answer).
+  const draft = next;
+  const kept = keeps && !isVisit && JSON.stringify(draft) === JSON.stringify(currentNext(prospect));
   // Today's visit is being recorded, so the next one is tomorrow at the soonest.
   const earliest = { visit: isVisit ? nextDay(today) : today, follow: today };
   const nextMissing = ends ? null : nextProblem(draft, earliest);
@@ -109,7 +113,7 @@ export function LogContactWindow({ source, prospect, contacts, team = NOBODY, op
       const saved = await addActivityWithVoice(source, prospect.id, {
         kind, outcome: clean(outcome), at: momentOf(when, day, time),
         withWhom: who === OTHER ? clean(otherName) : (who || null),
-        ...(!ends && (draft.kind !== 'none' || hasNext) ? { next: nextInput(draft) } : {}),
+        ...(!ends && !kept && (draft.kind !== 'none' || hasNext || isVisit || ask) ? { next: nextInput(draft) } : {}),
         ...(visitId ? { visitId } : {}),
         ...(isVisit && result ? { visitResult: result } : {}),
         ...(ends && reason ? { lostReason: reason } : {}),
@@ -173,8 +177,8 @@ export function LogContactWindow({ source, prospect, contacts, team = NOBODY, op
           : <SelectField label={w.withWho} value={who} onChange={setWho} options={people} />}
         {who === OTHER && <TextField label={w.otherName} value={otherName} onChange={setOtherName} optional />}
         {/* A company the visit ends has no next step: the save clears it. */}
-        {!ends && hasNext && prospect.nextStep && <p className="m-0 text-base text-brand-earth"><bdi>{w.nextNow(prospect.nextStep)}</bdi></p>}
-        {!ends && <NextFields draft={draft} onChange={setNext} team={team} tried={tried} allowNone={allowNone} earliest={earliest} today={today} />}
+        {!ends && hasNext && prospect.nextStep && <p className="m-0 text-base text-brand-earth"><bdi>{w.nextNow(stepWords(prospect.nextStep, w))}</bdi></p>}
+        {!ends && <NextFields draft={draft} onChange={setNext} team={team} tried={tried} earliest={earliest} today={today} />}
       </div>
     </Overlay>
   );
@@ -214,7 +218,7 @@ export function NextStepWindow({ source, prospect, team = NOBODY, open, onClose,
     <Overlay open={open} onClose={onClose} title={prospect.nextStep ? w.stepTitle : w.setNext} closeBlocked={busy}
       primary={{ label: w.saveStep, onClick: save, busy }} secondary={{ label: w.cancel, onClick: onClose }}>
       {failure.banner}
-      <NextFields draft={draft} onChange={setDraft} team={team} tried={tried} allowNone={Boolean(prospect.nextStep || prospect.nextStepOn)} earliest={earliest} today={today} />
+      <NextFields draft={draft} onChange={setDraft} team={team} tried={tried} earliest={earliest} today={today} />
     </Overlay>
   );
 }

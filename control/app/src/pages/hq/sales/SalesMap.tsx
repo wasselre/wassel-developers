@@ -17,7 +17,7 @@ import { money } from '@/components/ui/standard/format';
 import type { SalesList, SalesRow, SalesStage } from '../../../data/sales';
 import type { Navigate } from '../routes';
 import { lastOpenedFromMap, placeCompanies, rememberOpenedFromMap, stageColour, STAGE_COLOURS, type SalesCityGroup } from './salesMapPins';
-import { ownerName, sizeWords, stageTone, useSalesWords, whenWords } from './salesUi';
+import { ownerName, sizeWords, stageTone, stepWords, useSalesWords, whenWords } from './salesUi';
 import { PlanButtons, type VisitPlanner } from './visitPlan';
 
 /** Whether this build can draw streets at all: a key for either service, or Esri's public style on a developer's machine. */
@@ -155,7 +155,7 @@ export default function SalesMap({ rows, data, navigate, focusId, phone, filters
     const where = [place(row), row.districtId && row.cityId ? named(row.cityAr, row.cityEn, language) : ''].filter(Boolean).join(isAr ? '، ' : ', ');
     const facts = [
       { label: w.colOwner, value: ownerName(data.owners, row.ownerId, w.noName) },
-      { label: w.colNext, value: row.nextStep },
+      { label: w.colNext, value: stepWords(row.nextStep, w) || null },
       { label: w.colDeal, value: row.dealValueSar === null ? null : money(Number(row.dealValueSar), language) },
       { label: w.size, value: row.size ? sizeWords(row.size, row.sizeFrom ?? null, w) : null },
       { label: w.lastVisit, value: row.lastVisitAt

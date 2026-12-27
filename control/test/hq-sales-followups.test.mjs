@@ -135,8 +135,11 @@ describe('what comes next', () => {
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({ prospectId: id, byId: ADMIN, kind: 'follow', nextStep: 'Offer', lastResult: 'interested', lastText: 'Price' });
     await call(ADMIN, 'hq_sales_next_save', id, { kind: 'none' });
-    expect(await stepOf(id)).toEqual({ step: null, on: null, kind: null, by: null });
-    // Visited and open with nothing next: still listed, under whoever was there last.
+    // «لا شيء» is an answer: the company is in neither place, and stays open.
+    expect(await stepOf(id)).toEqual({ step: null, on: null, kind: 'none', by: null });
+    expect(await listed(SELLER)).toEqual([]);
+    // A new visit asks again; recorded without an answer (the HQ before this one), it is listed under whoever was there.
+    await call(SELLER, 'hq_sales_activity_add', id, { kind: 'visit', visitResult: 'interested', outcome: 'Again' });
     expect((await call(SELLER, 'hq_sales_followups')).items[0]).toMatchObject({ prospectId: id, nextStep: null, byId: SELLER });
   });
 
@@ -165,6 +168,49 @@ describe('what comes next', () => {
     expect(await listed(SELLER)).toEqual([]);
     await db.query(`UPDATE public.hq_sales_visits SET day = day - 1 WHERE prospect_id = $1`, [id]);
     expect(await listed(SELLER)).toEqual([id]);
+  });
+
+  it('takes a finished company out of the plan too, and a visit that became something else', async () => {
+    const id = await company();
+    const day = await plusDays(2);
+    await call(SELLER, 'hq_sales_next_save', id, { kind: 'visit', on: day });
+    await call(SELLER, 'hq_sales_activity_add', id, { kind: 'call', outcome: 'Bought elsewhere', next: { kind: 'none' } });
+    expect(await daysOf(SELLER, id)).toEqual([]);
+    expect(await listed(SELLER)).toEqual([]);
+    await call(SELLER, 'hq_sales_next_save', id, { kind: 'visit', on: day });
+    await call(SELLER, 'hq_sales_next_save', id, { kind: 'follow', step: 'Send the file', on: day });
+    expect(await daysOf(SELLER, id)).toEqual([]);
+    expect(await listed(SELLER)).toEqual([id]);
+    // Someone else's planned visit goes only with the key to plan for others.
+    await addVisits(OTHER, day, [id]);
+    await call(SELLER, 'hq_sales_next_save', id, { kind: 'none' });
+    expect(await daysOf(OTHER, id)).toEqual([day]);
+    await call(ADMIN, 'hq_sales_next_save', id, { kind: 'none' });
+    expect(await daysOf(OTHER, id)).toEqual([]);
+  });
+
+  it('takes a company that ended out of everyone\'s plan, and plans none until it is open again', async () => {
+    for (const end of ['visit', 'stage']) {
+      const id = await company();
+      const day = await plusDays(2);
+      await addVisits(OTHER, day, [id]);
+      if (end === 'visit') await call(SELLER, 'hq_sales_activity_add', id, { kind: 'visit', visitResult: 'not_interested', outcome: 'No' });
+      else await call(SELLER, 'hq_sales_prospect_save', id, { stage: 'lost', lostReason: 'price' });
+      expect(await daysOf(OTHER, id)).toEqual([]);
+      await refusal(addVisits(OTHER, day, [id]), '22023', 'prospect_closed');
+      // «تحتاج زيارة أخرى» opens it again.
+      const saved = await call(SELLER, 'hq_sales_activity_add', id, { kind: 'visit', visitResult: 'revisit', outcome: 'Come back', next: { kind: 'visit', on: day } });
+      expect(saved.stage).toBe('contacted');
+      expect(await daysOf(SELLER, id)).toEqual([day]);
+    }
+  });
+
+  it('keeps an old English visit step a visit when it is planned again', async () => {
+    const id = await company();
+    await db.query(`UPDATE public.hq_sales_prospects SET next_step = 'Visit again', next_step_kind = 'visit', next_step_by = $2 WHERE id = $1`, [id, SELLER]);
+    await call(SELLER, 'hq_sales_next_save', id, { kind: 'visit', on: await plusDays(1) });
+    expect((await stepOf(id)).kind).toBe('visit');
+    expect(await listed(SELLER)).toEqual([]);
   });
 
   it('keeps a follow-up listed even when a visit is planned too', async () => {
@@ -240,7 +286,26 @@ describe('planning for someone else', () => {
     await call(PLANNER, 'hq_sales_visit_remove', plan.items[1].id);
     expect(await daysOf(SELLER, b)).toEqual([]);
     // It is the seller's visit: only they record it. The planner has no plan of their own without that key.
-    expect((await call(PLANNER, 'hq_sales_visits', day, null)).canPlan).toBe(true);
+    expect((await call(PLANNER, 'hq_sales_visits', day, null)).canPlan).toBe(false);
     await refusal(addVisits(PLANNER, day, [a]), '42501', 'permission_required', 'hq.sales.visits');
+    // Each change to someone else's plan is on the record, with whose plan it is.
+    const audit = (await db.query(`SELECT detail ->> 'change' AS change, detail ->> 'user' AS "user" FROM public.fleet_audit WHERE action = 'sales_visit_changed' ORDER BY id`)).rows;
+    expect(audit).toEqual(['moved', 'dropped', 'returned', 'removed'].map((change) => ({ change, user: SELLER })));
+  });
+
+  it('hides others\' visits from those without the key, and refuses a plan for someone who left', async () => {
+    const id = await company();
+    const day = await today();
+    const visit = (await addVisits(SELLER, day, [id])).ids[0];
+    await refusal(call(OTHER, 'hq_sales_visit_remove', visit), 'P0002', 'visit_not_found');
+    await refusal(call(OTHER, 'hq_sales_visit_move', visit, await plusDays(1)), 'P0002', 'visit_not_found');
+    await refusal(call(OTHER, 'hq_sales_visit_drop', visit), 'P0002', 'visit_not_found');
+    await db.query(`UPDATE public.fleet_operators SET active = false WHERE user_id = $1`, [OTHER]);
+    try {
+      await refusal(addVisits(PLANNER, day, [id], OTHER), '22023', 'invalid_request', 'user');
+      expect((await call(PLANNER, 'hq_sales_visits', day, OTHER)).canPlan).toBe(false);
+    } finally {
+      await db.query(`UPDATE public.fleet_operators SET active = true WHERE user_id = $1`, [OTHER]);
+    }
   });
 });

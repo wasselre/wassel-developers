@@ -29,7 +29,7 @@ import { lastOpenedFromMap } from './salesMapPins';
 import { FilesCard, LocationCard, OutcomeInLog, ValueCard, VoiceInLog, usePendingVoices } from './CompanyExtras';
 import { LogContactWindow, LostWindow, NextStepWindow, PersonWindow, ReferralWindow, UnpayConfirm, referralInput } from './CompanyWindows';
 import {
-  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, personLabel, linkClass, ownerName, resultTone, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, whenWords,
+  Card, EditActions, sizeWords, EditingCards, Pairs, SalesState, Terms, dayWords, useEditingCards, lateBy, personLabel, linkClass, ownerName, resultTone, stageTone, statusTone, personWords, useSaveFailure, useSalesWords, stepWords, whenWords,
 } from './salesUi';
 
 type Window = { kind: 'log' } | { kind: 'step' } | { kind: 'lost' } | { kind: 'person'; person: SalesContact | null } | { kind: 'referral'; referral: SalesReferral | null };
@@ -191,7 +191,7 @@ function NextStepCard({ prospect, team = [], today, canManage, onChange }: { pro
       actions={canManage && prospect.nextStep ? <Button tone="secondary" onClick={onChange}>{w.changeNext}</Button> : undefined}>
       {prospect.nextStep ? (
         <div className="flex flex-col gap-1">
-          <p className="text-lg font-bold leading-8 text-brand-shade"><bdi>{prospect.nextStep}</bdi></p>
+          <p className="text-lg font-bold leading-8 text-brand-shade"><bdi>{stepWords(prospect.nextStep, w)}</bdi></p>
           {prospect.nextStepOn && (
             <p className="flex flex-wrap items-center gap-2 text-base text-brand-earth">
               <span>{dayWords(prospect.nextStepOn, today, w, language)}</span>

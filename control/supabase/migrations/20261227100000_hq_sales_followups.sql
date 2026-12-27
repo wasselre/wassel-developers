@@ -3,12 +3,13 @@
 -- «المتابعات»: every open company with something to do after a contact: the step, its day and who does it. A step is a
 -- follow-up or another visit. Another visit goes straight into that person's plan, so it is not repeated here; it comes
 -- back when it left the plan or its day passed more than a week ago (until then «لم تتم زيارتها» shows it). Companies
--- visited with no next step at all are listed too, so none is forgotten.
+-- visited where nobody said what comes next are listed too, so none is forgotten; «لا شيء» is an answer, and it takes the
+-- company out of both places.
 -- «الزيارات»: the whole week with its counts, and those with the new key plan other people's visits.
 -- Additive: the functions replaced keep every earlier rule, and the calls of the version of HQ before this one still work.
 
 ALTER TABLE public.hq_sales_prospects
-  ADD COLUMN next_step_kind text CHECK (next_step_kind IS NULL OR next_step_kind IN ('follow', 'visit')),
+  ADD COLUMN next_step_kind text CHECK (next_step_kind IS NULL OR next_step_kind IN ('follow', 'visit', 'none')),
   ADD COLUMN next_step_by uuid REFERENCES public.fleet_operators(user_id) ON DELETE SET NULL;
 CREATE INDEX hq_sales_prospects_next_step_by ON public.hq_sales_prospects(next_step_by);
 
@@ -21,19 +22,19 @@ UPDATE public.hq_sales_prospects p SET
      WHERE a.prospect_id = p.id ORDER BY a.happened_at DESC, a.id DESC LIMIT 1), p.owner_id)
 WHERE p.next_step IS NOT NULL OR p.next_step_on IS NOT NULL;
 
--- A step written by any path has a kind and a person; a cleared one has neither.
+-- A step written by any path has a kind and a person; a cleared one has neither. 'none' is kept only as the answer «لا شيء».
 CREATE FUNCTION control_private.hq_sales_next_follow() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
   IF NEW.next_step IS NULL AND NEW.next_step_on IS NULL THEN
-    NEW.next_step_kind := NULL; NEW.next_step_by := NULL;
+    NEW.next_step_kind := CASE WHEN NEW.next_step_kind = 'none' THEN 'none' END; NEW.next_step_by := NULL;
   ELSE
     -- The words of a visit step replaced by hand: it is a follow-up from then on.
     IF TG_OP = 'UPDATE' AND NEW.next_step IS DISTINCT FROM OLD.next_step AND OLD.next_step_kind = 'visit'
-        AND NEW.next_step_kind = 'visit' THEN
+        AND NEW.next_step_kind = 'visit' AND NEW.next_step IS DISTINCT FROM 'زُرها مرة أخرى' THEN
       NEW.next_step_kind := 'follow';
     END IF;
-    NEW.next_step_kind := coalesce(NEW.next_step_kind, 'follow');
+    NEW.next_step_kind := coalesce(nullif(NEW.next_step_kind, 'none'), 'follow');
     NEW.next_step_by := coalesce(NEW.next_step_by, NEW.owner_id, auth.uid());
   END IF;
   RETURN NEW;
@@ -73,11 +74,14 @@ END $$;
 
 -- Sets what comes next for a company: {kind: 'follow', step, on, by}, {kind: 'visit', on, by} or {kind: 'none'}. A visit
 -- goes into that person's plan (a visit of theirs to the company already planned for another coming day moves to it).
+-- A visit that was the next step and no longer is leaves the plan; «لا شيء» takes the company out of the caller's plan, and
+-- out of everyone's for those who plan for others. A visit someone planned separately stays beside a follow-up.
 CREATE FUNCTION control_private.hq_sales_next_apply(p_prospect uuid, p_next jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE
   v_today date := control_private.hq_today();
-  v_kind text; v_step text; v_on date; v_by uuid; v_stage text;
+  v_kind text; v_step text; v_on date; v_by uuid; v_plan boolean := control_private.can('hq.sales.visits.plan_all');
+  v_was public.hq_sales_prospects;
 BEGIN
   IF jsonb_typeof(p_next) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'next';
@@ -85,11 +89,13 @@ BEGIN
   v_kind := control_private.hq_sales_in(control_private.hq_sales_text(p_next, 'kind', 20), ARRAY['follow', 'visit', 'none'], 'next');
   IF v_kind IS NULL THEN RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'next'; END IF;
   IF v_kind = 'none' THEN
-    UPDATE public.hq_sales_prospects SET next_step = NULL, next_step_on = NULL, updated_at = now() WHERE id = p_prospect;
+    UPDATE public.hq_sales_visits v SET status = 'dropped', updated_at = now()
+    WHERE v.prospect_id = p_prospect AND v.status = 'planned' AND (v.user_id = auth.uid() OR v_plan);
+    UPDATE public.hq_sales_prospects SET next_step = NULL, next_step_on = NULL, next_step_kind = 'none', updated_at = now() WHERE id = p_prospect;
     RETURN;
   END IF;
-  SELECT stage INTO v_stage FROM public.hq_sales_prospects WHERE id = p_prospect;
-  IF v_stage = 'lost' THEN RAISE EXCEPTION 'prospect_closed' USING ERRCODE = '22023'; END IF;
+  SELECT * INTO v_was FROM public.hq_sales_prospects WHERE id = p_prospect;
+  IF v_was.stage = 'lost' THEN RAISE EXCEPTION 'prospect_closed' USING ERRCODE = '22023'; END IF;
   v_on := control_private.hq_sales_date(p_next, 'on');
   v_by := coalesce(control_private.hq_sales_uuid(p_next, 'by'), auth.uid());
   IF v_on IS NULL OR v_on < v_today OR v_on > v_today + 366 THEN
@@ -117,6 +123,11 @@ BEGIN
       WHERE v.status = 'dropped';
     v_step := 'زُرها مرة أخرى';
   END IF;
+  IF v_was.next_step_kind = 'visit' AND (v_kind <> 'visit' OR v_was.next_step_by <> v_by) THEN
+    UPDATE public.hq_sales_visits v SET status = 'dropped', updated_at = now()
+    WHERE v.prospect_id = p_prospect AND v.status = 'planned' AND v.user_id = v_was.next_step_by AND v.day = v_was.next_step_on
+      AND (v.user_id = auth.uid() OR v_plan);
+  END IF;
   UPDATE public.hq_sales_prospects SET next_step = v_step, next_step_on = v_on, next_step_kind = v_kind, next_step_by = v_by, updated_at = now()
   WHERE id = p_prospect;
 END $$;
@@ -130,7 +141,7 @@ BEGIN
   SELECT number INTO v_number FROM public.hq_sales_prospects WHERE id = p_prospect FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'prospect_not_found' USING ERRCODE = 'P0002'; END IF;
   PERFORM control_private.hq_sales_next_apply(p_prospect, p_next);
-  PERFORM control_private.hq_audit('sales_next_step_set', NULL, jsonb_build_object('number', v_number, 'kind', p_next ->> 'kind'));
+  PERFORM control_private.hq_audit('sales_next_step_set', NULL, jsonb_build_object('number', v_number, 'kind', p_next ->> 'kind', 'by', p_next ->> 'by'));
   RETURN jsonb_build_object('ok', true, 'id', p_prospect);
 END $$;
 
@@ -169,8 +180,8 @@ BEGIN
         WHEN p.next_step IS NOT NULL OR p.next_step_on IS NOT NULL THEN
           p.next_step_kind = 'follow' OR NOT EXISTS (SELECT 1 FROM public.hq_sales_visits v
             WHERE v.prospect_id = p.id AND v.status = 'planned' AND v.day >= v_today - 7)
-        -- Visited, still open, nothing next and no visit coming.
-        ELSE p.stage <> 'won' AND EXISTS (SELECT 1 FROM public.hq_sales_activities a WHERE a.prospect_id = p.id AND a.kind = 'visit')
+        -- Visited, still open, nobody said what comes next and no visit coming.
+        ELSE p.next_step_kind IS NULL AND p.stage <> 'won' AND EXISTS (SELECT 1 FROM public.hq_sales_activities a WHERE a.prospect_id = p.id AND a.kind = 'visit')
           AND NOT EXISTS (SELECT 1 FROM public.hq_sales_visits v WHERE v.prospect_id = p.id AND v.status = 'planned' AND v.day >= v_today - 7)
         END)
   );
@@ -196,6 +207,11 @@ BEGIN
       OR NOT EXISTS (SELECT 1 FROM public.hq_sales_prospects p WHERE p.id = x.id)) THEN
     RAISE EXCEPTION 'prospect_not_found' USING ERRCODE = 'P0002';
   END IF;
+  -- The companies first, as recording a contact does, so the two never wait for each other.
+  PERFORM 1 FROM public.hq_sales_prospects p WHERE p.id = ANY(p_prospects) ORDER BY p.id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.hq_sales_prospects p WHERE p.id = ANY(p_prospects) AND p.stage = 'lost') THEN
+    RAISE EXCEPTION 'prospect_closed' USING ERRCODE = '22023';
+  END IF;
   SELECT coalesce(max(v.position), 0) INTO v_next FROM public.hq_sales_visits v WHERE v.user_id = v_user AND v.day = p_day;
   WITH wanted AS (
     SELECT x.id, min(x.n) AS n FROM unnest(p_prospects) WITH ORDINALITY x(id, n) GROUP BY x.id
@@ -211,8 +227,35 @@ BEGIN
   FROM public.hq_sales_visits v
   WHERE v.id IN (SELECT (jsonb_array_elements_text(v_ids))::uuid) AND p.id = v.prospect_id AND p.next_step_kind = 'visit'
     AND NOT EXISTS (SELECT 1 FROM public.hq_sales_visits o WHERE o.prospect_id = p.id AND o.status = 'planned' AND o.day >= v_today AND o.id <> v.id);
-  PERFORM control_private.hq_audit('sales_visits_planned', NULL, jsonb_build_object('day', p_day, 'added', jsonb_array_length(v_ids), 'forOther', v_user <> auth.uid()));
+  PERFORM control_private.hq_audit('sales_visits_planned', NULL, jsonb_build_object('day', p_day, 'added', jsonb_array_length(v_ids), 'forOther', v_user <> auth.uid(), 'user', v_user));
   RETURN jsonb_build_object('ok', true, 'added', jsonb_array_length(v_ids), 'ids', v_ids);
+END $$;
+
+-- A change to someone else's plan is on the record, with whose plan it is.
+CREATE FUNCTION control_private.hq_sales_plan_audit(p_change text, p_visit public.hq_sales_visits, p_to date) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+BEGIN
+  IF p_visit.user_id = auth.uid() THEN RETURN; END IF;
+  PERFORM control_private.hq_audit('sales_visit_changed', NULL, jsonb_build_object('change', p_change, 'user', p_visit.user_id,
+    'prospect', p_visit.prospect_id, 'day', p_visit.day, 'to', p_to));
+END $$;
+
+-- As in 20261214200000, and a company that ends leaves everyone's plan.
+CREATE OR REPLACE FUNCTION control_private.hq_sales_set_stage(p_id uuid, p_from text, p_to text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+BEGIN
+  IF p_from IS NOT DISTINCT FROM p_to THEN RETURN; END IF;
+  UPDATE public.hq_sales_prospects SET stage_changed_at = now() WHERE id = p_id;
+  INSERT INTO public.hq_sales_stage_history(prospect_id, from_stage, to_stage, by_user)
+  VALUES (p_id, p_from, p_to, auth.uid());
+  IF p_to = 'lost' THEN
+    UPDATE public.hq_sales_visits SET status = 'dropped', updated_at = now() WHERE prospect_id = p_id AND status = 'planned';
+  END IF;
+  IF p_to = 'won' THEN
+    UPDATE public.hq_sales_referrals SET status = 'due', updated_at = now() WHERE prospect_id = p_id AND status = 'pending';
+  ELSIF p_from = 'won' THEN
+    UPDATE public.hq_sales_referrals SET status = 'pending', updated_at = now() WHERE prospect_id = p_id AND status = 'due';
+  END IF;
 END $$;
 
 -- Its owner, or someone who plans for others.
@@ -227,6 +270,7 @@ BEGIN
   PERFORM control_private.hq_sales_plan_guard(v.user_id);
   IF v.status = 'visited' THEN RAISE EXCEPTION 'visit_done' USING ERRCODE = '22023'; END IF;
   DELETE FROM public.hq_sales_visits WHERE id = p_id;
+  PERFORM control_private.hq_sales_plan_audit('removed', v, NULL);
   RETURN jsonb_build_object('ok', true, 'id', p_id);
 END $$;
 
@@ -239,12 +283,15 @@ BEGIN
   IF p_day IS NULL OR p_day < v_today OR p_day > v_today + 30 THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023', DETAIL = 'day';
   END IF;
+  -- The company first, as recording a contact does, so the two never wait for each other.
+  PERFORM 1 FROM public.hq_sales_prospects p WHERE p.id = (SELECT x.prospect_id FROM public.hq_sales_visits x WHERE x.id = p_id) FOR UPDATE;
   SELECT * INTO v FROM public.hq_sales_visits x
   WHERE x.id = p_id AND (x.user_id = auth.uid() OR control_private.can('hq.sales.visits.plan_all')) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'visit_not_found' USING ERRCODE = 'P0002'; END IF;
   PERFORM control_private.hq_sales_plan_guard(v.user_id);
   IF v.status = 'visited' THEN RAISE EXCEPTION 'visit_done' USING ERRCODE = '22023'; END IF;
   IF v.day = p_day THEN RETURN jsonb_build_object('ok', true, 'id', v.id); END IF;
+  PERFORM control_private.hq_sales_plan_audit('moved', v, p_day);
   -- A next step that is this visit follows it to its new day.
   UPDATE public.hq_sales_prospects p SET next_step_on = p_day, updated_at = now()
   WHERE p.id = v.prospect_id AND p.next_step_kind = 'visit' AND p.next_step_by = v.user_id AND p.next_step_on = v.day;
@@ -273,6 +320,7 @@ BEGIN
   UPDATE public.hq_sales_visits SET status = CASE WHEN p_undo THEN 'planned' ELSE 'dropped' END, updated_at = now()
   WHERE id = p_id AND status = CASE WHEN p_undo THEN 'dropped' ELSE 'planned' END;
   IF NOT FOUND THEN RAISE EXCEPTION 'visit_not_found' USING ERRCODE = 'P0002'; END IF;
+  PERFORM control_private.hq_sales_plan_audit(CASE WHEN p_undo THEN 'returned' ELSE 'dropped' END, v, NULL);
   RETURN jsonb_build_object('ok', true, 'id', p_id);
 END $$;
 
@@ -300,8 +348,9 @@ BEGIN
     'day', p_day,
     'userId', v_user,
     'own', v_user = auth.uid(),
-    'canPlan', CASE WHEN v_user = auth.uid() THEN control_private.can('hq.sales.visits') ELSE false END
-      OR control_private.can('hq.sales.visits.plan_all'),
+    'canPlan', CASE WHEN v_user = auth.uid() THEN control_private.can('hq.sales.visits')
+      ELSE v_plan AND EXISTS (SELECT 1 FROM public.fleet_operators o JOIN public.fleet_operator_permissions k ON k.user_id = o.user_id
+        WHERE o.user_id = v_user AND o.active AND k.key = 'hq.sales.visits') END,
     -- The week (Sunday to Saturday) the day falls in, each day with its visits still planned and done.
     'week', (
       SELECT jsonb_agg(jsonb_build_object('day', d.day, 'planned', coalesce(c.planned, 0), 'visited', coalesce(c.visited, 0)) ORDER BY d.day)
@@ -415,18 +464,21 @@ BEGIN
   UPDATE public.hq_sales_prospects x SET
     next_step = CASE WHEN p_activity ? 'nextStep' THEN control_private.hq_sales_text(p_activity, 'nextStep', 300) ELSE x.next_step END,
     next_step_on = CASE WHEN p_activity ? 'nextStepOn' THEN control_private.hq_sales_date(p_activity, 'nextStepOn') ELSE x.next_step_on END,
+    -- A new visit asks again what comes next.
+    next_step_kind = CASE WHEN v_kind = 'visit' AND x.next_step_kind = 'none' THEN NULL ELSE x.next_step_kind END,
     updated_at = now()
   WHERE x.id = p_prospect;
   -- The visit's result moves the stage, never backwards past a later stage nor out of «تعاقد»:
   --   interested: a lead (or a company marked «لم تتم») becomes «تواصل أولي»;
   --   not interested / not a fit: an open company becomes «لم تتم», with the reason the person chose (by default no
   --   need / other), and its next step is cleared;
-  --   revisit: the stage stays.
+  --   revisit: the stage stays, but a company marked «لم تتم» is open again («تواصل أولي»).
   -- Only the newest visit moves it: one dated before an earlier-recorded visit keeps its result and moves nothing.
   -- (HQ's window states the same rule before saving: visitStageMove in control/app/src/data/sales.ts.)
   SELECT x.stage INTO v_stage FROM public.hq_sales_prospects x WHERE x.id = p_prospect;
   v_to := CASE WHEN v_last IS NOT NULL AND v_at < v_last THEN NULL ELSE CASE v_result
     WHEN 'interested' THEN CASE WHEN v_stage IN ('lead', 'lost') THEN 'contacted' END
+    WHEN 'revisit' THEN CASE WHEN v_stage = 'lost' THEN 'contacted' END
     WHEN 'not_interested' THEN CASE WHEN v_stage NOT IN ('won', 'lost') THEN 'lost' END
     WHEN 'not_fit' THEN CASE WHEN v_stage NOT IN ('won', 'lost') THEN 'lost' END
   END END;
@@ -518,7 +570,7 @@ END $$;
 
 
 REVOKE ALL ON FUNCTION control_private.hq_sales_next_follow(), control_private.hq_sales_plan_guard(uuid),
-  control_private.hq_sales_next_apply(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+  control_private.hq_sales_next_apply(uuid, jsonb), control_private.hq_sales_plan_audit(text, public.hq_sales_visits, date) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.hq_sales_visit_add(date, uuid[], uuid), public.hq_sales_next_save(uuid, jsonb),
   public.hq_sales_followups() FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.hq_sales_visit_add(date, uuid[], uuid), public.hq_sales_next_save(uuid, jsonb),

@@ -10,9 +10,9 @@ The implementation follows the published Google v26 contracts in
 
 **Decided by Saad on 29 Nov 2026: option C, "both, in order".** The first live customers pay Google directly from
 their own Google Ads account (billing country Saudi Arabia). "Wassel pays", described below, stays built and switched
-off until Google approves monthly invoicing for Wassel's manager with a payments-profile link that lets Wassel's API
-create billing setups, answers the account-budget question (precondition 2), and the spend watcher has run clean on
-TEST. Then a customer can move to "Wassel pays".
+off until Wassel's manager 952-512-3282 has a monthly-invoicing payments profile linked to it *user-managed*
+(precondition 4; Google answered the link-type and account-budget questions on 3 Dec 2026, precondition 2) and the
+spend watcher has run clean on TEST. Then a customer can move to "Wassel pays".
 
 **Why:** "Wassel pays" cannot go live before Google grants monthly invoicing: Google's consolidated billing needs the
 monthly invoicing setting, and invoicing needs a business registered for at least a year, the account's own spend
@@ -84,7 +84,7 @@ notice drops every fee line. Checks: `api/_lib/platformData/activationFoundation
 
 ## Hard release precondition
 
-**`wasselBillingEnabled` must not go on until all three of these are true:**
+**`wasselBillingEnabled` must not go on until all four of these are true:**
 
 1. **A running account-wide spend check (or a capped account budget).** Built, switched off: the spend watcher
    (`api/_lib/ads/monitor.ts`, route `/api/cron/ads`, pg_cron `app-ads-monitor` every minute, migration
@@ -99,15 +99,30 @@ notice drops every fee line. Checks: `api/_lib/platformData/activationFoundation
    scheduled; switch it on before `wasselBillingEnabled`. What it cannot do: spend between two checks (about a
    minute) and Google's late cost corrections still land on Wassel, and an account it cannot read is reported
    (`last_error`, "Spending protection" view) but not paused. A capped `AccountBudgetProposal` would close that gap;
-   it needs monthly invoicing and Google's answer (2).
-2. **Google has answered** whether account budgets apply to a manager payments account, and which payments-profile
-   link type lets Wassel create billing setups by API. Not yet asked (29 Nov).
+   it needs monthly invoicing (precondition 4); no code calls `AccountBudgetProposalService` yet.
+2. **Done: Google has answered** (Google Ads API support case 3-1552000040877, asked 29 Nov, answered 3 Dec 2026):
+   - **Link type:** the manager needs a *user-managed* link to a *monthly-invoicing* payments profile ("Google
+     managed: no" under Billing → Payments profiles). With a Google-managed link only Google's support staff can
+     create billing setups; `BillingSetupService.MutateBillingSetup` cannot.
+   - **Account budgets:** billing setups, account budgets and invoices work through the API only on accounts set up
+     for monthly invoicing. On an advertiser the manager pays for, `AccountBudgetProposalService` can create and lower
+     a budget when the caller has enough access on the paying manager and `login-customer-id` is the manager.
+   - **Unlinking:** if the advertiser unlinks from the paying manager (or the manager chain breaks), the APPROVED
+     billing setup is deactivated and the advertiser's ads stop at once.
+   - **Ending a setup:** `MutateBillingSetup` has only create and remove. Remove cancels a PENDING setup or an
+     APPROVED one with a future start; on a started APPROVED setup it fails with
+     `BillingSetupError.CANNOT_REMOVE_STARTED_BILLING_SETUP`.
 3. **Done:** the 30-day connection purge deletes identifying connection data on day 30 even while a hold is open,
    keeping only the accounting link (billing link, hold, spend and campaign ids). Migration `20261118062732`
    (`social_connections_purge_revoked`, live on TEST; its body matches the file) erases the revoked sign-in, its
    customers, their details and Vault tokens, and clears the chosen account; `app_google_ads_billing_links`,
    `app_ad_holds`, `app_ad_spend_daily` and `app_ad_platform_objects` stay. Check:
    `api/_lib/platformData/googleWasselPaysSafety.database.test.ts`.
+4. **Not met: a monthly-invoicing payments profile, linked user-managed to manager 952-512-3282** (from Google's
+   answer to precondition 2). Google's invoicing application (seen 29 Nov) asks for a business registered for at
+   least a year, a Google Ads account active for at least a year, USD 5,000 a month in 3 of the last 12 months, and a
+   credit check. Wassel meets none of these today, so this is realistically a year or more away. Until then the
+   first customers pay Google themselves (decision C).
 
 Enabling the billing switch is a separately reviewed capability change.
 
@@ -215,8 +230,9 @@ Enabling the billing switch is a separately reviewed capability change.
     `login-customer-id: {MANAGER}`; the returned resource must match. Billing mutations still require a connected
     chosen customer.
 
-    For an active APPROVED setup, **NOT IN DOCS: an API operation that terminates it**. Wassel sends no invented
-    termination call, records sticky `stop_requested`, blocks all subsequent turn-on/setup attempts, and tells the
+    For an active APPROVED setup, **there is no API operation that terminates it** (Google, 3 Dec 2026: remove
+    fails with `CANNOT_REMOVE_STARTED_BILLING_SETUP`; the only API-side end is unlinking the customer from the
+    manager, which also stops its ads at once). Wassel sends no termination call, records sticky `stop_requested`, blocks all subsequent turn-on/setup attempts, and tells the
     operator to end the setup in Google Ads billing settings or through Google support. Stopping cannot undo past
     spend. This is a local block, not proof that Google has stopped billing.
 
@@ -237,7 +253,7 @@ compiled service switches work; server routes retain every environment check.
 | Setting | Required effect |
 | --- | --- |
 | `config/google-ads-wassel-pays.json` `campaignsEnabled` | Must be `true` with the existing `google_ads` ads platform switch and `APP_GOOGLE_ADS_CAMPAIGNS_ENABLED=true`. |
-| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the spend watcher is running and Google has answered the account-budget and link-type questions (hard release precondition 1 and 2). Precondition 3, the day-30 purge, is met by `20261118062732`.** |
+| `config/google-ads-wassel-pays.json` `wasselBillingEnabled` | Must be `true` with campaigns, `APP_GOOGLE_ADS_BILLING_ENABLED=true`, and a valid manager id. **Off until the spend watcher is running (precondition 1) and the manager has a user-managed monthly-invoicing payments profile (precondition 4). Precondition 2 (Google's answers) is met since 3 Dec 2026; precondition 3 (the day-30 purge) by `20261118062732`.** |
 | `config/google-ads-wassel-pays.json` `clientPaysEnabled` | The customer pays Google from its own Google Ads account (decision C). Must be `true` with campaigns and `APP_GOOGLE_ADS_CLIENT_PAYS_ENABLED=true`; needs no manager id, fee notice, holds or watcher. Off on 29 Nov 2026. See "Customer pays Google: the turn-on path". |
 | `config/ads-fee-notice.json` | `enabled` controls the fee route/UI and is mandatory for a Wassel-paid campaign turn-on; `version` and the configured HTTPS `termsUrl` identify the notice. Owner approval of final wording and VAT treatment is required before enabling. |
 | `config/ad-platforms.json` and `APP_GOOGLE_ADS_ENABLED=true` | Existing Google Ads platform gate; unchanged by this feature. |
@@ -288,9 +304,11 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
 
 - Each Wassel campaign has a Google total-budget cap equal to its wallet-held lifetime budget. There is no claim of
   an account-wide hard cap; the spend watcher is the account-wide check (precondition 1).
-- **NOT IN DOCS:** whether `AccountBudgetProposal` applies to a manager payments account without monthly invoicing;
-  whether an existing approved client billing setup can switch to Wassel's manager payments account using `NOW`; an
-  API operation to terminate an active APPROVED BillingSetup; REST JSON response examples for the manager invite,
+- **Answered by Google (3 Dec 2026, precondition 2):** account budgets need monthly invoicing; a started APPROVED
+  billing setup cannot be removed by API, and unlinking stops the customer's ads at once. So moving a customer from
+  "Wassel pays" back to "customer pays" needs the customer's own billing ready first.
+- **NOT IN DOCS:** whether an existing approved client billing setup can switch to Wassel's manager payments account
+  using `NOW`; REST JSON response examples for the manager invite,
   client accept, payments-account list and BillingSetup create/remove; and exact already-existing-link error strings.
   No unobserved response or termination operation is invented.
 - Only the documented v26 campaign/search/billing calls and exact manager/token endpoints are permitted. Customer
@@ -301,7 +319,7 @@ The UI translates these into plain Arabic and English; unknown codes get a non-r
   every minute once it is switched on (precondition 1). No external service, scheduler or deployment is activated by
   this code.
 - **Owner decision required before the billing switch goes on:** who pays outside spend that already happened.
-- Owner inputs before any live trial: satisfy the hard release precondition; obtain Google's account-budget answer;
+- Owner inputs before any live trial: satisfy the hard release precondition (Google's account-budget answer is in since 3 Dec 2026);
   approve final fee wording/VAT treatment; supply the manager and existing SAR payments account, manager user's OAuth
   credentials/access, connected chosen client customer, funded/test wallet configuration and reviewed terms; apply
   the migration through the reviewed release process; and obtain Google Ads API **Basic** access suitable for

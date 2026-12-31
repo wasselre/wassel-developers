@@ -1,0 +1,7 @@
+// PAID=1 node project/rooms.mjs <cap $>: the 23 Dec unit plan reader, unchanged, on the plan pages the priced homes use.
+import{makeAsk,read,write}from'../lib/ai.mjs';import{roomsAgainst}from'./match.lib.mjs';const{one}=await import('../units/code/core.mjs');
+const{ask,total}=makeAsk(process.env.BOOK,'set-rooms',+process.argv[2],99),pp=[...new Set(read('project/project.json').homes.map(h=>h.plan_page).filter(Boolean))].sort((a,b)=>a-b),R=read('project/read-rooms.json',{});console.log('pages',pp.join());
+await Promise.all(pp.map(async p=>{const id=`${process.env.SET}-plan${String(p).padStart(2,'0')}`;try{const{pred}=await one(ask,{id,project:process.env.SET,images:[`draw-${String(p).padStart(2,'0')}.jpg`]},'project/pages/');R[p]=pred;write('project/read-rooms.json',R);console.log(p,'$'+pred.cost,JSON.stringify(pred.counts_drawing),pred.warnings.join('; '))}catch(e){console.log(p,'NOT DONE',e.message)}}));console.log('rooms $'+total('rooms').toFixed(2),'all $'+total().toFixed(2));
+// free, 27 Dec 2026 (fix 5): the rooms of the plan against the price list, and a question on the file for a plan page without an answer; a second run does not ask twice
+const O=read('project/project.json'),lost=pp.filter(p=>!R[p]).map(p=>`plan page ${p}: its rooms were not read`);O.file=[...O.file.filter(a=>!a.endsWith(': its rooms were not read')),...lost];
+for(const h of O.homes)h.ask=[...h.ask.filter(a=>!/^(bedrooms|bathrooms): price list /.test(a)),...roomsAgainst(h,R[h.plan_page])];write('project/project.json',O);

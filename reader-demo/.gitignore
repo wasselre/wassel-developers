@@ -1,0 +1,10 @@
+# libraries: npm install puts them back
+node_modules/
+# run folders (pages, kept answers, cost list). The Reader writes them outside this folder; these lines only stop a stray one
+run/
+runs/
+reader-run*/
+reader-demo-run/
+# keys never go into the repository
+.env
+.env.*

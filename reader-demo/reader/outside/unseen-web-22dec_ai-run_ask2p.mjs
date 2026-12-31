@@ -1,0 +1,25 @@
+// Reader improvement: the AI also sees the page before, so a card cut by a page break is read whole. Budget $20 (the developer, 22 Dec), this run stops at $5. TEST=1 free stand-in. args: list names
+import fs from 'node:fs';import{Schema,SYSTEM,budget,parse,IN,OUTP,WORST_IN}from'./learning-20dec_code-main_scripts_combined_read.mjs';
+const{default:Anthropic}=await import('@anthropic-ai/sdk');const{zodOutputFormat}=await import('@anthropic-ai/sdk/helpers/zod');
+const test=process.env.TEST==='1';if(!test&&(process.env.PAID!=='1'||!process.env.ANTHROPIC_API_KEY))throw Error('not allowed');
+const cut='- If the last card or row on this page is cut off',cut2='- If this page is a site map';const a=SYSTEM.indexOf(cut),b=SYSTEM.indexOf(cut2);if(a<0||b<a)throw Error('prompt changed');
+export const SYS=SYSTEM.slice(0,a)+`- You get two pictures when there is a page before: first THE PAGE BEFORE, then THIS PAGE. Return homes of THIS PAGE only. Use the page before only to complete homes that were cut by the page break.
+- Several homes side by side can be cut by the same page break. Join each one by its place across the page: the card on the left continues the card on the left, the card on the right continues the card on the right.
+- A home that starts on the page before and ends on this page: return it once, complete, with the number, status, price and area from both pictures.
+- A home at the bottom of this page that is cut off: return it only if its number shows on this page. If its number does not show, leave it out: the next page will complete it. Never return a row that holds only a status.
+- Take the home's number from the text of its card, not from a drawing inside the card. If a button or bar covers the number, return the home with an empty number and everything else that shows.
+- A floor plan of a model that names no home is not a home: do not return it as a unit.
+- unfinished is always null.
+`+SYSTEM.slice(b);
+const N=process.argv.slice(2),dir=test?'ai-run/test-2p':'ai-run/answers-2p-opus56',LIM=Number(process.env.LIMIT??5),K=JSON.parse(fs.readFileSync(process.env.KEY??'key.json')),pic=(n,p)=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:fs.readFileSync(`ai-run/pages/${n}-${String(p).padStart(2,'0')}.jpg`).toString('base64')}});
+// HARD STOP: every paid answer of this budget counts (all three folders). LIMIT = what answers-2p may reach; the total can never pass $20.
+const paid=d=>fs.readdirSync(d).flatMap(f=>JSON.parse(fs.readFileSync(d+'/'+f))).reduce((s,c)=>s+(c.cost??0),0),before=paid('ai-run/answers')+paid('ai-run/answers20')+paid('ai-run/answers-2p')/* Opus 5.5 answers; the developer 22 Dec: Opus 5.6 from now on, own folder, never mixed */,cap=Math.min(LIM,6);/* the developer 22 Dec evening: new yes, at most $6 for the Opus 5.6 check, apart from the $20 */
+const lock=dir+'.lock';fs.writeFileSync(lock,String(process.pid),{flag:'wx'});process.on('exit',()=>fs.unlinkSync(lock));console.log('spent before $'+before.toFixed(2),'cap for this folder $'+cap.toFixed(2));
+const money=budget(cap,paid(dir)),client=test?null:new Anthropic({maxRetries:1,timeout:600000}),format=zodOutputFormat(Schema);
+await Promise.all(N.map(async n=>{const save=`${dir}/${n}.json`,calls=fs.existsSync(save)?JSON.parse(fs.readFileSync(save)):[];let note={block:'',column_titles:[],last_unit:''};const P=K[n].byPage?.length??K[n].pages;
+for(let p=1;p<=P;p++){let c=calls.find(x=>x.page===p&&x.stop);if(!c){const hold=WORST_IN*2+16000*OUTP;let got;while(!(got=money.hold(hold))&&money.held>1e-9)await new Promise(r=>setTimeout(r,300));if(!got){console.log(n,p,'money limit');break}c={page:p,given:JSON.stringify(note)};let cost=0;
+try{const content=[...(p>1?[{type:'text',text:'THE PAGE BEFORE:'},pic(n,p-1)]:[]),{type:'text',text:'THIS PAGE:'},pic(n,p),{type:'text',text:`Note from the earlier pages: ${c.given}\n\nRead this page.`}];
+const r=test?{content:[{type:'text',text:JSON.stringify({note,unfinished:null,site_map:null,document_type:'price_list',summary:'',fields:[],units:K[n].byPage[p-1]})}],stop_reason:'end_turn',usage:{input_tokens:100,output_tokens:100}}:await client.messages.create({model:'claude-opus-5-6',max_tokens:16000,system:SYS,output_config:{effort:'high',format},messages:[{role:'user',content}]});
+Object.assign(c,{text:r.content.find(b=>b.type==='text')?.text??'',stop:r.stop_reason,in:r.usage.input_tokens,out:r.usage.output_tokens});cost=c.in*IN+c.out*OUTP;c.cost=cost}catch(e){c.error=`${e.status??''} ${String(e.message).slice(0,160)}`;if(!e.status)c.cost=cost=hold/* no answer came back: count the worst case */}
+money.settle(hold,cost);calls.push(c);fs.writeFileSync(save,JSON.stringify(calls,null,1));if(c.error&&/40[0-4]|credit/.test(c.error))break}const q=parse(c);if(q.note)note=q.note}
+console.log(n,calls.length,'pages, errors',calls.filter(x=>x.error||x.stop!=='end_turn').map(x=>x.page+':'+(x.error??x.stop)).join(),'$'+calls.reduce((s,x)=>s+(x.cost??0),0).toFixed(2))}));console.log('total $'+money.spent.toFixed(2));
